@@ -13,8 +13,8 @@ and ship: [DEPLOY.md](DEPLOY.md) and [IOS-BUILD.md](IOS-BUILD.md).
 
 | | |
 |---|---|
-| **iPhone** | TestFlight internal testing: v1.2.0 (build 1002000) uploaded from the tag on 2026-11-27. App Store Connect app 6823374038, SKU `sabeel-lms`, bundle id `com.sabeelinstitute.lms`: version 1.2.0 in Prepare for Submission, with every field the API sets below (listing copy, age rating 4+, category, price, United States only, manual release, App Review information). App Privacy, DSA status, screenshots (6.9 and 6.3 inch), the staff walkthrough attachment and build 1002000 are in; Mac and Vision Pro are off. Ready to submit; nothing submitted. The build number is the version's code (1.2.0 is `"1002000"`), which `npx sabeel-ci release` writes with the version. The version and its build follow each release until submission: a release that raises `minVersionCode` leaves every older build at the update screen, which is all App Review would see |
-| **Android, Play** | App `com.sabeelinstitute.lms`, signed by Play with the LMS's own release key (§ 8). Internal testing: v1.2.0 (versionCode 1002000), shipped 2026-11-27; testers the email list "Sabeel staff". A **draft app** until its first production release is published. The listing (copy, contact details, icon, feature graphic, six screenshots) went up through the API on 2026-10-29 (the icon replaced with the mortarboard one on 2026-10-30), and Play sent it for review at once, as it does every change to a draft app. The service account's LMS permissions: release to production and testing tracks, tester lists, store presence, and "Edit and delete draft apps", without which a draft app's listing refuses it (403). No production release |
+| **iPhone** | TestFlight internal testing: v1.2.0 (build 1002000) uploaded from the tag on 2026-11-27. App Store Connect app 6823374038, SKU `sabeel-lms`, bundle id `com.sabeelinstitute.lms`: version 1.2.0 **submitted to App Review on 2026-11-30** (Waiting for Review, submission `3f6e904e-a751-4db6-9a73-17156b76bd52`), with every field below (listing copy, age rating 4+, category, price, United States only, automatic release after approval, App Review information). App Privacy, DSA status, screenshots (6.9 and 6.3 inch), the staff walkthrough attachment and build 1002000 are in; Mac and Vision Pro are off. The build number is the version's code (1.2.0 is `"1002000"`), which `npx sabeel-ci release` writes with the version. The version and its build follow each release until submission: a release that raises `minVersionCode` leaves every older build at the update screen, which is all App Review would see |
+| **Android, Play** | App `com.sabeelinstitute.lms`, signed by Play with the LMS's own release key (§ 8). Internal testing: v1.2.0 (versionCode 1002000), shipped 2026-11-27; testers the email list "Sabeel staff". Production release 1.2.0 (1002000), United States only, **sent for review on 2026-11-30**; the app content declarations and store settings went with it. The listing (copy, contact details, icon, feature graphic, six screenshots) went up through the API on 2026-10-29 (the icon replaced with the mortarboard one on 2026-10-30), and Play sent it for review at once, as it does every change to a draft app. The service account's LMS permissions: release to production and testing tracks, tester lists, store presence, and "Edit and delete draft apps", without which a draft app's listing refuses it (403). |
 | **Android, APK** | v1.2.0 on this repo's GitHub releases (Play's universal APK) |
 | **Web** | `https://oursabeel-lms.web.app`, where accounts are made |
 
@@ -301,7 +301,7 @@ Connect can. Limits are Apple's as of 2026-10-29.
 | Field | Answer | Set by |
 |---|---|---|
 | Name (30) | Sabeel Institute LMS | API |
-| Subtitle (30) | Recordings and coursework | API |
+| Subtitle (30) | Learning Management System (Faisal, 2026-11-30) | web |
 | Primary category | Education; no secondary | API |
 | Content rights | Does not use third-party content: recordings are the institute's own classes, and students' work is user content | API |
 | Age rating | The questionnaire below | API |
@@ -313,7 +313,8 @@ Connect can. Limits are Apple's as of 2026-10-29.
 **Age rating questionnaire.** In-app controls: parental controls No, age
 assurance No. Capabilities: unrestricted web access No (links open in the
 phone's browser), user-generated content **Yes**, messaging and chat **Yes**
-(a teacher's feedback on a student's work), advertising No, social media No.
+(a teacher's feedback on a student's work), advertising No, social media No,
+social media disabled for users under 13 No, shared location No, dating No.
 Every content question (profanity, horror, alcohol and drugs, medical,
 health or wellness, mature or sexual themes, violence, weapons, gambling,
 simulated gambling, contests, loot boxes) None or No. Age category: Not
@@ -359,7 +360,7 @@ and with the privacy policy.
 | Review contact | Faisal Shah, `faisal.shah@oursabeel.com`, phone in `+1…` form (Apple refuses any other) | API |
 | Notes (4000 bytes) | Review notes, below | API |
 | Attachment | The staff walkthrough video (`.mp4`, lowercase extension) | API |
-| Version release | Manual: the app is held until the unlisted request is approved | API |
+| Version release | Automatic after approval (Faisal, 2026-11-30): the app may be public and searchable until Apple grants the unlisted request | web |
 | Accessibility Nutrition Labels | Not yet: optional, and publishable only once a version is live | |
 
 ## Google Play Console, field by field
@@ -376,7 +377,7 @@ tracks" only. **Console** means only a person signed in to Play Console can.
 | Privacy policy | `https://oursabeel-lms.web.app/privacy` |
 | App access | All or some functionality is restricted. One set: "Student account", `apps-reviewer@oursabeel.com`, the vault's password, and: "Sign in under Students with this email and password, then tap I agree on the institute's rules. The account is a student of a sample class: open Session 1's recording, play it as video or Audio only, and open the assignment Summary in your own words. Staff sign in with the institute's Google Workspace accounts only; there is no sign-up." |
 | Ads | No |
-| Content rating | Email `faisal.shah@oursabeel.com`; category Reference, News, or Educational (if the list offers it; otherwise All Other App Types). Users interact or exchange content: Yes. Fully moderated before others see it: No. Shares the user's location: No. Digital purchases: No. Web browser or search engine: No. Violence, sexual content, language, controlled substances, gambling: No. Block users or content: No (no member blocks another; administrators remove content and disable accounts). Report users or content: Yes (More > Report a problem). Chat moderation: No (no chat, nothing moderated before others see it). Interactions limited to invited friends only: Yes (only members an administrator put in the same class) |
+| Content rating | Email `faisal.shah@oursabeel.com`; category Reference, News, or Educational (if the list offers it; otherwise All Other App Types). Users interact or exchange content: Yes. Fully moderated before others see it: No. Shares the user's location: No. Digital purchases: No. Web browser or search engine: No. Violence, sexual content, language, controlled substances, gambling: No. Primarily a news or educational product: Yes. Block users or content: No (no member blocks another; administrators remove content and disable accounts). Report users or content: Yes (More > Report a problem). Chat moderation: No (no chat, nothing moderated before others see it). Interactions limited to invited friends only: Yes (only members an administrator put in the same class) |
 | Target audience | 18 and over only; **Restrict minor access** on; the listing does not appeal to children |
 | News app | No |
 | Data safety | Below |
@@ -384,7 +385,7 @@ tracks" only. **Console** means only a person signed in to Play Console can.
 | Financial features | My app doesn't provide any financial features |
 | Health apps | My app doesn't provide any health features |
 | Advertising ID | No. The v0.3.3 APK's merged manifest has no `AD_ID` permission (`aapt2 dump permissions`) |
-| Foreground service | Media playback: "Plays a class recording the student started, with the screen locked or while they use another app, from the media notification's controls." Impact if deferred: "The recording stops mid-class." The background-playback video's link |
+| Foreground service | Media playback only: picture in picture keeps the app on screen and needs no service. "Plays a class recording the student started, with the screen locked or while they use another app, from the media notification's controls." Impact if deferred: "The recording stops mid-class." Video: `https://github.com/Sabeel-Institute/lms/releases/download/store-media/play-background-playback.mp4` |
 | Photo and video permissions | None needed: no `READ_MEDIA_*` in the merged manifest; files come through the document picker, photos from the camera |
 
 **Data safety.** Collected, none shared (Firebase, Google Cloud, Cloudflare
@@ -394,11 +395,12 @@ not allow users to create an account (§ 1).
 
 | Category | Type | Required or optional | Purposes |
 |---|---|---|---|
-| Personal info | Name, Email address, User IDs | Required | App functionality, Account management |
+| Personal info | Name, Email address, User IDs | Required | App functionality (it covers signing in; Account management is left unticked) |
 | Photos and videos | Photos, Videos (staff upload class videos) | Optional | App functionality |
 | Audio files | Voice or sound recordings | Optional | App functionality |
 | Files and docs | Files and docs | Optional | App functionality |
-| App activity | App interactions (listening); Other user-generated content (answers, feedback, reports) | Required | App functionality |
+| App activity | App interactions (listening) | Required | App functionality |
+| App activity | Other user-generated content (answers, feedback, reports) | Optional | App functionality |
 | App info and performance | Crash logs, Diagnostics | Required | Analytics |
 | Device or other IDs | The notification device token | Optional | App functionality |
 
@@ -412,7 +414,7 @@ not allow users to create an account (§ 1).
 | Website | `https://oursabeel-lms.web.app/support` | API |
 | Phone | none | |
 | External marketing | Off | console |
-| Catalog settings (US third-party stores, on by default since 2026-07-22) | Opt out | console |
+| Catalog settings (US third-party stores, on by default since 2026-07-22) | Opt out, where Play Console now keeps it (not found on 2026-11-30; it does not affect review) | console |
 | App name (30), short description (80), full description (4000) | Listing copy, below | API |
 | App icon | 512 × 512 PNG from `app/assets` | API |
 | Feature graphic | 1024 × 500, no alpha, in the brand | API |
@@ -435,7 +437,7 @@ and Faisal sends it for review from Publishing overview in the console.
 Both stores take the same description. Characters counted against each
 store's limit.
 
-- **Subtitle** (App Store, 25/30): Recordings and coursework
+- **Subtitle** (App Store, 26/30): Learning Management System
 - **Promotional text** (App Store, 142/170): For the students and staff of
   Sabeel Institute: catch up on a class you missed, hand in your work and
   get it back graded, all from your phone.
@@ -444,28 +446,24 @@ store's limit.
 - **Short description** (Play, 72/80): Class recordings, assignments and
   grades for Sabeel Institute's students
 
-**Description:**
+**Description** (shortened by Faisal, 2026-11-30; on the App Store, and on
+Play once Google approves the first release, because a listing change during
+review restarts it):
 
 ```text
-Sabeel Institute LMS is the learning app for the students and staff of Sabeel Institute, a nonprofit adult-education institute. You sign in with the account the institute gives you.
+Sabeel Institute LMS is the learning app for the students and staff of Sabeel Institute, a nonprofit adult-education institute. Sign in with the account the institute gives you.
 
 For students
-• Catch up on a class you were excused from: play its recording as video, or switch to Audio only and keep listening with the screen locked.
-• Pick up where you stopped, change the playback speed, and mark the recording complete when you have listened.
-• See everything you owe under To do, with each listen-by date.
-• Open your class's assignments, write your answer or attach files and photos, and hand it in.
-• Read your teacher's feedback and your grade when your work comes back.
-• Get a notification when something new is posted for you.
+• Listen to the recordings of classes you missed.
+• See what's due under To do.
+• Hand in assignments, and read your feedback and grade.
 
 For staff
-• Keep the register for each session.
-• Upload class recordings or import them from Zoom, and publish them to the students who need them.
-• See who has listened and who still owes a recording.
-• Post assignments, then grade and return what students hand in.
+• Keep the register.
+• Publish class recordings.
+• Post assignments, then grade and return them.
 
-Your work is seen only by your teachers and the institute's administrators; nothing is public. Everyone agrees to the institute's rules before posting, and Report a problem, in More, reaches the administrators.
-
-Accounts are provided by Sabeel Institute to its students and staff.
+Your work is seen only by your teachers and the institute's administrators. Everyone agrees to the institute's rules, and Report a problem, in More, reaches the administrators.
 ```
 
 ## Screenshots, graphics and videos
@@ -481,7 +479,7 @@ student. Store screenshots show the app in use, not the sign-in screen
 | Android screenshots, 1080 × 1920 | The AVD at that display size | The same six |
 | Play icon and feature graphic | From the app icon and the brand (`sabeel-brand` skill) | |
 | Staff walkthrough video, App Review attachment | `maestro/store/staff-walkthrough.yaml` on the AVD over the guide world, recorded from the host (`adb emu screenrecord`) from the moment the flow photographs `00-recording-starts`, so the dev sign-in row never shows | The register kept and submitted, an assignment posted, work graded and returned: about two minutes |
-| Background playback video, Play's foreground-service declaration | The AVD | A student taps a recording, it plays, the screen locks, the media notification's controls pause and resume it |
+| Background playback video, Play's foreground-service declaration | The AVD, `adb shell screenrecord` (2026-11-30, 1.2.0) | The App Review student plays Session 1, goes home, the media notification keeps playing, the screen locks with the controls on it: 62 seconds |
 
 The screenshots are Maestro flows, `maestro/store/student.yaml` (1 to 4) and
 `staff.yaml` (5 and 6), run by `native-e2e` over the guide world under a clean
@@ -507,8 +505,9 @@ gh workflow run native.yml --ref <branch> -f flows=maestro/store \
 The PNGs are in `shots/native/` locally and in the run's `native-ios-<sha>`
 artifact.
 
-The background playback video needs a public address with no sign-in; it is
-served from Hosting, under a path no page links to (Open).
+The background playback video needs a public address with no sign-in: it is
+an asset of this repository's `store-media` pre-release, which is never the
+latest release.
 
 ## Review notes
 
@@ -610,24 +609,21 @@ others need Faisal's console login, approval or judgment.
 | 11 | One live Report a problem, checked at `apps-reports@` with Reply-To set | Agent sends; Faisal confirms arrival | done 2026-10-29: it arrived, Reply-To the reviewer |
 | 12 | App Store Connect: every API field above, screenshots, the attachment, the build | Agent | done 2026-10-29: 6.9-inch and 6.3-inch screenshots, the staff walkthrough attached; version 1.2.0 with build 1002000 (2026-11-30) |
 | 13 | App Store Connect web: App Privacy, DSA status, Mac and Vision Pro off (`TODO.md`, "The store consoles") | Faisal | done 2026-10-29 |
-| 14 | Play Console: the service account's permissions (with "Edit and delete draft apps"); App content; category, tags, external marketing, catalog opt-out; countries (`TODO.md`, "The store consoles") | Faisal | permissions granted 2026-10-29 |
+| 14 | Play Console: the service account's permissions (with "Edit and delete draft apps"); App content; category, tags, external marketing, catalog opt-out; countries (`TODO.md`, "The store consoles") | Faisal | permissions granted 2026-10-29; the rest done 2026-11-30 except the catalog opt-out, not found in the console |
 | 15 | Play API: listing, graphics, contact details | Agent, once step 14 grants the permissions | done 2026-10-29 |
 | 16 | A lawyer's answer on Texas SB 2420 (skill, decision 5), and someone who did not write it reads the privacy policy | Faisal | SB 2420: no lawyer (Faisal, 2026-10-29: the app is for adults, not children) |
-| 17 | Submit the App Store version | Agent, on Faisal's go-ahead | |
+| 17 | Submit the App Store version | Faisal | done 2026-11-30 |
 | 18 | The unlisted request | Faisal (Account Holder); answers above | |
-| 19 | Play production release: the agent creates it as a draft; Faisal sends it for review from Publishing overview (a draft app's first release) | Agent, then Faisal, on Faisal's go-ahead | |
+| 19 | Play production release, United States only, sent for review from Publishing overview | Faisal | done 2026-11-30 |
 | 20 | Once Apple approves both: release the version; the get-app page and `DOWNLOAD_PAGE_URL` take the store links (a Hosting deploy) | Agent, on Faisal's go-ahead | |
 
 ## Open
 
 - **Public contact address.** Play publishes a contact email on the listing;
   `privacy@oursabeel.com` is the one the support page already gives.
-- **Where the background playback video lives.** Hosting, under an unlinked
-  path, takes a Hosting deploy; the alternative is an unlisted YouTube video
-  on an institute account.
 - **The reviewer's password on recreation.** Adding a student emails a
   set-password link to `apps-reviewer@oursabeel.com`, a Workspace group;
-  confirm the group's mail reaches someone before switchover day.
+  confirm the group's mail reaches someone.
 - **The get-app page** (`app/public/get-app.html`) offers the Android APK
   and says the App Store is "Not yet available". It gets the App Store link
   and the Play listing when each exists.
