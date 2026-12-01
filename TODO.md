@@ -13,48 +13,12 @@ cannot be minted against the emulator at all.
 
 ## The store consoles (open)
 
-The forms no API reaches, for the LMS's first App Store and Play submission.
-Every answer is in `docs/STORE-RELEASE.md`; the table each step names holds
-it. The agent does everything else ("The way to submission" there).
+Both stores have the LMS in review since 2026-11-30, and the unlisted
+request is filed; every console form is done. Answers: `docs/STORE-RELEASE.md`.
 
-**Play Console, Sabeel Institute LMS** (answers: "App content (console)"
-and "Store settings and listing"):
-
-- [ ] Policy → **App content** → Privacy policy: the URL → Save.
-- [ ] App content → **App access** → "All or some functionality is
-      restricted" → Add new instructions: name "Student account", the
-      username, the password from
-      `~/.config/secrets-vault/sabeel/review/lms-app-review.txt` (the
-      `password=` line), the instructions text → Save.
-- [ ] App content → **Ads** → No → Save.
-- [ ] App content → **Content rating** → Start questionnaire: the email,
-      the category, the answers → Save → Submit.
-- [ ] App content → **Target audience and content** → 18 and over only →
-      tick **Restrict minor access** → the listing does not appeal to
-      children → Save.
-- [ ] App content → **News apps** → No; **Government apps** → No;
-      **Financial features** → none; **Health apps** → none;
-      **Advertising ID** → No.
-- [ ] App content → **Data safety**: the Data safety table, then the
-      answers above it (encrypted in transit Yes, deletion on request Yes,
-      the app does not let users create an account) → Save → Submit.
-- [ ] Grow users → Store presence → **Store settings**: category Education;
-      tags; **External marketing** off → Save.
-- [ ] Settings → **Catalog settings** → opt out of distribution to
-      third-party US stores.
-- [ ] Upload the background playback video (the agent sent it,
-      `play-background-playback.mp4`) unlisted to YouTube, or to Drive with
-      "anyone with the link"; then App content → **Foreground service
-      permissions** → Media playback, the description, the impact and that
-      link.
-- [ ] **Later**, at the production release: Test and release → Production →
-      **Countries/regions** → United States only.
-
-**App Store Connect:**
-
-- [ ] **Later**, after the agent submits the version: the unlisted request
-      at `https://developer.apple.com/contact/request/unlisted-app/`
-      ("The unlisted request" in `docs/STORE-RELEASE.md`).
+- [ ] **Catalog settings:** opt out of distribution to third-party US
+      stores, wherever Play Console keeps it now (not found on 2026-11-30).
+      Optional; it does not affect review.
 
 ## The iPhone app (open)
 
