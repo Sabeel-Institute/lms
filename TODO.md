@@ -13,12 +13,9 @@ cannot be minted against the emulator at all.
 
 ## The store consoles (open)
 
-Both stores have the LMS in review since 2026-11-30; every console form is
-done. Answers: `docs/STORE-RELEASE.md`.
+Both stores have the LMS in review since 2026-11-30, and the unlisted
+request is filed; every console form is done. Answers: `docs/STORE-RELEASE.md`.
 
-- [ ] **The unlisted request** at
-      `https://developer.apple.com/contact/request/unlisted-app/` ("The
-      unlisted request" in `docs/STORE-RELEASE.md`).
 - [ ] **Catalog settings:** opt out of distribution to third-party US
       stores, wherever Play Console keeps it now (not found on 2026-11-30).
       Optional; it does not affect review.

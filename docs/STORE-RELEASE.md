@@ -613,7 +613,7 @@ others need Faisal's console login, approval or judgment.
 | 15 | Play API: listing, graphics, contact details | Agent, once step 14 grants the permissions | done 2026-10-29 |
 | 16 | A lawyer's answer on Texas SB 2420 (skill, decision 5), and someone who did not write it reads the privacy policy | Faisal | SB 2420: no lawyer (Faisal, 2026-10-29: the app is for adults, not children) |
 | 17 | Submit the App Store version | Faisal | done 2026-11-30 |
-| 18 | The unlisted request | Faisal (Account Holder); answers above | |
+| 18 | The unlisted request | Faisal (Account Holder); answers above | done 2026-11-30: Education; internal and external; about 45 people on about 45 unmanaged devices; one organisation; faculty, staff or students; USA |
 | 19 | Play production release, United States only, sent for review from Publishing overview | Faisal | done 2026-11-30 |
 | 20 | Once Apple approves both: release the version; the get-app page and `DOWNLOAD_PAGE_URL` take the store links (a Hosting deploy) | Agent, on Faisal's go-ahead | |
 
