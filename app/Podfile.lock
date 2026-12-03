@@ -2142,7 +2142,7 @@ PODS:
     - React-utils (= 0.86.3)
     - ReactNativeDependencies
   - ReactNativeDependencies (0.86.3)
-  - ReactNativeEnrichedHtml (1.1.1):
+  - ReactNativeEnrichedHtml (1.3.0):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
