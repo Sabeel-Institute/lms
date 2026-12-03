@@ -2,7 +2,7 @@
   "name": "sabeel-institute-lms",
   "version": "0.0.0",
   "private": true,
-  "description": "Sabeel Institute LMS — attendance, class recordings, assignments and grades (Android, iOS and web from one Expo codebase, Firebase backend)",
+  "description": "Sabeel Institute LMS \u2014 attendance, class recordings, assignments and grades (Android, iOS and web from one Expo codebase, Firebase backend)",
   "workspaces": [
     "packages/*",
     "functions",
@@ -38,7 +38,8 @@
     "check:web-push": "sabeel-ci check-web-push",
     "check:ios": "sabeel-ci check-ios-config",
     "build:ios": "sabeel-ci build-ios",
-    "students:report": "node scripts/students-report.mjs"
+    "students:report": "node scripts/students-report.mjs",
+    "postinstall": "patch-package --patch-dir node_modules/@sabeel-institute/app-kit/patches"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
@@ -49,6 +50,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.13.0",
     "knip": "^5.88.1",
+    "patch-package": "^8.0.1",
     "playwright": "^1.64.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.71.2"

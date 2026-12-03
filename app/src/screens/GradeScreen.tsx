@@ -23,7 +23,7 @@ import { useLeaveGuard } from '../components/LeaveGuard';
 import { DateField } from '../components/DateField';
 import { Attachments } from '../components/Attachments';
 import { PlainLines } from '../components/PlainLines';
-import { RichText } from '../components/RichText';
+import { RichText } from '@sabeel-institute/app-kit/rich-text/ui/display';
 import {
   giveMoreTime,
   returnWork,
