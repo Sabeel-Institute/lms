@@ -173,8 +173,8 @@ every Sabeel app. In order:
    `chore(release): vX.Y.Z` on `release/vX.Y.Z`, pushed, and the pull request
    into main opened. It refuses a version that is not X.Y.Z, or whose code is
    not above main's and every released tag's: Android refuses an upgrade that
-   does not increase, and Play takes each code once. Faisal merges it once its
-   checks pass.
+   does not increase, and Play takes each code once. It is merged once its
+   checks pass; shipping it waits for Faisal's go-ahead.
 
 3. **Ship it from main**, on this machine, once merged:
    ```sh
