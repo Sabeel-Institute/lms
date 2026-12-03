@@ -227,9 +227,9 @@ Do not silently change any of these.
   panel. Pinned by commit in `app` and `packages/shared`; move both together. The app hands
   it its theme, `Sheet` and `Icon` through `RichTextProvider`
   (`app/src/richTextKit.tsx`); the web loads the editor on demand
-  (`LazyRichEditor.web.tsx`, from `rich-text/ui/editor`). The root
-  `postinstall` applies app-kit's patch to `react-native-enriched-html`.
-  A change lands in app-kit by pull request; its `docs/DESIGN-RICH-TEXT.md`
+  (`LazyRichEditor.web.tsx`, from `rich-text/ui/editor`).
+  `react-native-enriched-html` is at the exact version app-kit pins, and
+  runs unpatched. A change lands in app-kit by pull request; its `docs/DESIGN-RICH-TEXT.md`
   is the full statement, link rules included.
 - Config-as-code: `firestore.rules`, `firestore.indexes.json` and the R2 bucket's
   settings deploy from the repo, never console-edited.
