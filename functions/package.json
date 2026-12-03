@@ -28,7 +28,6 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
-    "@sabeel-institute/app-kit": "github:Sabeel-Institute/app-kit#a047a9a2f965cc658793c089c2fb187d660976eb",
     "esbuild": "^0.28.2",
     "firebase": "^13.1.0",
     "vitest": "^4.1.11"

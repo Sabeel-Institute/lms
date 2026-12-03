@@ -46,7 +46,8 @@
         "test/**/*.ts"
       ],
       "ignoreDependencies": [
-        "@google-cloud/functions-framework"
+        "@google-cloud/functions-framework",
+        "@sabeel-institute/app-kit"
       ]
     },
     "cloudflare/media-copier": {
