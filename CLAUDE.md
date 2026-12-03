@@ -302,7 +302,8 @@ Do not silently change any of these.
   `major * 1000000 + minor * 1000 + patch`. `npx sabeel-ci release X.Y.Z
   --notes <entry>`
   opens the release pull request with the version and its deploy-log entry
-  (`docs/PHASE_STATUS.md`, "Deploy log"); once Faisal merges it, `npx
+  (`docs/PHASE_STATUS.md`, "Deploy log"); once it is merged and Faisal says
+  go, `npx
   sabeel-ci release --ship` on main publishes the bundle CI built from that
   commit to Play internal testing, cold-starts the APK Play signs and tags the
   GitHub release with it, building and signing nothing locally; then Deploy
@@ -490,8 +491,11 @@ Manager, never in the app bundle.**
 
 ## Conventions
 
-- **`main` takes changes by pull request only, and only Faisal merges.**
-  Nobody pushes to `main` directly, admins included; force-push and deletion
+- **`main` takes changes by pull request only, merged with Faisal's
+  account.** Once what a change does has been decided, the agent merges its
+  pull request when the required checks pass, the release pull request
+  included; shipping to users (`npx sabeel-ci release --ship`, the deploys,
+  TestFlight) waits for his go-ahead (Faisal, 2026-12-03). Nobody pushes to `main` directly, admins included; force-push and deletion
   are blocked. The ruleset "main: only the owner merges" lets the
   organization owner (Faisal) update `main` through a pull request and no
   other way, and "main: verified pre-merge builds" requires CI, CodeQL, the
