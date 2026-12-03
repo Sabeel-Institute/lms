@@ -161,14 +161,17 @@ name: Student signs in, listens, and changes the password
 # panel drawn with this app's kit, and what is typed kept by the draft save.
 # What the editor itself does is app-kit's to check (its maestro/); this is
 # the wiring.
+# The list is left scrolled down by the player above, and a row is one
+# label, "Open <title>, …".
 - scrollUntilVisible:
-    element: "Memorize the first hikma[\\s\\S]*"
+    element: "Open Memorize the first hikma[\\s\\S]*"
+    direction: UP
     centerElement: true
     timeout: 30000
 - runFlow:
     file: ci-tools/tap-until.yaml
     env:
-      TARGET: "Memorize the first hikma[\\s\\S]*"
+      TARGET: "Open Memorize the first hikma[\\s\\S]*"
       EXPECT: "Your answer"
       SECONDS: 30
 - scrollUntilVisible:
