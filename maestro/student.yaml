@@ -157,6 +157,59 @@ name: Student signs in, listens, and changes the password
     env:
       FROM: "Bookmark this place"
 
+# The answer box: app-kit's phone editor in this app, its toolbar and link
+# panel drawn with this app's kit, and what is typed kept by the draft save.
+# What the editor itself does is app-kit's to check (its maestro/); this is
+# the wiring.
+- scrollUntilVisible:
+    element: "Memorize the first hikma[\\s\\S]*"
+    centerElement: true
+    timeout: 30000
+- runFlow:
+    file: ci-tools/tap-until.yaml
+    env:
+      TARGET: "Memorize the first hikma[\\s\\S]*"
+      EXPECT: "Your answer"
+      SECONDS: 30
+- scrollUntilVisible:
+    element:
+      id: "work-note"
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: "work-note"
+- tapOn:
+    id: "rich-link"
+- assertVisible: "Add a link"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Add a link"
+    timeout: 10000
+- tapOn:
+    id: "rich-bold"
+- inputText: "Amen"
+- tapOn:
+    id: "rich-bold"
+- extendedWaitUntil:
+    visible:
+      id: "work-saved"
+      text: "Saved\\. [\\s\\S]*"
+    timeout: 30000
+- takeScreenshot: 05-answer
+# Android reads the field's text; an iPhone gives Maestro its label instead.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - assertVisible:
+          id: "work-note"
+          text: "[\\s\\S]*Amen[\\s\\S]*"
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "Your answer"
+
 # The classes, and Change password reports what really happened.
 - runFlow:
     file: ci-tools/tap-until.yaml
