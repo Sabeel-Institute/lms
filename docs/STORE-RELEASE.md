@@ -13,7 +13,7 @@ and ship: [DEPLOY.md](DEPLOY.md) and [IOS-BUILD.md](IOS-BUILD.md).
 
 | | |
 |---|---|
-| **iPhone** | App Store Connect app 6823374038, SKU `sabeel-lms`, bundle id `com.sabeelinstitute.lms`, United States only. Version 1.2.0 (build 1002000) is on the App Store. Version 1.3.0 (build 1003000) was submitted to App Review on 2026-12-04 (submission `cf516fa6-fa79-44a6-baa6-171fa46195a5`), released automatically after approval, with the staff walkthrough attached again. TestFlight internal testing has every release from its tag. The build number is the version's code (1.3.0 is `"1003000"`), which `npx sabeel-ci release` writes with the version. Mac and Vision Pro are off |
+| **iPhone** | App Store Connect app 6823374038, SKU `sabeel-lms`, bundle id `com.sabeelinstitute.lms`, United States only. Version 1.3.0 (build 1003000) is on the App Store: App Review approved it on 2026-12-04 and it was released automatically (submission `cf516fa6-fa79-44a6-baa6-171fa46195a5`, the staff walkthrough attached). TestFlight internal testing has every release from its tag. The build number is the version's code (1.3.0 is `"1003000"`), which `npx sabeel-ci release` writes with the version. Mac and Vision Pro are off |
 | **Android, Play** | App `com.sabeelinstitute.lms`, signed by Play with the LMS's own release key (§ 8). Production: 1.2.0 (1002000) live; 1.3.0 (1003000) sent for review on 2026-12-04. Internal testing: 1.3.0, testers the email list "Sabeel staff". The service account's LMS permissions: release to production and testing tracks, tester lists, store presence, and "Edit and delete draft apps" |
 | **Android, APK** | v1.3.0 on this repo's GitHub releases (Play's universal APK) |
 | **Web** | `https://oursabeel-lms.web.app`, where accounts are made |
