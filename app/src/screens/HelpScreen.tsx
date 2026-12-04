@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, type LayoutRectangle } from 'react-native';
 import { HELP_VIDEOS, helpVideosFor, type HelpAudience, type HelpVariant, type HelpVideo } from '@sabeel/shared';
 import { Empty, NavRow, Notice, RowList, Screen, SectionTitle, Segmented } from '../components/ui';
 import { HelpFilm } from '../components/HelpFilm';
+import { StoreLinks } from '../components/StoreLinks';
 import { helpFilmLinks } from '../help';
 import { errorText } from '../errors';
 import { useWide } from '../useWidth';
@@ -24,7 +25,8 @@ const STAFF_SECTIONS: { audience: HelpAudience; title: string }[] = [
  * Help: short films of the app at work, each made on a phone and on a
  * computer. A student sees the students' films and the server signs them no
  * other. Staff see every film, the students' included, so a teacher can walk
- * a student through what the student sees.
+ * a student through what the student sees. On the web it opens with the
+ * stores' badges (`StoreLinks`), the one place that links to the phone apps.
  */
 export function HelpScreen({ role, onOpen }: { role: 'student' | 'manager' | 'admin'; onOpen: (id: string) => void }) {
   const films = helpVideosFor(role);
@@ -38,6 +40,7 @@ export function HelpScreen({ role, onOpen }: { role: 'student' | 'manager' | 'ad
   return (
     // No title of its own: the header says "Help".
     <Screen width="read">
+      <StoreLinks />
       <Text style={styles.lede}>Short films of the app at work, each on a phone and on a computer.</Text>
       {role === 'student'
         ? rows(films)

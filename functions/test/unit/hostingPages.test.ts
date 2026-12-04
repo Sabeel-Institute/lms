@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { DOWNLOAD_PAGE_URL, PRIVACY_URL } from '@sabeel/shared';
+import { PRIVACY_URL } from '@sabeel/shared';
 
 /**
- * The three pages a store reviewer reads, and the two ways they break silently.
+ * The two pages a store reviewer reads, and the two ways they break silently.
  *
  * `npm run smoke:prod` is what actually proves they answer, because it fetches
  * the deployed site the way a reviewer does. This runs in the ordinary suite and
@@ -63,11 +63,12 @@ function tokenize(src: string): { strings: string[]; code: string } {
   return { strings, code };
 }
 const hosting = JSON.parse(readFileSync(resolve(ROOT, 'firebase.json'), 'utf8')).hosting as {
+  redirects: { source: string; destination: string; type: number }[];
   rewrites: { source: string; destination: string }[];
 };
 
 /** The pages Apple and Play require, and the app or the listing points at. */
-const STORE_PAGES = ['/privacy', '/support', '/get-app'];
+const STORE_PAGES = ['/privacy', '/support'];
 
 describe('the static pages the stores need', () => {
   it('rewrites each one ahead of the SPA catch-all', () => {
@@ -110,25 +111,32 @@ describe('the static pages the stores need', () => {
     expect(new URL(PRIVACY_URL).pathname).toBe('/privacy');
   });
 
-  it('sends /get-app to the same Play track the update screen opens', () => {
-    // Two copies of one address: the update gate imports the constant, the
-    // static page cannot. A stale one sends a person to the retired app.
-    const getApp = readFileSync(resolve(ROOT, 'app', 'public', 'get-app.html'), 'utf8');
-    const links = [...getApp.matchAll(/href="(https:\/\/play\.google\.com\/apps\/internaltest\/[^"]*)"/g)].map((m) => m[1]);
-    expect(links).toEqual([DOWNLOAD_PAGE_URL]);
-    expect(getApp).not.toContain('faisal-shah.github.io');
+  it('sends the retired /get-app to Help, where the store badges are', () => {
+    // Sent to students before the apps were in the stores; a link already in
+    // someone's inbox keeps working.
+    expect(hosting.redirects).toContainEqual({ source: '/get-app', destination: '/help', type: 301 });
+    expect(hosting.rewrites.map((r) => r.source)).not.toContain('/get-app');
+    expect(existsSync(resolve(ROOT, 'app', 'public', 'get-app.html'))).toBe(false);
+  });
+
+  it('draws the store badges from files the site serves', () => {
+    const src = readFileSync(resolve(ROOT, 'app', 'src', 'components', 'StoreLinks.web.tsx'), 'utf8');
+    const images = [...src.matchAll(/image: '(\/store-badges\/[^']+)'/g)].map((m) => m[1]);
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      expect(existsSync(resolve(ROOT, 'app', 'public', image.slice(1))), `${image} is not in app/public`).toBe(true);
+    }
   });
 
   it('keeps the app from naming a way to get an account', () => {
     /*
      * THE STORE EXEMPTION, GUARDED WHERE IT IS EASIEST TO LOSE. Play triggers the
      * account-deletion requirement if an app "directs the user to an app account
-     * creation flow outside of the app", so /get-app may link to the app but
-     * nothing shipped IN the app may link to /get-app or name it. A helpful line
-     * on the sign-in screen two years from now is the whole risk.
+     * creation flow outside of the app", so the website may link to the app
+     * but nothing shipped IN the app may send someone to the website for an
+     * account. A helpful line on the sign-in screen two years from now is the
+     * whole risk.
      */
-    const getApp = readFileSync(resolve(ROOT, 'app', 'public', 'get-app.html'), 'utf8');
-    expect(getApp).toContain('sign in on this website once');
 
     /*
      * EVERY FILE THAT SHIPS, not the three where a link seemed likeliest. The
@@ -153,7 +161,6 @@ describe('the static pages the stores need', () => {
     expect(files.length).toBeGreaterThan(50);
     for (const file of files) {
       for (const text of spoken(readFileSync(file, 'utf8'))) {
-        expect(text, `${file} names /get-app`).not.toMatch(/get-app/);
         expect(text, `${file} tells someone to sign up on the website`).not.toMatch(
           /sign up|create an account|on the website/i,
         );

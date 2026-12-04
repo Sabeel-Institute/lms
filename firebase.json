@@ -29,6 +29,13 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "redirects": [
+      {
+        "source": "/get-app",
+        "destination": "/help",
+        "type": 301
+      }
+    ],
     "rewrites": [
       {
         "source": "/privacy",
@@ -37,10 +44,6 @@
       {
         "source": "/support",
         "destination": "/support.html"
-      },
-      {
-        "source": "/get-app",
-        "destination": "/get-app.html"
       },
       {
         "source": "!/_expo/**",

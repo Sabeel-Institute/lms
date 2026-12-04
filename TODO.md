@@ -402,22 +402,22 @@ re-applied it. Make it not depend on the session:
 - [x] `sudo gpasswd -a $USER kvm` (2026-10-12) — takes effect at the next
   login; until then the `setfacl` grant run the same day covers it.
 
-### 6. The three static pages the stores need — BUILT (2026-09-07)
+### 6. The two static pages the stores need — BUILT (2026-09-07)
 
 Done and tested; **one thing left, and it is yours.**
 
 They live in `app/public/` (Expo copies that into the export verbatim) and
-`firebase.json` rewrites `/privacy`, `/support` and `/get-app` to them **ahead of
+`firebase.json` rewrites `/privacy` and `/support` to them **ahead of
 the `**` catch-all** — behind it they would answer 200 with the app shell, which
 is the silent way this breaks. `functions/test/unit/hostingPages.test.ts` guards
-the ordering and that each destination exists; `npm run smoke:prod` fetches all
-three from the deployed site anonymously and checks the body is the page rather
+the ordering and that each destination exists; `npm run smoke:prod` fetches both
+from the deployed site anonymously and checks the body is the page rather
 than the shell.
 
 The host is the web app's own domain, `oursabeel-lms.web.app` (`WEB_APP_URL`).
 `PRIVACY_URL` matches the rewrite, and a test asserts they agree.
 
-- [ ] **FAISAL — create `privacy@oursabeel.com`.** All three pages name it as the
+- [ ] **FAISAL — create `privacy@oursabeel.com`.** Both pages name it as the
       address for deleting an account, asking what is held, and correcting it, and
       the policy promises a response within 30 days. It does not exist yet. Make
       it a Workspace group with **two** admins on it, so the policy does not go
