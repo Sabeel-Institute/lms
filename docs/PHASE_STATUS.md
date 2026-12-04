@@ -45,6 +45,26 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-03 — Rich text fixes — v1.3.0
+
+- **Editing a link works like Google Docs.** Put the cursor in a link, right
+  beside it, or select part of it, and tap the link button: it opens as
+  **Edit link** with the whole link. **Remove link** keeps the words.
+- **On a phone**, a list item with a line break inside it keeps its shape
+  when you save an answer or instructions; it no longer splits into two
+  items or joins two lines.
+- **On the website**, paragraphs are separated by a blank line, as they are
+  on phones.
+- **On Android**, numbered lists no longer appear out of order when the app
+  starts, and a link whose address holds `&` opens where it should.
+- **On an iPhone**: tapping near the edge of a text box starts typing in it;
+  typing on the empty line under a list no longer turns it into a bullet;
+  and the link button opens **Edit link** on a link that comes after a list.
+- The user manual ends with **What's new**, these notes for each release.
+- Rich text now comes from the institute's shared `app-kit`, which Kanban
+  uses too. Deploy the functions with the web. Older versions keep working;
+  the version floor does not move.
+
 ### 2026-11-27 — The audit history in words — v1.2.0
 
 - **The audit history names what each change was about.** The class and its
