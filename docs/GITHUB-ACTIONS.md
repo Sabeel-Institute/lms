@@ -55,7 +55,7 @@ they release.
   superseded CI runs. No production deployment credentials are used.
 - **Native** runs the Maestro flows (`maestro/`) on an Android emulator on the
   runner, against the debug build, the Firebase emulators and the local media
-  store, on main pushes, release tags, every pull request to main, and by
+  store, on main pushes, every pull request to main, and by
   hand: `npx sabeel-ci native-e2e`, as locally
   (`docs/DEV-TOOLING.md`). Its screens and logs are the `native-<sha>` artifact.
   Each platform's debug build is kept in the Actions cache under the Expo
@@ -63,12 +63,15 @@ they release.
   commit that changes none runs the flows on the build kept from main or from
   an earlier run of its pull request, and only new native inputs build
   (`sabeel-ci native-build`). Its `ios` job runs the same flows on an iPhone
-  simulator on a macOS runner (`--ios`) for release tags, pull requests and by
-  hand, and on a main push only to keep a build for new native inputs, as
-  `native-ios-<sha>`. On a pull request its `native` job passes only when the
-  flows passed on both, and main requires it.
-- **Android**, **Web** and **iOS** build automatically on main pushes and can
-  also be started manually. They do not run on untrusted pull requests.
+  simulator on a macOS runner (`--ios`) on every main push, the release gate
+  (`release --ship` refuses a commit whose iPhone flows did not pass), and on
+  a pull request only when a native dependency moved or it has the `ios`
+  label (adding it starts them), as `native-ios-<sha>`. On a pull request its
+  `native` job passes only when Android's flows passed and the iPhone's, when
+  owed, did too, and main requires it. A failed flow runs once more on its
+  own and is reported flaky if it passes then.
+- **Android** and **Web** build automatically on main pushes and can also be
+  started manually; **iOS** builds only when started by hand. They do not run on untrusted pull requests.
 - Every Android build (Android, the pre-merge build and a Native build) first installs
   the NDK and build tools React Native's version catalog names, retrying a bad
   download (`sabeel-ci ci-android-sdk`); Gradle would fetch them once and fail

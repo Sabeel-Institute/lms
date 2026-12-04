@@ -23,9 +23,11 @@ name: iOS
 # certificate every run. Secrets and how to renew them: docs/IOS-BUILD.md,
 # "Builds on GitHub".
 
+# By hand only. Pre-merge compiles the iPhone's release build for every
+# change to its native inputs, and the TestFlight run builds its own, so a
+# build here on every main push only held a macOS runner a release was
+# waiting for.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       testflight:

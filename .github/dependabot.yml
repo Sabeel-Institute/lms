@@ -66,3 +66,14 @@ updates:
       security:
         applies-to: security-updates
         patterns: ["*"]
+  # functions/package-lock.json is written from the root lock by
+  # `npx sabeel-ci sync-functions-lock`, and the root's updates move the
+  # functions' dependencies (a workspace). Dependabot's security updates
+  # read every lock, so without this they open pull requests against that
+  # lock alone, which fail as drift.
+  - package-ecosystem: npm
+    directory: /functions
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"

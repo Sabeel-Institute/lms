@@ -284,7 +284,10 @@ Do not silently change any of these.
   signed URLs name `127.0.0.1:61327` and the host is part of the signature, so
   run `adb reverse tcp:61327 tcp:61327` rather than rewriting the URL.
 - iOS: release builds run on GitHub (`ios.yml`), and the Native workflow runs
-  the Maestro flows on GitHub's iOS simulator. There is no project Mac; the
+  the Maestro flows on GitHub's iOS simulator on every main push, which gates
+  `release --ship`, and on a pull request only when a native dependency moved
+  or it has the `ios` label (adding it starts them): put it on anything that
+  changes the player, a native module or an iPhone-only layout. There is no project Mac; the
   simulator loop, driving a headless simulator and a local build (`npm run
   build:ios`) need one, and are in `docs/IOS-BUILD.md`. The simulator shares
   its Mac's loopback, so `127.0.0.1` reaches the emulators and the media

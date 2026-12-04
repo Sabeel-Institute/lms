@@ -2,7 +2,7 @@
   "name": "sabeel-institute-lms",
   "version": "0.0.0",
   "private": true,
-  "description": "Sabeel Institute LMS \u2014 attendance, class recordings, assignments and grades (Android, iOS and web from one Expo codebase, Firebase backend)",
+  "description": "Sabeel Institute LMS — attendance, class recordings, assignments and grades (Android, iOS and web from one Expo codebase, Firebase backend)",
   "workspaces": [
     "packages/*",
     "functions",
@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
-    "@sabeel-institute/ci-tools": "github:Sabeel-Institute/ci-tools#4fa20213",
+    "@sabeel-institute/ci-tools": "github:Sabeel-Institute/ci-tools#0ea5aba5d7ebb28af74409d95099a5fa2b96760c",
     "@sabeel/shared": "*",
     "@types/node": "^22.20.5",
     "eslint": "^10.13.0",

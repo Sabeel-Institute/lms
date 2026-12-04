@@ -294,7 +294,8 @@ every Sabeel app. In order:
    and releases it on approval.
 
    **Check it before and after the upload.** Before: the Native workflow's
-   iOS flows pass on the release tag (a student signs in, and a recording
+   iOS flows passed on the released commit on main, which `release --ship`
+   requires (a student signs in, and a recording
    keeps playing in the background and resumes its place). After: install
    the build from TestFlight on an iPhone and confirm the sign-in label reads
    `v<version> · <commit>`. Then, as a student, play audio and video through
