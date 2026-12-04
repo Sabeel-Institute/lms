@@ -237,6 +237,16 @@ every Sabeel app. In order:
    install and the GitHub release's APK are both Play's, signed with the same
    key, so either updates the other.
 
+   **Production.** The same build then goes from internal testing to the
+   production track, United States only, with release notes for students
+   (at most 500 characters; the App Store's What's New is the same text), as
+   a completed release: Play reviews it, usually within a day, and publishes
+   it once approved. The publisher service account does it through the Play
+   Developer API (an edit that puts the internal release's version code on
+   `production` and commits); no console step. Play's reviewer signs in
+   with the review account (`docs/STORE-RELEASE.md` § 3) and may send a
+   report and ask for a password link from it while it reviews.
+
 4. **Web:** Deploy Web, with the Web workflow's build of the same commit, as
    `--ship` prints it:
    `gh workflow run web-deploy.yml -f build_run_id=<the Web run> -f deploy=true`
@@ -270,8 +280,18 @@ every Sabeel app. In order:
    (`docs/IOS-BUILD.md`, "Builds on GitHub"). Its TestFlight job refuses a
    commit that is not the one tagged `vX.Y.Z` and a build number Apple has
    already taken. Nothing uploads from a Mac. The Internal group gets it by
-   itself (`docs/IOS-BUILD.md`, "TestFlight testers"). The App Store is not
-   yet a release home: the app is in TestFlight only.
+   itself (`docs/IOS-BUILD.md`, "TestFlight testers").
+
+   **The App Store.** Once App Store Connect has processed the build
+   (`VALID`), the agent makes the App Store version through the App Store
+   Connect API: version `X.Y.Z` with that build, release automatic after
+   approval (Faisal, 2026-12-03), What's New in plain words for students,
+   and submits it for review (a review submission holding the version).
+   Apple copies the last version's review details and sign-in, but not its
+   attachment: the staff walkthrough video is uploaded again with each
+   version, from the `store-media` pre-release, since the review notes
+   point to it. Apple reviews every update, usually within a day or two,
+   and releases it on approval.
 
    **Check it before and after the upload.** Before: the Native workflow's
    iOS flows pass on the release tag (a student signs in, and a recording

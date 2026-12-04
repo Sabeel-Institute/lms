@@ -12,7 +12,9 @@
 #
 # and recorded from the host: the sign-in below is the dev row, which must not
 # be in the video, so the recorder starts when 00-recording-starts.png appears
-# in shots/native/ and the flow waits eight seconds for it.
+# (in this run's folder under shots/native/, inside the flow's takeScreenshot/)
+# and the flow waits eight seconds for it. native-e2e puts the status bar back
+# when the flow ends: cut the video before the clock changes.
 #
 # Every step that moves the app on checks that it did (ci-tools/tap-until.yaml,
 # an id looked for after a tap, or a text only the next screen shows). Pacing:
