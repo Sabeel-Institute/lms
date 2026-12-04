@@ -179,8 +179,16 @@ name: Student signs in, listens, and changes the password
       id: "work-note"
     centerElement: true
     timeout: 20000
+# Typed before the link panel opens: the editor takes the focus back when the
+# panel closes, and an iPhone may scroll the toolbar under the header while it
+# does, where a tap on Bold lands on Back.
 - tapOn:
     id: "work-note"
+- tapOn:
+    id: "rich-bold"
+- inputText: "Amen"
+- tapOn:
+    id: "rich-bold"
 - tapOn:
     id: "rich-link"
 - assertVisible: "Add a link"
@@ -188,11 +196,6 @@ name: Student signs in, listens, and changes the password
 - extendedWaitUntil:
     notVisible: "Add a link"
     timeout: 10000
-- tapOn:
-    id: "rich-bold"
-- inputText: "Amen"
-- tapOn:
-    id: "rich-bold"
 - takeScreenshot: 05-answer
 # The keyboard covers the save's status line on Android, and the seeded
 # draft already reads "Saved.": the proof the typing was saved is that it is
