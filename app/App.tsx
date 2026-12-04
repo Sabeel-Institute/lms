@@ -1,7 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   NavigationContainer,
   createNavigationContainerRef,
@@ -14,65 +22,86 @@ import {
   StackActions,
   getActionFromState,
   getStateFromPath,
-} from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { APP_NAME, APP_SHORT_NAME, hasAcceptedRules, type Role } from '@sabeel/shared';
-import { useMinVersion } from './src/minVersion';
-import { isReady, useSession } from './src/session';
-import { useMyListenReads } from './src/completion';
-import { SignInScreen } from './src/screens/SignInScreen';
-import { DisabledScreen, PendingScreen, ProvisioningScreen, RulesScreen, UpdateScreen } from './src/screens/GateScreens';
-import { ReportScreen } from './src/screens/ReportScreen';
-import { StaffScreen } from './src/screens/StaffScreen';
-import { StudentsScreen } from './src/screens/StudentsScreen';
-import { StudentDetailScreen } from './src/screens/StudentDetailScreen';
-import { CohortsScreen } from './src/screens/CohortsScreen';
-import { CoursesScreen } from './src/screens/CoursesScreen';
-import { CourseDetailScreen } from './src/screens/CourseDetailScreen';
-import { CourseAttendanceScreen } from './src/screens/CourseAttendanceScreen';
-import { SessionsScreen } from './src/screens/SessionsScreen';
-import { SessionDetailScreen } from './src/screens/SessionDetailScreen';
-import { RecordingLedgerScreen } from './src/screens/RecordingLedgerScreen';
-import { StudentLedgerScreen } from './src/screens/StudentLedgerScreen';
-import { LibraryScreen } from './src/screens/LibraryScreen';
-import { ZoomImportScreen } from './src/screens/ZoomImportScreen';
-import { AuditScreen, MyAuditScreen } from './src/screens/AuditScreen';
-import { HelpFilmScreen, HelpScreen } from './src/screens/HelpScreen';
-import { NotificationsScreen } from './src/screens/NotificationsScreen';
-import { StudentAttendanceScreen } from './src/screens/StudentAttendanceScreen';
-import { StudentCoursesScreen } from './src/screens/StudentCoursesScreen';
-import { StudentHomeScreen } from './src/screens/StudentHomeScreen';
-import { WorkScreen } from './src/screens/WorkScreen';
-import { CourseworkListScreen } from './src/screens/CourseworkListScreen';
-import { CourseworkEditScreen } from './src/screens/CourseworkEditScreen';
-import { CourseworkDetailScreen } from './src/screens/CourseworkDetailScreen';
-import { GradeScreen } from './src/screens/GradeScreen';
-import { useCourseworkState, useSubmissionState } from './src/coursework';
-import { PlayerScreen } from './src/screens/PlayerScreen';
-import { MyCoursesScreen } from './src/screens/MyCoursesScreen';
-import { TokensScreen } from './src/screens/TokensScreen';
-import { CrashScreen } from './src/screens/CrashScreen';
-import { USE_EMULATORS } from './src/env';
-import { TodayScreen } from './src/screens/TodayScreen';
-import { AppNav } from './src/components/AppNav';
-import { KeyboardRoot } from './src/components/KeyboardRoot';
-import { ScreenBoundary } from './src/components/ScreenBoundary';
-import { MoreSheet } from './src/components/MoreSheet';
-import { MiniPlayer } from './src/components/MiniPlayer';
-import { useWide } from './src/useWidth';
-import type { RootStackParamList } from './src/nav';
-import { STAFF_PATHS, STUDENT_PATHS } from './src/linkPaths';
-import { onPushTap } from './src/pushTaps';
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import {
+  APP_NAME,
+  APP_SHORT_NAME,
+  hasAcceptedRules,
+  type Role,
+} from "@sabeel/shared";
+import { useMinVersion } from "./src/minVersion";
+import { isReady, useSession } from "./src/session";
+import { useMyListenReads } from "./src/completion";
+import { SignInScreen } from "./src/screens/SignInScreen";
+import {
+  DisabledScreen,
+  PendingScreen,
+  ProvisioningScreen,
+  RulesScreen,
+  UpdateScreen,
+} from "./src/screens/GateScreens";
+import { ReportScreen } from "./src/screens/ReportScreen";
+import { StaffScreen } from "./src/screens/StaffScreen";
+import { StudentsScreen } from "./src/screens/StudentsScreen";
+import { StudentDetailScreen } from "./src/screens/StudentDetailScreen";
+import { CohortsScreen } from "./src/screens/CohortsScreen";
+import { CoursesScreen } from "./src/screens/CoursesScreen";
+import { CourseDetailScreen } from "./src/screens/CourseDetailScreen";
+import { CourseAttendanceScreen } from "./src/screens/CourseAttendanceScreen";
+import { SessionsScreen } from "./src/screens/SessionsScreen";
+import { SessionDetailScreen } from "./src/screens/SessionDetailScreen";
+import { RecordingLedgerScreen } from "./src/screens/RecordingLedgerScreen";
+import { StudentLedgerScreen } from "./src/screens/StudentLedgerScreen";
+import { LibraryScreen } from "./src/screens/LibraryScreen";
+import { ZoomImportScreen } from "./src/screens/ZoomImportScreen";
+import { AuditScreen, MyAuditScreen } from "./src/screens/AuditScreen";
+import { HelpFilmScreen, HelpScreen } from "./src/screens/HelpScreen";
+import { NotificationsScreen } from "./src/screens/NotificationsScreen";
+import { StudentAttendanceScreen } from "./src/screens/StudentAttendanceScreen";
+import { StudentCoursesScreen } from "./src/screens/StudentCoursesScreen";
+import { StudentHomeScreen } from "./src/screens/StudentHomeScreen";
+import { WorkScreen } from "./src/screens/WorkScreen";
+import { CourseworkListScreen } from "./src/screens/CourseworkListScreen";
+import { CourseworkEditScreen } from "./src/screens/CourseworkEditScreen";
+import { CourseworkDetailScreen } from "./src/screens/CourseworkDetailScreen";
+import { GradeScreen } from "./src/screens/GradeScreen";
+import { useCourseworkState, useSubmissionState } from "./src/coursework";
+import { PlayerScreen } from "./src/screens/PlayerScreen";
+import { MyCoursesScreen } from "./src/screens/MyCoursesScreen";
+import { TokensScreen } from "./src/screens/TokensScreen";
+import { CrashScreen } from "./src/screens/CrashScreen";
+import { USE_EMULATORS } from "./src/env";
+import { TodayScreen } from "./src/screens/TodayScreen";
+import { AppNav } from "./src/components/AppNav";
+import { KeyboardRoot } from "./src/components/KeyboardRoot";
+import { ScreenBoundary } from "./src/components/ScreenBoundary";
+import { MoreSheet } from "./src/components/MoreSheet";
+import { MiniPlayer } from "./src/components/MiniPlayer";
+import { useWide } from "./src/useWidth";
+import type { RootStackParamList } from "./src/nav";
+import { STAFF_PATHS, STUDENT_PATHS } from "./src/linkPaths";
+import { onPushTap } from "./src/pushTaps";
 // Note the two senses of "session" in this file: `useSession` above is the AUTH
 // session; these resolve the documents a route names.
-import { useSessionState } from './src/sessions';
-import { useRecordingState } from './src/recordings';
-import { useStudent } from './src/students';
-import { useCourse, useCourseState } from './src/structure';
-import { closePlayback, usePlayback } from './src/playback';
-import { useStaffQueue, type TodayQueue } from './src/today';
-import { Empty, Screen, ScreenOwnsTopInset, Segmented } from './src/components/ui';
-import { getTheme } from './src/theme';
+import { useSessionState } from "./src/sessions";
+import { useRecordingState } from "./src/recordings";
+import { useStudent } from "./src/students";
+import { useCourse, useCourseState } from "./src/structure";
+import { closePlayback, usePlayback } from "./src/playback";
+import { useStaffQueue, type TodayQueue } from "./src/today";
+import {
+  Empty,
+  Screen,
+  ScreenOwnsTopInset,
+  Segmented,
+} from "./src/components/ui";
+import { getTheme } from "./src/theme";
+import {
+  OverlayLayer,
+  RichTextProvider,
+} from "@sabeel-institute/app-kit/rich-text/ui/display";
+import { RICH_KIT } from "./src/richTextKit";
 
 const t = getTheme();
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -111,9 +140,11 @@ function buildLinking(
   screens: PathConfigMap<RootStackParamList>,
 ): LinkingOptions<RootStackParamList> {
   return {
-    enabled: Platform.OS === 'web',
+    enabled: Platform.OS === "web",
     prefixes:
-      Platform.OS === 'web' && typeof window !== 'undefined' ? [window.location.origin] : [],
+      Platform.OS === "web" && typeof window !== "undefined"
+        ? [window.location.origin]
+        : [],
     // Nested under the resource they belong to, so a URL reads as a place:
     // /courses/<id>/sessions/<id> rather than a flat list of screen names.
     config: { screens },
@@ -128,7 +159,7 @@ const STUDENT_LINKING = buildLinking(STUDENT_PATHS);
 /** Otherwise the browser tab reads the route name — "CourseDetail". */
 const documentTitle = {
   formatter: (options?: { title?: string }, route?: { name?: string }) =>
-    `${options?.title ?? route?.name ?? ''} · ${APP_SHORT_NAME}`,
+    `${options?.title ?? route?.name ?? ""} · ${APP_SHORT_NAME}`,
 };
 
 /** Shown while a screen's documents are still resolving from their ids. */
@@ -150,7 +181,10 @@ function Loading() {
 function NotFound({ what }: { what: string }) {
   return (
     <Screen>
-      <Empty>That {what} is not available. It may have been removed, or you may no longer have access to it.</Empty>
+      <Empty>
+        That {what} is not available. It may have been removed, or you may no
+        longer have access to it.
+      </Empty>
     </Screen>
   );
 }
@@ -168,7 +202,10 @@ function NotFound({ what }: { what: string }) {
  */
 
 /** value ?? still-loading ?? gone — the shape every id-resolving wrapper uses. */
-function resolve<T>(state: { value: T | null; resolved: boolean }, what: string) {
+function resolve<T>(
+  state: { value: T | null; resolved: boolean },
+  what: string,
+) {
   if (state.value) return null;
   return state.resolved ? <NotFound what={what} /> : <Loading />;
 }
@@ -186,10 +223,10 @@ const navTheme = {
     notification: t.feedback.danger,
   },
   fonts: {
-    regular: { fontFamily: 'System', fontWeight: '400' as const },
-    medium: { fontFamily: 'System', fontWeight: '500' as const },
-    bold: { fontFamily: 'System', fontWeight: '700' as const },
-    heavy: { fontFamily: 'System', fontWeight: '900' as const },
+    regular: { fontFamily: "System", fontWeight: "400" as const },
+    medium: { fontFamily: "System", fontWeight: "500" as const },
+    bold: { fontFamily: "System", fontWeight: "700" as const },
+    heavy: { fontFamily: "System", fontWeight: "900" as const },
   },
 };
 
@@ -207,23 +244,23 @@ export default function App() {
   let content;
   let headerless = true;
   if (outdated) {
-    content = <UpdateScreen signedIn={session.phase === 'signedIn'} />;
-  } else if (session.phase === 'loading') {
+    content = <UpdateScreen signedIn={session.phase === "signedIn"} />;
+  } else if (session.phase === "loading") {
     content = (
       <View style={styles.centre}>
         <ActivityIndicator size="large" color={t.accent.base} />
       </View>
     );
-  } else if (session.phase === 'signedOut') {
+  } else if (session.phase === "signedOut") {
     content = <SignInScreen ended={session.ended} />;
   } else {
     const { user, profile, claims } = session;
-    const email = user.email ?? '';
+    const email = user.email ?? "";
     if (!profile || !claims.role) {
       content = <ProvisioningScreen />;
-    } else if (claims.status === 'disabled') {
+    } else if (claims.status === "disabled") {
       content = <DisabledScreen email={email} />;
-    } else if (claims.status !== 'active') {
+    } else if (claims.status !== "active") {
       content = <PendingScreen email={email} />;
     } else if (!isReady(claims, profile)) {
       // The token and the record disagree, for a moment: an approval writes the
@@ -242,13 +279,11 @@ export default function App() {
     } else {
       headerless = false;
       const role = claims.role as Role;
-      const isAdmin = role === 'admin';
-      const isStudent = role === 'student';
+      const isAdmin = role === "admin";
+      const isStudent = role === "student";
       content = (
         <Shell role={role} uid={user.uid} email={email} isAdmin={isAdmin}>
-          <Navigator
-            linking={isStudent ? STUDENT_LINKING : STAFF_LINKING}
-          >
+          <Navigator linking={isStudent ? STUDENT_LINKING : STAFF_LINKING}>
             <Stack.Navigator
               screenOptions={{
                 headerTintColor: t.text.primary,
@@ -256,31 +291,45 @@ export default function App() {
                 // a tab root is the app's full name, in a pill wider than the
                 // screen's own title. A chevron alone, as Android and the web
                 // already draw it.
-                headerBackButtonDisplayMode: Platform.OS === 'ios' ? 'minimal' : undefined,
+                headerBackButtonDisplayMode:
+                  Platform.OS === "ios" ? "minimal" : undefined,
               }}
-              screenLayout={({ children }) => <ScreenBoundary where="screen">{children}</ScreenBoundary>}
+              screenLayout={({ children }) => (
+                <ScreenBoundary where="screen">{children}</ScreenBoundary>
+              )}
             >
               {/* A PUSHED screen keeps its header, which is the only thing
                   carrying Back. A tab root runs without one — it is never pushed,
                   and its own heading already names it — so `Screen` takes over the
                   status-bar inset there instead. One list decides which is which:
                   `HEADERLESS`, read by `screenOptions` below. */}
-              <Stack.Screen name="Home" options={screenOptions('Home', APP_NAME)}>
+              <Stack.Screen
+                name="Home"
+                options={screenOptions("Home", APP_NAME)}
+              >
                 {() => <Landing role={role} uid={user.uid} isAdmin={isAdmin} />}
               </Stack.Screen>
-              <Stack.Screen name="Notifications" options={screenOptions('Notifications', 'Notifications')}>
-                {() => <NotificationsScreen uid={user.uid} isStudent={isStudent} />}
+              <Stack.Screen
+                name="Notifications"
+                options={screenOptions("Notifications", "Notifications")}
+              >
+                {() => (
+                  <NotificationsScreen uid={user.uid} isStudent={isStudent} />
+                )}
               </Stack.Screen>
-              <Stack.Screen name="Help" options={screenOptions('Help', 'Help')}>
+              <Stack.Screen name="Help" options={screenOptions("Help", "Help")}>
                 {() => <Help role={role} />}
               </Stack.Screen>
-              <Stack.Screen name="HelpFilm" options={screenOptions('HelpFilm', 'Help')}>
+              <Stack.Screen
+                name="HelpFilm"
+                options={screenOptions("HelpFilm", "Help")}
+              >
                 {() => <HelpFilm />}
               </Stack.Screen>
               <Stack.Screen
                 name="Report"
                 component={ReportScreen}
-                options={screenOptions('Report', 'Report a problem')}
+                options={screenOptions("Report", "Report a problem")}
               />
               {/* THE ROLE SPLIT IS THE BOUNDARY, not a tidy-up. A screen registered
                   here is addressable by URL, and a browser tab outlives the person
@@ -288,22 +337,37 @@ export default function App() {
                   screen to both arms puts it back within reach of both populations. */}
               {isStudent ? (
                 <>
-                  <Stack.Screen name="MyClasses" options={screenOptions('MyClasses', 'Your classes')}>
+                  <Stack.Screen
+                    name="MyClasses"
+                    options={screenOptions("MyClasses", "Your classes")}
+                  >
                     {() => <MyClasses uid={user.uid} />}
                   </Stack.Screen>
-                  <Stack.Screen name="MyClassRecord" options={screenOptions('MyClassRecord', 'Class')}>
+                  <Stack.Screen
+                    name="MyClassRecord"
+                    options={screenOptions("MyClassRecord", "Class")}
+                  >
                     {() => <MyClassRecord uid={user.uid} />}
                   </Stack.Screen>
-                  <Stack.Screen name="Work" options={screenOptions('Work', 'Assignment')}>
+                  <Stack.Screen
+                    name="Work"
+                    options={screenOptions("Work", "Assignment")}
+                  >
                     {() => <Work uid={user.uid} />}
                   </Stack.Screen>
                 </>
               ) : (
                 <>
-                  <Stack.Screen name="Students" options={screenOptions('Students', 'People')}>
+                  <Stack.Screen
+                    name="Students"
+                    options={screenOptions("Students", "People")}
+                  >
                     {() => <People isAdmin={isAdmin} uid={user.uid} />}
                   </Stack.Screen>
-                  <Stack.Screen name="StudentDetail" options={screenOptions('StudentDetail', 'Student')}>
+                  <Stack.Screen
+                    name="StudentDetail"
+                    options={screenOptions("StudentDetail", "Student")}
+                  >
                     {() => <StudentDetail isAdmin={isAdmin} uid={user.uid} />}
                   </Stack.Screen>
                   {/* ADMINS ONLY, and registered rather than merely unlinked —
@@ -315,7 +379,10 @@ export default function App() {
                       like it should have worked. Unregistered, the path matches
                       no screen and falls back to their own home. */}
                   {isAdmin ? (
-                    <Stack.Screen name="Cohorts" options={screenOptions('Cohorts', 'Courses')}>
+                    <Stack.Screen
+                      name="Cohorts"
+                      options={screenOptions("Cohorts", "Courses")}
+                    >
                       {() => <Cohorts />}
                     </Stack.Screen>
                   ) : null}
@@ -327,44 +394,83 @@ export default function App() {
                       rules refuse a manager — so it rendered rename, archive and
                       "Add a course" under a live-data error band. */}
                   {isAdmin ? (
-                    <Stack.Screen name="Courses" options={screenOptions('Courses', 'Cohort')}>
+                    <Stack.Screen
+                      name="Courses"
+                      options={screenOptions("Courses", "Cohort")}
+                    >
                       {() => <Courses />}
                     </Stack.Screen>
                   ) : null}
-                  <Stack.Screen name="CourseDetail" options={screenOptions('CourseDetail', 'Course')}>
+                  <Stack.Screen
+                    name="CourseDetail"
+                    options={screenOptions("CourseDetail", "Course")}
+                  >
                     {() => <CourseDetail isAdmin={isAdmin} uid={user.uid} />}
                   </Stack.Screen>
-                  <Stack.Screen name="CourseAttendance" options={screenOptions('CourseAttendance', 'Attendance')}>
+                  <Stack.Screen
+                    name="CourseAttendance"
+                    options={screenOptions("CourseAttendance", "Attendance")}
+                  >
                     {() => <CourseAttendance />}
                   </Stack.Screen>
-                  <Stack.Screen name="Sessions" options={screenOptions('Sessions', 'Sessions')}>
+                  <Stack.Screen
+                    name="Sessions"
+                    options={screenOptions("Sessions", "Sessions")}
+                  >
                     {() => <Sessions />}
                   </Stack.Screen>
-                  <Stack.Screen name="Coursework" options={screenOptions('Coursework', 'Assignments')}>
+                  <Stack.Screen
+                    name="Coursework"
+                    options={screenOptions("Coursework", "Assignments")}
+                  >
                     {() => <Coursework />}
                   </Stack.Screen>
-                  <Stack.Screen name="CourseworkEdit" options={screenOptions('CourseworkEdit', 'Assignment')}>
+                  <Stack.Screen
+                    name="CourseworkEdit"
+                    options={screenOptions("CourseworkEdit", "Assignment")}
+                  >
                     {() => <CourseworkEdit isAdmin={isAdmin} />}
                   </Stack.Screen>
-                  <Stack.Screen name="CourseworkDetail" options={screenOptions('CourseworkDetail', 'Assignment')}>
+                  <Stack.Screen
+                    name="CourseworkDetail"
+                    options={screenOptions("CourseworkDetail", "Assignment")}
+                  >
                     {() => <CourseworkDetail />}
                   </Stack.Screen>
-                  <Stack.Screen name="Grade" options={screenOptions('Grade', 'Grade')}>
+                  <Stack.Screen
+                    name="Grade"
+                    options={screenOptions("Grade", "Grade")}
+                  >
                     {() => <GradeWork />}
                   </Stack.Screen>
-                  <Stack.Screen name="SessionDetail" options={screenOptions('SessionDetail', 'Session')}>
+                  <Stack.Screen
+                    name="SessionDetail"
+                    options={screenOptions("SessionDetail", "Session")}
+                  >
                     {() => <SessionDetail isAdmin={isAdmin} />}
                   </Stack.Screen>
-                  <Stack.Screen name="RecordingLedger" options={screenOptions('RecordingLedger', 'Progress')}>
+                  <Stack.Screen
+                    name="RecordingLedger"
+                    options={screenOptions("RecordingLedger", "Progress")}
+                  >
                     {() => <RecordingLedger />}
                   </Stack.Screen>
-                  <Stack.Screen name="StudentLedger" options={screenOptions('StudentLedger', 'Student progress')}>
+                  <Stack.Screen
+                    name="StudentLedger"
+                    options={screenOptions("StudentLedger", "Student progress")}
+                  >
                     {() => <StudentLedger />}
                   </Stack.Screen>
-                  <Stack.Screen name="Library" options={screenOptions('Library', 'Library')}>
+                  <Stack.Screen
+                    name="Library"
+                    options={screenOptions("Library", "Library")}
+                  >
                     {() => <Library uid={user.uid} isAdmin={isAdmin} />}
                   </Stack.Screen>
-                  <Stack.Screen name="ZoomImport" options={screenOptions('ZoomImport', 'Import from Zoom')}>
+                  <Stack.Screen
+                    name="ZoomImport"
+                    options={screenOptions("ZoomImport", "Import from Zoom")}
+                  >
                     {() => <ZoomImport />}
                   </Stack.Screen>
                   {/* REGISTERED FOR BOTH, because one route serves two views:
@@ -373,7 +479,10 @@ export default function App() {
                       (managers, from the course page). Unregistering it for a
                       manager would take their scoped view with it — so the
                       admin-only half is refused inside the screen instead. */}
-                  <Stack.Screen name="Audit" options={screenOptions('Audit', 'Audit')}>
+                  <Stack.Screen
+                    name="Audit"
+                    options={screenOptions("Audit", "Audit")}
+                  >
                     {() => <Audit isAdmin={isAdmin} />}
                   </Stack.Screen>
                   {/* MANAGERS ONLY, and registered rather than merely unlinked —
@@ -382,7 +491,10 @@ export default function App() {
                       for them this path would be a narrower copy of a screen they
                       have; unregistered, it falls back to their home. */}
                   {isAdmin ? null : (
-                    <Stack.Screen name="MyAudit" options={screenOptions('MyAudit', 'Your actions')}>
+                    <Stack.Screen
+                      name="MyAudit"
+                      options={screenOptions("MyAudit", "Your actions")}
+                    >
                       {() => <MyAudit uid={user.uid} />}
                     </Stack.Screen>
                   )}
@@ -393,22 +505,32 @@ export default function App() {
                       reader does not have matches no screen and falls back to
                       their own home, which is the right answer. */}
                   {isAdmin ? null : (
-                    <Stack.Screen name="MyCourses" options={screenOptions('MyCourses', 'My courses')}>
+                    <Stack.Screen
+                      name="MyCourses"
+                      options={screenOptions("MyCourses", "My courses")}
+                    >
                       {() => <MyCourses uid={user.uid} />}
                     </Stack.Screen>
                   )}
                   <Stack.Screen
                     name="Tokens"
                     component={TokensScreen}
-                    options={screenOptions('Tokens', 'Design tokens')}
+                    options={screenOptions("Tokens", "Design tokens")}
                   />
                   {USE_EMULATORS ? (
-                    <Stack.Screen name="Crash" component={CrashScreen} options={screenOptions('Crash', 'Crash test')} />
+                    <Stack.Screen
+                      name="Crash"
+                      component={CrashScreen}
+                      options={screenOptions("Crash", "Crash test")}
+                    />
                   ) : null}
                 </>
               )}
               {/* Both: staff open the player from the library and from a session. */}
-              <Stack.Screen name="Player" options={screenOptions('Player', 'Recording')}>
+              <Stack.Screen
+                name="Player"
+                options={screenOptions("Player", "Recording")}
+              >
                 {/* KEYED BY RECORDING. Navigating to the player while it is already
                     on the stack re-renders the same `Play` with new params, and
                     for one committed frame its live-doc state is still the
@@ -419,7 +541,10 @@ export default function App() {
                     with fresh, unresolved state. */}
                 {({ route }) => (
                   <Play
-                    key={(route.params as { recordingId?: string } | undefined)?.recordingId ?? ''}
+                    key={
+                      (route.params as { recordingId?: string } | undefined)
+                        ?.recordingId ?? ""
+                    }
                     studentUid={isStudent ? user.uid : null}
                   />
                 )}
@@ -432,20 +557,25 @@ export default function App() {
   }
 
   return (
-    <SafeAreaProvider>
-      <KeyboardRoot>
-        <StatusBar style="dark" />
-        {headerless ? (
-          <SafeAreaView style={styles.root}>
-            <ScreenBoundary where="app">{content}</ScreenBoundary>
-          </SafeAreaView>
-        ) : (
-          <View style={styles.root}>
-            <ScreenBoundary where="app">{content}</ScreenBoundary>
-          </View>
-        )}
-      </KeyboardRoot>
-    </SafeAreaProvider>
+    <RichTextProvider kit={RICH_KIT}>
+      <SafeAreaProvider>
+        <KeyboardRoot>
+          <StatusBar style="dark" />
+          {headerless ? (
+            <SafeAreaView style={styles.root}>
+              <ScreenBoundary where="app">{content}</ScreenBoundary>
+            </SafeAreaView>
+          ) : (
+            <View style={styles.root}>
+              <ScreenBoundary where="app">{content}</ScreenBoundary>
+            </View>
+          )}
+        </KeyboardRoot>
+      </SafeAreaProvider>
+      {/* Last, at the root and outside SafeAreaProvider: the editor's popover
+        is drawn here in screen coordinates (app-kit's MentionOverlay). */}
+      <OverlayLayer />
+    </RichTextProvider>
   );
 }
 
@@ -485,10 +615,10 @@ function Shell({
    * queries that happen to match. A student subscribes to nothing — see
    * `useStaffQueue`.
    */
-  const queue = useStaffQueue(role !== 'student', isAdmin, uid);
+  const queue = useStaffQueue(role !== "student", isAdmin, uid);
   // The NAME only. The chrome needs to know which tab to light and whether the
   // screen owns its own top inset; it has no business knowing a route's subject.
-  const [routeName, setRouteName] = useState<keyof RootStackParamList>('Home');
+  const [routeName, setRouteName] = useState<keyof RootStackParamList>("Home");
 
   /*
    * A TAPPED NOTIFICATION OPENS WHAT IT IS ABOUT — the assignment, the
@@ -505,7 +635,9 @@ function Shell({
         pendingTap.current = path;
         return;
       }
-      const config = { screens: role === 'student' ? STUDENT_PATHS : STAFF_PATHS };
+      const config = {
+        screens: role === "student" ? STUDENT_PATHS : STAFF_PATHS,
+      };
       const state = getStateFromPath(path, config);
       const action = state ? getActionFromState(state, config) : undefined;
       if (action) navRef.dispatch(action);
@@ -536,24 +668,30 @@ function Shell({
    * Resetting for both was the first version, and the sweep caught it as three
    * screens reporting "no Back in the header".
    */
-  const go = useCallback((name: keyof RootStackParamList, mode: 'tab' | 'push') => {
-    if (!navRef.isReady()) return;
-    if (mode === 'push') {
-      (navRef.navigate as (n: string, p?: object) => void)(name);
-      return;
-    }
-    navRef.reset({ index: 0, routes: [{ name } as never] });
-  }, []);
+  const go = useCallback(
+    (name: keyof RootStackParamList, mode: "tab" | "push") => {
+      if (!navRef.isReady()) return;
+      if (mode === "push") {
+        (navRef.navigate as (n: string, p?: object) => void)(name);
+        return;
+      }
+      navRef.reset({ index: 0, routes: [{ name } as never] });
+    },
+    [],
+  );
 
-  const openPlayer = useCallback((recordingId: string, dueDate: string | null) => {
-    if (navRef.isReady()) navRef.navigate('Player', { recordingId, dueDate });
-  }, []);
+  const openPlayer = useCallback(
+    (recordingId: string, dueDate: string | null) => {
+      if (navRef.isReady()) navRef.navigate("Player", { recordingId, dueDate });
+    },
+    [],
+  );
 
   const [moreOpen, setMoreOpen] = useState(false);
   const nav = (
     <AppNav
       role={role}
-      variant={wide ? 'rail' : 'bar'}
+      variant={wide ? "rail" : "bar"}
       active={routeName}
       blocking={queue.blocking}
       onNavigate={go}
@@ -570,7 +708,7 @@ function Shell({
       onClose={() => setMoreOpen(false)}
       onNavigate={(route) => {
         setMoreOpen(false);
-        go(route, 'push');
+        go(route, "push");
       }}
     />
   );
@@ -578,7 +716,9 @@ function Shell({
   // The mini-player is redundant on the screen that IS the player — showing a
   // one-line summary of what fills the screen behind it is noise.
   // Always mounted: hidden on a player screen, it still guards what plays.
-  const mini = <MiniPlayer onOpen={openPlayer} hidden={routeName === 'Player'} />;
+  const mini = (
+    <MiniPlayer onOpen={openPlayer} hidden={routeName === "Player"} />
+  );
 
   return (
     <NavStateContext.Provider value={onStateChange}>
@@ -652,12 +792,12 @@ const QueueContext = createContext<TodayQueue>({
  * Pushed screens keep theirs: there the header is the only thing carrying Back.
  */
 const HEADERLESS = new Set<keyof RootStackParamList>([
-  'Home',
-  'Cohorts',
-  'MyCourses',
-  'Students',
-  'Library',
-  'MyClasses',
+  "Home",
+  "Cohorts",
+  "MyCourses",
+  "Students",
+  "Library",
+  "MyClasses",
 ]);
 
 /**
@@ -713,17 +853,32 @@ function Navigator({
  * So `Home` is simply THE FIRST TAB: their own listening for a student, and the
  * work queue for staff.
  */
-function Landing({ role, uid, isAdmin }: { role: Role; uid: string; isAdmin: boolean }) {
+function Landing({
+  role,
+  uid,
+  isAdmin,
+}: {
+  role: Role;
+  uid: string;
+  isAdmin: boolean;
+}) {
   const navigation = useNavigation<Nav>();
   const queue = useContext(QueueContext);
-  if (role === 'student') {
+  if (role === "student") {
     return (
       <StudentHomeScreen
         uid={uid}
         // No date: a student's access is read live by the player, from their
         // grant and what staff gave them, never carried in the route.
-        onOpenRecording={(recording) => navigation.navigate('Player', { recordingId: recording.id, dueDate: null })}
-        onOpenWork={(courseworkId) => navigation.navigate('Work', { courseworkId })}
+        onOpenRecording={(recording) =>
+          navigation.navigate("Player", {
+            recordingId: recording.id,
+            dueDate: null,
+          })
+        }
+        onOpenWork={(courseworkId) =>
+          navigation.navigate("Work", { courseworkId })
+        }
       />
     );
   }
@@ -733,10 +888,14 @@ function Landing({ role, uid, isAdmin }: { role: Role; uid: string; isAdmin: boo
       isAdmin={isAdmin}
       queue={queue}
       onOpenSession={(sessionId, courseId) =>
-        navigation.navigate('SessionDetail', { sessionId, courseId })
+        navigation.navigate("SessionDetail", { sessionId, courseId })
       }
-      onOpenLedger={(recordingId) => navigation.navigate('RecordingLedger', { recordingId })}
-      onOpenCoursework={(courseId, courseworkId) => navigation.navigate('CourseworkDetail', { courseId, courseworkId })}
+      onOpenLedger={(recordingId) =>
+        navigation.navigate("RecordingLedger", { recordingId })
+      }
+      onOpenCoursework={(courseId, courseworkId) =>
+        navigation.navigate("CourseworkDetail", { courseId, courseworkId })
+      }
     />
   );
 }
@@ -744,7 +903,11 @@ function Landing({ role, uid, isAdmin }: { role: Role; uid: string; isAdmin: boo
 function Cohorts() {
   const navigation = useNavigation<Nav>();
   return (
-    <CohortsScreen onOpen={(cohort) => navigation.navigate('Courses', { cohortId: cohort.id })} />
+    <CohortsScreen
+      onOpen={(cohort) =>
+        navigation.navigate("Courses", { cohortId: cohort.id })
+      }
+    />
   );
 }
 
@@ -761,105 +924,128 @@ function Cohorts() {
  */
 function People({ isAdmin, uid }: { isAdmin: boolean; uid: string }) {
   const navigation = useNavigation<Nav>();
-  const [side, setSide] = useState<'students' | 'staff'>('students');
+  const [side, setSide] = useState<"students" | "staff">("students");
   const header = isAdmin ? (
     <Segmented
       value={side}
       options={[
-        { value: 'students' as const, label: 'Students' },
-        { value: 'staff' as const, label: 'Staff' },
+        { value: "students" as const, label: "Students" },
+        { value: "staff" as const, label: "Staff" },
       ]}
       onChange={setSide}
     />
   ) : null;
-  if (isAdmin && side === 'staff') return <StaffScreen selfUid={uid} header={header} />;
+  if (isAdmin && side === "staff")
+    return <StaffScreen selfUid={uid} header={header} />;
   return (
     <StudentsScreen
       isAdmin={isAdmin}
       uid={uid}
       header={header}
-      onOpenStudent={(studentUid) => navigation.navigate('StudentDetail', { studentUid })}
+      onOpenStudent={(studentUid) =>
+        navigation.navigate("StudentDetail", { studentUid })
+      }
     />
   );
 }
 
 function StudentDetail({ isAdmin, uid }: { isAdmin: boolean; uid: string }) {
   const navigation = useNavigation<Nav>();
-  const { studentUid } = useRoute<RouteProp<RootStackParamList, 'StudentDetail'>>().params;
+  const { studentUid } =
+    useRoute<RouteProp<RootStackParamList, "StudentDetail">>().params;
   return (
     <StudentDetailScreen
       key={studentUid}
       studentUid={studentUid}
       isAdmin={isAdmin}
       uid={uid}
-      onOpenCourse={(cls) => navigation.navigate('StudentLedger', { studentUid, courseId: cls.id })}
+      onOpenCourse={(cls) =>
+        navigation.navigate("StudentLedger", { studentUid, courseId: cls.id })
+      }
     />
   );
 }
 
 function Courses() {
   const navigation = useNavigation<Nav>();
-  const { cohortId } = useRoute<RouteProp<RootStackParamList, 'Courses'>>().params;
+  const { cohortId } =
+    useRoute<RouteProp<RootStackParamList, "Courses">>().params;
   return (
     <CoursesScreen
       key={cohortId}
       cohortId={cohortId}
-      onOpen={(cls) => navigation.navigate('CourseDetail', { courseId: cls.id })}
+      onOpen={(cls) =>
+        navigation.navigate("CourseDetail", { courseId: cls.id })
+      }
     />
   );
 }
 
 function CourseDetail({ isAdmin, uid }: { isAdmin: boolean; uid: string }) {
   const navigation = useNavigation<Nav>();
-  const { courseId } = useRoute<RouteProp<RootStackParamList, 'CourseDetail'>>().params;
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "CourseDetail">>().params;
   const cls = useCourseState(courseId);
-  if (!cls.value) return resolve(cls, 'course');
+  if (!cls.value) return resolve(cls, "course");
   return (
     <CourseDetailScreen
       key={courseId}
       cls={cls.value}
       isAdmin={isAdmin}
       uid={uid}
-      onOpenSessions={() => navigation.navigate('Sessions', { courseId })}
-      onOpenCoursework={() => navigation.navigate('Coursework', { courseId })}
-      onOpenAttendance={() => navigation.navigate('CourseAttendance', { courseId })}
-      onOpenStudent={(studentUid) => navigation.navigate('StudentLedger', { studentUid, courseId })}
-      onOpenAudit={() => navigation.navigate('Audit', { courseId })}
+      onOpenSessions={() => navigation.navigate("Sessions", { courseId })}
+      onOpenCoursework={() => navigation.navigate("Coursework", { courseId })}
+      onOpenAttendance={() =>
+        navigation.navigate("CourseAttendance", { courseId })
+      }
+      onOpenStudent={(studentUid) =>
+        navigation.navigate("StudentLedger", { studentUid, courseId })
+      }
+      onOpenAudit={() => navigation.navigate("Audit", { courseId })}
     />
   );
 }
 
 function CourseAttendance() {
   const navigation = useNavigation<Nav>();
-  const { courseId } = useRoute<RouteProp<RootStackParamList, 'CourseAttendance'>>().params;
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "CourseAttendance">>().params;
   const cls = useCourseState(courseId);
-  if (!cls.value) return resolve(cls, 'course');
+  if (!cls.value) return resolve(cls, "course");
   return (
     <CourseAttendanceScreen
       key={courseId}
       cls={cls.value}
       // navigate, not goBack: a screen opened straight from its URL has nothing
       // beneath it, and the course is a destination in its own right either way.
-      onOpenCourse={() => up(navigation, 'CourseDetail', { courseId })}
-      onOpenSession={(sessionId) => navigation.navigate('SessionDetail', { sessionId, courseId })}
-      onOpenStudent={(studentUid) => navigation.navigate('StudentLedger', { studentUid, courseId })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      onOpenSession={(sessionId) =>
+        navigation.navigate("SessionDetail", { sessionId, courseId })
+      }
+      onOpenStudent={(studentUid) =>
+        navigation.navigate("StudentLedger", { studentUid, courseId })
+      }
     />
   );
 }
 
 function Sessions() {
   const navigation = useNavigation<Nav>();
-  const { courseId } = useRoute<RouteProp<RootStackParamList, 'Sessions'>>().params;
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "Sessions">>().params;
   const cls = useCourseState(courseId);
-  if (!cls.value) return resolve(cls, 'course');
+  if (!cls.value) return resolve(cls, "course");
   return (
     <SessionsScreen
       key={courseId}
       courseId={courseId}
       courseName={cls.value.name}
-      onOpenCourse={() => up(navigation, 'CourseDetail', { courseId })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
       onOpenSession={(session) =>
-        navigation.navigate('SessionDetail', { sessionId: session.id, courseId })
+        navigation.navigate("SessionDetail", {
+          sessionId: session.id,
+          courseId,
+        })
       }
     />
   );
@@ -877,14 +1063,20 @@ function Sessions() {
  * top, this screen was never left, so its leave guard said nothing over an
  * unsaved form or an unsent grade, and asked minutes later from another page.
  */
-function up<N extends 'CourseDetail' | 'Coursework' | 'CourseworkDetail'>(
+function up<N extends "CourseDetail" | "Coursework" | "CourseworkDetail">(
   navigation: Nav,
   name: N,
   params: RootStackParamList[N],
 ) {
   const { routes, index } = navigation.getState();
   if (routes.slice(0, index).some((r) => r.name === name)) {
-    (navigation.navigate as (n: N, p: RootStackParamList[N], o: { pop: boolean }) => void)(name, params, { pop: true });
+    (
+      navigation.navigate as (
+        n: N,
+        p: RootStackParamList[N],
+        o: { pop: boolean },
+      ) => void
+    )(name, params, { pop: true });
   } else {
     navigation.dispatch(StackActions.replace(name, params));
   }
@@ -892,30 +1084,37 @@ function up<N extends 'CourseDetail' | 'Coursework' | 'CourseworkDetail'>(
 
 function Coursework() {
   const navigation = useNavigation<Nav>();
-  const { courseId } = useRoute<RouteProp<RootStackParamList, 'Coursework'>>().params;
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "Coursework">>().params;
   const cls = useCourseState(courseId);
-  if (!cls.value) return resolve(cls, 'course');
+  if (!cls.value) return resolve(cls, "course");
   return (
     <CourseworkListScreen
       key={courseId}
       cls={cls.value}
-      onOpenCourse={() => up(navigation, 'CourseDetail', { courseId })}
-      onNew={() => navigation.navigate('CourseworkEdit', { courseId })}
-      onOpen={(cw) => navigation.navigate('CourseworkDetail', { courseId, courseworkId: cw.id })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      onNew={() => navigation.navigate("CourseworkEdit", { courseId })}
+      onOpen={(cw) =>
+        navigation.navigate("CourseworkDetail", {
+          courseId,
+          courseworkId: cw.id,
+        })
+      }
     />
   );
 }
 
 function CourseworkEdit({ isAdmin }: { isAdmin: boolean }) {
   const navigation = useNavigation<Nav>();
-  const { courseId, courseworkId } = useRoute<RouteProp<RootStackParamList, 'CourseworkEdit'>>().params;
+  const { courseId, courseworkId } =
+    useRoute<RouteProp<RootStackParamList, "CourseworkEdit">>().params;
   const cls = useCourseState(courseId);
   const cw = useCourseworkState(courseworkId ?? null);
-  if (!cls.value) return resolve(cls, 'course');
-  if (courseworkId && !cw.value) return resolve(cw, 'assignment');
+  if (!cls.value) return resolve(cls, "course");
+  if (courseworkId && !cw.value) return resolve(cw, "assignment");
   return (
     <CourseworkEditScreen
-      key={courseworkId ?? 'new'}
+      key={courseworkId ?? "new"}
       cls={cls.value}
       existing={cw.value}
       isAdmin={isAdmin}
@@ -924,39 +1123,50 @@ function CourseworkEdit({ isAdmin }: { isAdmin: boolean }) {
         // or, opened from a link or a reload with nothing under it, to its page.
         courseworkId && navigation.canGoBack()
           ? navigation.goBack()
-          : navigation.dispatch(StackActions.replace('CourseworkDetail', { courseId, courseworkId: id }))
+          : navigation.dispatch(
+              StackActions.replace("CourseworkDetail", {
+                courseId,
+                courseworkId: id,
+              }),
+            )
       }
-      onDeleted={() => up(navigation, 'Coursework', { courseId })}
-      onOpenCourse={() => up(navigation, 'CourseDetail', { courseId })}
+      onDeleted={() => up(navigation, "Coursework", { courseId })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
     />
   );
 }
 
 function CourseworkDetail() {
   const navigation = useNavigation<Nav>();
-  const { courseId, courseworkId } = useRoute<RouteProp<RootStackParamList, 'CourseworkDetail'>>().params;
+  const { courseId, courseworkId } =
+    useRoute<RouteProp<RootStackParamList, "CourseworkDetail">>().params;
   const cls = useCourseState(courseId);
   const cw = useCourseworkState(courseworkId);
-  const gate = resolve(cls, 'course') ?? resolve(cw, 'assignment');
+  const gate = resolve(cls, "course") ?? resolve(cw, "assignment");
   if (gate || !cls.value || !cw.value) return gate;
   return (
     <CourseworkDetailScreen
       key={courseworkId}
       cls={cls.value}
       coursework={cw.value}
-      onOpenCourse={() => up(navigation, 'CourseDetail', { courseId })}
-      onEdit={() => navigation.navigate('CourseworkEdit', { courseId, courseworkId })}
-      onGrade={(studentUid) => navigation.navigate('Grade', { courseId, courseworkId, studentUid })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      onEdit={() =>
+        navigation.navigate("CourseworkEdit", { courseId, courseworkId })
+      }
+      onGrade={(studentUid) =>
+        navigation.navigate("Grade", { courseId, courseworkId, studentUid })
+      }
     />
   );
 }
 
 function GradeWork() {
   const navigation = useNavigation<Nav>();
-  const { courseId, courseworkId, studentUid } = useRoute<RouteProp<RootStackParamList, 'Grade'>>().params;
+  const { courseId, courseworkId, studentUid } =
+    useRoute<RouteProp<RootStackParamList, "Grade">>().params;
   const cls = useCourseState(courseId);
   const cw = useCourseworkState(courseworkId);
-  const gate = resolve(cls, 'course') ?? resolve(cw, 'assignment');
+  const gate = resolve(cls, "course") ?? resolve(cw, "assignment");
   if (gate || !cls.value || !cw.value) return gate;
   return (
     <GradeScreen
@@ -971,30 +1181,39 @@ function GradeWork() {
       // Next REPLACES: walking a class of twenty must not stack twenty screens
       // under the back arrow.
       onOpenStudent={(uid) => navigation.setParams({ studentUid: uid })}
-      onBackToList={() => up(navigation, 'CourseworkDetail', { courseId, courseworkId })}
+      onBackToList={() =>
+        up(navigation, "CourseworkDetail", { courseId, courseworkId })
+      }
     />
   );
 }
 
 function SessionDetail({ isAdmin }: { isAdmin: boolean }) {
   const navigation = useNavigation<Nav>();
-  const { sessionId, courseId } = useRoute<RouteProp<RootStackParamList, 'SessionDetail'>>().params;
+  const { sessionId, courseId } =
+    useRoute<RouteProp<RootStackParamList, "SessionDetail">>().params;
   const cls = useCourseState(courseId);
-  if (!cls.value) return resolve(cls, 'course');
+  if (!cls.value) return resolve(cls, "course");
   return (
     <SessionDetailScreen
       key={sessionId}
       sessionId={sessionId}
       cls={cls.value}
       isAdmin={isAdmin}
-      onOpenCourse={() => up(navigation, 'CourseDetail', { courseId })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
       onOpenLedger={(recording) =>
-        navigation.navigate('RecordingLedger', { recordingId: recording.id })
+        navigation.navigate("RecordingLedger", { recordingId: recording.id })
       }
       onPlay={(recording, s, itemId) =>
-        navigation.navigate('Player', { recordingId: recording.id, dueDate: s.dueDate, itemId })
+        navigation.navigate("Player", {
+          recordingId: recording.id,
+          dueDate: s.dueDate,
+          itemId,
+        })
       }
-      onImportZoom={(s) => navigation.navigate('ZoomImport', { sessionId: s.id })}
+      onImportZoom={(s) =>
+        navigation.navigate("ZoomImport", { sessionId: s.id })
+      }
     />
   );
 }
@@ -1004,22 +1223,25 @@ function MyClasses({ uid }: { uid: string }) {
   return (
     <StudentCoursesScreen
       uid={uid}
-      onOpen={(courseId) => navigation.navigate('MyClassRecord', { courseId })}
+      onOpen={(courseId) => navigation.navigate("MyClassRecord", { courseId })}
     />
   );
 }
 
 function MyClassRecord({ uid }: { uid: string }) {
-  const { courseId } = useRoute<RouteProp<RootStackParamList, 'MyClassRecord'>>().params;
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "MyClassRecord">>().params;
   const navigation = useNavigation<Nav>();
   const cls = useCourseState(courseId);
-  const gate = resolve(cls, 'course');
+  const gate = resolve(cls, "course");
   if (gate || !cls.value) return gate;
   return (
     <StudentAttendanceScreen
       uid={uid}
       cls={cls.value}
-      onOpenWork={(courseworkId) => navigation.navigate('Work', { courseworkId })}
+      onOpenWork={(courseworkId) =>
+        navigation.navigate("Work", { courseworkId })
+      }
     />
   );
 }
@@ -1030,11 +1252,15 @@ function MyClassRecord({ uid }: { uid: string }) {
  * is sent, and losing the assignment (left the class, deleted) shows as gone.
  */
 function Work({ uid }: { uid: string }) {
-  const { courseworkId } = useRoute<RouteProp<RootStackParamList, 'Work'>>().params;
+  const { courseworkId } =
+    useRoute<RouteProp<RootStackParamList, "Work">>().params;
   const coursework = useCourseworkState(courseworkId);
   const submission = useSubmissionState(uid, courseworkId);
   const cls = useCourseState(coursework.value?.courseId ?? null);
-  const gate = resolve(coursework, 'assignment') ?? resolve(submission, 'assignment') ?? resolve(cls, 'course');
+  const gate =
+    resolve(coursework, "assignment") ??
+    resolve(submission, "assignment") ??
+    resolve(cls, "course");
   if (gate || !coursework.value || !submission.value || !cls.value) return gate;
   return (
     <WorkScreen
@@ -1051,8 +1277,11 @@ function Work({ uid }: { uid: string }) {
 const RETRY_UNREADABLE_MS = 20_000;
 
 function Play({ studentUid }: { studentUid: string | null }) {
-  const { recordingId, dueDate: routeDueDate, itemId } =
-    useRoute<RouteProp<RootStackParamList, 'Player'>>().params;
+  const {
+    recordingId,
+    dueDate: routeDueDate,
+    itemId,
+  } = useRoute<RouteProp<RootStackParamList, "Player">>().params;
   // Chained: the recording names its own course, so the course resolves only
   // once the recording has. Both are live, so an unpublish or an archive lands
   // on screen rather than waiting for the listener to be torn down.
@@ -1062,7 +1291,10 @@ function Play({ studentUid }: { studentUid: string | null }) {
   // its course is known only from the recording, so the grant and the given
   // record (keyed by the student and the recording alone) are what can say.
   const held = useMyListenReads(studentUid, recordingId, null);
-  const holding = studentUid === null ? '' : `${held.grant?.active ? 'g' : ''}${held.given ? `v${held.given.givenAt}` : ''}`;
+  const holding =
+    studentUid === null
+      ? ""
+      : `${held.grant?.active ? "g" : ""}${held.given ? `v${held.given.givenAt}` : ""}`;
   // READ AGAIN ONLY WHILE IT CANNOT BE READ: then a change in what they hold
   // may be what opens it, and so may nothing they hold, a recording published
   // again under a given one, so it is tried again every little while too.
@@ -1070,21 +1302,36 @@ function Play({ studentUid }: { studentUid: string | null }) {
   // student blanked the player to a spinner and drew it again from nothing.
   // A read again is the server's answer only: the cache still holds the copy
   // from before the refusal (`useRecordingState`).
-  const [retry, setRetry] = useState<{ of: string; attempt: string } | null>(null);
+  const [retry, setRetry] = useState<{ of: string; attempt: string } | null>(
+    null,
+  );
   const [tries, setTries] = useState(0);
   const again = retry?.of === recordingId ? retry.attempt : null;
-  const recording = useRecordingState(recordingId, undefined, studentUid !== null, again ?? '', again !== null);
+  const recording = useRecordingState(
+    recordingId,
+    undefined,
+    studentUid !== null,
+    again ?? "",
+    again !== null,
+  );
   const gone = recording.resolved && !recording.value;
   useEffect(() => {
-    if (gone && studentUid !== null) setRetry({ of: recordingId, attempt: `${holding}#${tries}` });
+    if (gone && studentUid !== null)
+      setRetry({ of: recordingId, attempt: `${holding}#${tries}` });
   }, [gone, holding, tries, recordingId, studentUid]);
   // WHILE A READ AGAIN IS OUT, the last answer stands: "not available" stays
   // on screen until the server says otherwise. Drawn as unanswered, the page
   // flashed a spinner every time it asked, and showed one for good offline.
-  const shown = again !== null && !recording.resolved ? { value: null, resolved: true } : recording;
+  const shown =
+    again !== null && !recording.resolved
+      ? { value: null, resolved: true }
+      : recording;
   useEffect(() => {
     if (!gone || studentUid === null) return;
-    const later = setInterval(() => setTries((n) => n + 1), RETRY_UNREADABLE_MS);
+    const later = setInterval(
+      () => setTries((n) => n + 1),
+      RETRY_UNREADABLE_MS,
+    );
     return () => clearInterval(later);
   }, [gone, studentUid]);
   const cls = useCourseState(recording.value?.courseId ?? null);
@@ -1097,12 +1344,17 @@ function Play({ studentUid }: { studentUid: string | null }) {
    * while they change, so a take back or a midnight lands on screen rather
    * than on a spinner. Staff keep the session's date from the route.
    */
-  const reads = useMyListenReads(studentUid, recordingId, recording.value?.courseId ?? null);
+  const reads = useMyListenReads(
+    studentUid,
+    recordingId,
+    recording.value?.courseId ?? null,
+  );
   const [answered, setAnswered] = useState<string | null>(null);
   useEffect(() => {
     if (reads.answered) setAnswered(recordingId);
   }, [reads.answered, recordingId]);
-  const readsReady = studentUid === null || reads.answered || answered === recordingId;
+  const readsReady =
+    studentUid === null || reads.answered || answered === recordingId;
   /*
    * STOP THE AUDIO WHEN THE RECORDING GOES AWAY.
    *
@@ -1118,7 +1370,10 @@ function Play({ studentUid }: { studentUid: string | null }) {
     // recording while listening to another one must not stop the other one.
     if (gone && playing === recordingId) void closePlayback();
   }, [gone, playing, recordingId]);
-  const gate = resolve(shown, 'recording') ?? resolve(cls, 'course') ?? (readsReady ? null : <Loading />);
+  const gate =
+    resolve(shown, "recording") ??
+    resolve(cls, "course") ??
+    (readsReady ? null : <Loading />);
   if (gate || !recording.value || !cls.value) return gate;
   return (
     <PlayerScreen
@@ -1134,12 +1389,15 @@ function Play({ studentUid }: { studentUid: string | null }) {
 }
 
 function RecordingLedger() {
-  const { recordingId } = useRoute<RouteProp<RootStackParamList, 'RecordingLedger'>>().params;
+  const { recordingId } =
+    useRoute<RouteProp<RootStackParamList, "RecordingLedger">>().params;
   const recording = useRecordingState(recordingId);
   const session = useSessionState(recording.value?.sessionId ?? null);
   const cls = useCourseState(recording.value?.courseId ?? null);
   const gate =
-    resolve(recording, 'recording') ?? resolve(session, 'session') ?? resolve(cls, 'course');
+    resolve(recording, "recording") ??
+    resolve(session, "session") ??
+    resolve(cls, "course");
   if (gate || !recording.value || !session.value || !cls.value) return gate;
   return (
     <RecordingLedgerScreen
@@ -1153,30 +1411,34 @@ function RecordingLedger() {
 
 function StudentLedger() {
   const navigation = useNavigation<Nav>();
-  const { studentUid, courseId } = useRoute<RouteProp<RootStackParamList, 'StudentLedger'>>().params;
+  const { studentUid, courseId } =
+    useRoute<RouteProp<RootStackParamList, "StudentLedger">>().params;
   const cls = useCourseState(courseId);
   const student = useStudent(studentUid);
-  if (!cls.value) return resolve(cls, 'course');
+  if (!cls.value) return resolve(cls, "course");
   return (
     <StudentLedgerScreen
       key={`${studentUid}_${courseId}`}
       studentUid={studentUid}
       // The directory is readable by all staff, so a missing student here means
       // the account is gone rather than out of scope.
-      studentName={student?.displayName ?? ''}
+      studentName={student?.displayName ?? ""}
       cls={cls.value}
-      onOpenStudent={() => navigation.navigate('StudentDetail', { studentUid })}
-      onOpenWork={(courseworkId) => navigation.navigate('Grade', { courseId, courseworkId, studentUid })}
+      onOpenStudent={() => navigation.navigate("StudentDetail", { studentUid })}
+      onOpenWork={(courseworkId) =>
+        navigation.navigate("Grade", { courseId, courseworkId, studentUid })
+      }
     />
   );
 }
 
 function ZoomImport() {
   const navigation = useNavigation<Nav>();
-  const { sessionId } = useRoute<RouteProp<RootStackParamList, 'ZoomImport'>>().params;
+  const { sessionId } =
+    useRoute<RouteProp<RootStackParamList, "ZoomImport">>().params;
   const session = useSessionState(sessionId);
   const cls = useCourseState(session.value?.courseId ?? null);
-  const gate = resolve(session, 'session') ?? resolve(cls, 'course');
+  const gate = resolve(session, "session") ?? resolve(cls, "course");
   // Locals so the callback below closes over a narrowed value, not a field.
   const sessionDoc = session.value;
   const course = cls.value;
@@ -1188,11 +1450,16 @@ function ZoomImport() {
       cls={course}
       // After importing into this session, return to it (the draft is now there).
       onImported={() =>
-        navigation.navigate('SessionDetail', { sessionId, courseId: sessionDoc.courseId })
+        navigation.navigate("SessionDetail", {
+          sessionId,
+          courseId: sessionDoc.courseId,
+        })
       }
       // A recording the institute already holds. No due date: staff have none of
       // their own, and this one belongs to somebody else's session anyway.
-      onOpenImported={(recordingId) => navigation.navigate('Player', { recordingId, dueDate: null })}
+      onOpenImported={(recordingId) =>
+        navigation.navigate("Player", { recordingId, dueDate: null })
+      }
     />
   );
 }
@@ -1206,9 +1473,11 @@ function Library({ uid, isAdmin }: { uid: string; isAdmin: boolean }) {
       // The ledger route takes the recording id alone and resolves the session
       // itself, so the library no longer has to fetch one just to navigate.
       onOpenProgress={(recording) =>
-        navigation.navigate('RecordingLedger', { recordingId: recording.id })
+        navigation.navigate("RecordingLedger", { recordingId: recording.id })
       }
-      onPlay={(recording) => navigation.navigate('Player', { recordingId: recording.id })}
+      onPlay={(recording) =>
+        navigation.navigate("Player", { recordingId: recording.id })
+      }
     />
   );
 }
@@ -1218,7 +1487,8 @@ function Audit({ isAdmin }: { isAdmin: boolean }) {
   // the result crashes on a cold load of `/audit` — a More-menu destination
   // people land on and reload. Passing `{}` from the navigate call as well
   // covered only the half of the cases that go through it.
-  const { courseId } = useRoute<RouteProp<RootStackParamList, 'Audit'>>().params ?? {};
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "Audit">>().params ?? {};
   // The heading is derived rather than passed: a title in the params would ride
   // in the URL's query string, and would be a stale copy of the course's name.
   const cls = useCourse(courseId ?? null);
@@ -1226,7 +1496,7 @@ function Audit({ isAdmin }: { isAdmin: boolean }) {
     <AuditScreen
       courseId={courseId ?? null}
       allowed={isAdmin || courseId !== undefined}
-      title={courseId ? (cls?.name ?? '') : 'All courses'}
+      title={courseId ? (cls?.name ?? "") : "All courses"}
     />
   );
 }
@@ -1235,14 +1505,16 @@ function Help({ role }: { role: Role }) {
   const navigation = useNavigation<Nav>();
   return (
     <HelpScreen
-      role={role === 'student' ? 'student' : role === 'admin' ? 'admin' : 'manager'}
-      onOpen={(id) => navigation.navigate('HelpFilm', { id })}
+      role={
+        role === "student" ? "student" : role === "admin" ? "admin" : "manager"
+      }
+      onOpen={(id) => navigation.navigate("HelpFilm", { id })}
     />
   );
 }
 
 function HelpFilm() {
-  const { id } = useRoute<RouteProp<RootStackParamList, 'HelpFilm'>>().params;
+  const { id } = useRoute<RouteProp<RootStackParamList, "HelpFilm">>().params;
   return <HelpFilmScreen key={id} id={id} />;
 }
 
@@ -1255,15 +1527,17 @@ function MyCourses({ uid }: { uid: string }) {
   return (
     <MyCoursesScreen
       uid={uid}
-      onOpen={(cls) => navigation.navigate('CourseDetail', { courseId: cls.id })}
+      onOpen={(cls) =>
+        navigation.navigate("CourseDetail", { courseId: cls.id })
+      }
     />
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: t.bg.canvas },
-  centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  shell: { flex: 1, flexDirection: 'column', backgroundColor: t.bg.canvas },
-  shellWide: { flexDirection: 'row' },
+  centre: { flex: 1, alignItems: "center", justifyContent: "center" },
+  shell: { flex: 1, flexDirection: "column", backgroundColor: t.bg.canvas },
+  shellWide: { flexDirection: "row" },
   stack: { flex: 1 },
 });

@@ -157,6 +157,96 @@ name: Student signs in, listens, and changes the password
     env:
       FROM: "Bookmark this place"
 
+# The answer box: app-kit's phone editor in this app, its toolbar and link
+# panel drawn with this app's kit, and what is typed kept by the draft save.
+# What the editor itself does is app-kit's to check (its maestro/); this is
+# the wiring.
+# The list is left scrolled down by the player above, and a row is one
+# label, "Open <title>, …".
+- scrollUntilVisible:
+    element: "Open Memorize the first hikma[\\s\\S]*"
+    direction: UP
+    centerElement: true
+    timeout: 30000
+- runFlow:
+    file: ci-tools/tap-until.yaml
+    env:
+      TARGET: "Open Memorize the first hikma[\\s\\S]*"
+      EXPECT: "Your answer"
+      SECONDS: 30
+- scrollUntilVisible:
+    element:
+      id: "work-note"
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: "work-note"
+- tapOn:
+    id: "rich-link"
+- assertVisible: "Add a link"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Add a link"
+    timeout: 10000
+- tapOn:
+    id: "rich-bold"
+- inputText: "Amen"
+- tapOn:
+    id: "rich-bold"
+- takeScreenshot: 05-answer
+# The keyboard covers the save's status line on Android, and the seeded
+# draft already reads "Saved.": the proof the typing was saved is that it is
+# there after leaving the screen and opening it again, which Android can read
+# (an iPhone gives Maestro the field's label instead).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "work-saved"
+    centerElement: true
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: "work-saved"
+      text: "Saved\\. [\\s\\S]*"
+    timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow:
+          file: ci-tools/back-until.yaml
+          env:
+            FROM: "Your answer"
+      - scrollUntilVisible:
+          element: "Open Memorize the first hikma[\\s\\S]*"
+          direction: UP
+          centerElement: true
+          timeout: 30000
+      - runFlow:
+          file: ci-tools/tap-until.yaml
+          env:
+            TARGET: "Open Memorize the first hikma[\\s\\S]*"
+            EXPECT: "Your answer"
+            SECONDS: 30
+      - scrollUntilVisible:
+          element:
+            id: "work-note"
+          centerElement: true
+          timeout: 20000
+      - extendedWaitUntil:
+          visible:
+            id: "work-note"
+            text: "[\\s\\S]*Amen[\\s\\S]*"
+          timeout: 30000
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "Your answer"
+
 # The classes, and Change password reports what really happened.
 - runFlow:
     file: ci-tools/tap-until.yaml

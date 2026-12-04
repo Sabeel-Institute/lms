@@ -23,6 +23,12 @@ const require = createRequire(import.meta.url);
 const workspaceSource = (specifier) =>
   join(dirname(require.resolve(`${specifier}/package.json`)), 'src', 'index.ts');
 
+/** app-kit's rich-text core source; its exports name only the compiled entry. */
+const appKitCore = join(
+  dirname(require.resolve('@sabeel-institute/app-kit/rich-text')),
+  '../../../src/rich-text/core/index.ts',
+);
+
 await build({
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
@@ -41,6 +47,9 @@ await build({
         // external so it's required from node_modules at runtime.
         b.onResolve({ filter: /^[^./]/ }, (args) => {
           if (args.path.startsWith('@sabeel/')) return { path: workspaceSource(args.path) };
+          // app-kit's rich text, from its TypeScript source like the workspaces:
+          // inlined and tree-shaken, never a runtime require.
+          if (args.path === '@sabeel-institute/app-kit/rich-text') return { path: appKitCore };
           return { path: args.path, external: true };
         });
       },

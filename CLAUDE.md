@@ -219,6 +219,18 @@ Do not silently change any of these.
   who gets notifications) are in `functions/.env.<projectId>`.
 - Monorepo (npm workspaces): `app`, `functions`, `packages/shared`. Shared types
   and constants live in `@sabeel/shared`.
+- **Rich text is `Sabeel-Institute/app-kit`'s**, shared with the Kanban app:
+  the stored five-element markdown and its converters (re-exported by
+  `@sabeel/shared`; the functions bundle inlines them from app-kit's source,
+  resolved from the root install, so `functions/package.json` never names it
+  and Cloud Build never fetches it), both editors, the display and the link
+  panel. Pinned by commit in `app` and `packages/shared`; move both together. The app hands
+  it its theme, `Sheet` and `Icon` through `RichTextProvider`
+  (`app/src/richTextKit.tsx`); the web loads the editor on demand
+  (`LazyRichEditor.web.tsx`, from `rich-text/ui/editor`).
+  `react-native-enriched-html` is at the exact version app-kit pins, and
+  runs unpatched. A change lands in app-kit by pull request; its `docs/DESIGN-RICH-TEXT.md`
+  is the full statement, link rules included.
 - Config-as-code: `firestore.rules`, `firestore.indexes.json` and the R2 bucket's
   settings deploy from the repo, never console-edited.
 

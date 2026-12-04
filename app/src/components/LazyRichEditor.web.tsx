@@ -13,7 +13,7 @@ import { ActivityIndicator, StyleSheet } from 'react-native';
  */
 const RELOADED_AT = 'lms-editor-reloaded-at';
 const RichEditor = lazy(() =>
-  import('./RichEditor').then(
+  import('@sabeel-institute/app-kit/rich-text/ui/editor').then(
     (m) => ({ default: m.RichEditor }),
     (e: unknown) => {
       let last = 0;

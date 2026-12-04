@@ -22,7 +22,7 @@ import {
   Segmented,
   useGridCell,
 } from '../components/ui';
-import { RichText } from '../components/RichText';
+import { RichText } from '@sabeel-institute/app-kit/rich-text/ui/display';
 import { Attachments } from '../components/Attachments';
 import {
   returnWork,

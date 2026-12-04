@@ -2426,7 +2426,8 @@ await tap(admin, 'nav-coursework');
  * reloading the page, once, and not by failing or looping.
  */
 let staleServed = 0;
-const editorChunk = /RichEditor/;
+// app-kit's editor entry, loaded on demand by LazyRichEditor.web.tsx.
+const editorChunk = /rich-text\/ui\/editor/;
 await admin.route(editorChunk, async (route) => {
   if (staleServed++ > 0) return route.continue();
   const html = await (await fetch(WEB)).text();
@@ -2700,10 +2701,13 @@ await student.getByTestId('link-text').fill('the tafsir');
 await tap(student, 'link-add');
 const linkedNote = await storedNote((n) => n.includes('tafsir'));
 await student.keyboard.press('ArrowLeft');
+// The link button on a link edits it (app-kit's rules, as Google Docs);
+// Remove link takes it off and keeps the words.
 await tap(student, 'rich-link');
+await tap(student, 'link-remove');
 const unlinkedNote = await storedNote((n) => n.includes('tafsir') && !n.includes('](https://example.com/tafsir)'));
 check(
-  'a link added with nothing selected links its own words only, and the link button takes it off',
+  'a link added with nothing selected links its own words only, and Remove link takes it off',
   linkedNote.includes('My source is [the tafsir](https://example.com/tafsir)') &&
     unlinkedNote.includes('My source is the tafsir') &&
     !unlinkedNote.includes('](https://example.com/tafsir)'),

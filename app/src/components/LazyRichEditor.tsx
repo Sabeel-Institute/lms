@@ -7,4 +7,4 @@
  * dev client answers a chunk load by reloading through `window.location`,
  * which native does not have, and the screen crashes.
  */
-export { RichEditor as LazyRichEditor } from './RichEditor';
+export { RichEditor as LazyRichEditor } from '@sabeel-institute/app-kit/rich-text/ui/editor';

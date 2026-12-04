@@ -151,7 +151,7 @@ work, and the attendance register; students hand in written answers, files,
 photos and audio. Recordings are made by the institute, uploaded or imported
 from its Zoom account. A student's work is seen only by that student, the
 class's staff and the administrators, never by other students. There are no
-direct messages and no @mentions (the rich text is ported from Kanban without
+direct messages and no @mentions (the rich text is shared with Kanban, without
 them).
 
 Decided by Faisal on 2026-10-16 for every app: the institute's rules,

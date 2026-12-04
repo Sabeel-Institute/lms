@@ -22,7 +22,7 @@ import { useLeaveGuard } from '../components/LeaveGuard';
 import { Attachments } from '../components/Attachments';
 import { PlainLines } from '../components/PlainLines';
 import { forgetAnswer, journalAnswer, journaledAnswer, restorable } from '../answerJournal';
-import { RichText } from '../components/RichText';
+import { RichText } from '@sabeel-institute/app-kit/rich-text/ui/display';
 import { handIn, saveDraftNote, storedDraft, takeBack, useMyDraftState, type CourseworkRow, type SubmissionRow } from '../coursework';
 import type { CourseRow } from '../structure';
 import { errorText } from '../errors';

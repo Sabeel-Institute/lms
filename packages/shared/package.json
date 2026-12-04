@@ -14,6 +14,7 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
+    "@sabeel-institute/app-kit": "github:Sabeel-Institute/app-kit#73479bf88ff0fed8ecc51e28ac0d9638cb351e1f",
     "fflate": "^0.8.3"
   }
 }
