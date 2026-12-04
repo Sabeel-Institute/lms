@@ -2,17 +2,32 @@
 # `npx sabeel-ci workflows`: edit it there, not here.
 name: Native
 
+# WHERE THE PHONES RUN. Android's flows gate every pull request. The iPhone's
+# gate a release instead: they run on every main push, and `release --ship`
+# ships only a commit whose iPhone flows passed there. A pull request runs
+# them too when its native inputs have no kept iPhone build (a native
+# dependency moved) or when it carries the `ios` label; adding the label
+# starts them. A release tag runs nothing: its commit ran on main.
+#
+#   gh workflow run native.yml --ref <branch> -f platform=ios -f flows=maestro/<flow>.yaml
+#
+# runs one flow on one platform, the quick way to try a fix to a flow.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     # By hand, it can also take store screenshots: a flow directory of their
     # own, a seed with a richer world, the iPhone model, and a clean status
     # bar (native-e2e --seed, --clean-status-bar).
     inputs:
+      platform:
+        description: Where to run the flows
+        type: choice
+        options: [both, android, ios]
+        default: both
       flows:
         description: Maestro flow or directory
         type: string
@@ -41,15 +56,16 @@ env:
   SENTRY_DISABLE_AUTO_UPLOAD: "true"
 
 jobs:
-  # Whether the pull request changes documentation alone (sabeel-ci
-  # docs-only): then neither platform runs, and the native check passes over
-  # them.
+  # Whether the pull request changes documentation alone, or is a release's
+  # own (the docs-only command): then neither platform runs, and the native
+  # check passes over them.
   changes:
     if: github.repository_owner == 'Sabeel-Institute'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       docs-only: ${{ steps.changes.outputs.docs-only }}
+      release-only: ${{ steps.changes.outputs.release-only }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -114,8 +130,8 @@ jobs:
       - name: Fingerprint the native inputs
         id: keys
         run: sabeel-ci native-fingerprint debug
-      # Read by the iOS job's condition on a main push, which has no flows to
-      # run once the build is kept.
+      # Read by the iOS job's condition on a pull request: native inputs no
+      # kept build has are the iPhone's to try before merging.
       - name: Is the iOS build kept already
         id: ios-kept
         uses: actions/cache/restore@v6
@@ -126,7 +142,7 @@ jobs:
 
   android:
     needs: [changes, fingerprint]
-    if: needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.release-only != 'true' && inputs.platform != 'ios'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -151,6 +167,7 @@ jobs:
           ln -s "$RUNNER_TEMP/ci-tools/bin/sabeel-ci.mjs" "$RUNNER_TEMP/ci-tools-bin/sabeel-ci"
           echo "$RUNNER_TEMP/ci-tools-bin" >> "$GITHUB_PATH"
       - name: Install dependencies
+        timeout-minutes: 15
         run: npm ci
       - name: The debug APK, if kept for these native inputs
         id: kept
@@ -162,6 +179,7 @@ jobs:
       # the kept APK has no use for.
       - name: JDK 21, with Gradle's cache for the build
         if: steps.kept.outputs.cache-hit != 'true'
+        timeout-minutes: 10
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -169,15 +187,18 @@ jobs:
           cache: gradle
       - name: JDK 21
         if: steps.kept.outputs.cache-hit == 'true'
+        timeout-minutes: 10
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
       - name: Android SDK packages, with retries
         if: steps.kept.outputs.cache-hit != 'true'
+        timeout-minutes: 15
         run: sabeel-ci ci-android-sdk
       - name: Build the debug APK
         if: steps.kept.outputs.cache-hit != 'true'
+        timeout-minutes: 35
         run: sabeel-ci native-build android ~/native-build
       # Kept before the flows run, so a failed flow still leaves the build.
       - name: Keep the debug APK for these native inputs
@@ -188,6 +209,7 @@ jobs:
           key: ${{ needs.fingerprint.outputs.android }}
       - name: Install Firebase CLI
         id: firebase-cli
+        timeout-minutes: 10
         run: |
           npm install --global firebase-tools@^15
           echo "version=$(firebase --version)" >> "$GITHUB_OUTPUT"
@@ -224,8 +246,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/weed.tgz" -C "$RUNNER_TEMP/seaweedfs"
           echo "WEED_BIN=$RUNNER_TEMP/seaweedfs/weed" >> "$GITHUB_ENV"
       - name: Boot an Android emulator
+        timeout-minutes: 15
         run: sabeel-ci ci-avd
       - name: Install Maestro
+        timeout-minutes: 10
         run: sabeel-ci install-maestro
       # A seed given by hand may draw what it shows in a browser, as LMS's
       # guide world does.
@@ -233,7 +257,11 @@ jobs:
         if: inputs.seed != ''
         timeout-minutes: 10
         run: npx --no playwright install chromium || { sleep 15; npx --no playwright install chromium; }
+      # A failed flow runs once more on its own (native-e2e): a tap that lost
+      # a race passes then and is reported as flaky, a broken screen fails
+      # twice.
       - name: Native flows
+        timeout-minutes: 25
         env:
           FLOWS: ${{ inputs.flows || 'maestro' }}
           SEED: ${{ inputs.seed }}
@@ -247,11 +275,16 @@ jobs:
           path: shots/native/
           retention-days: 14
 
-  # On a main push it runs only to keep a build for new native inputs, and
-  # runs the flows on it while it is there.
+  # Every main push, the release gate; a pull request only with the `ios`
+  # label or native inputs no kept iPhone build has; by hand unless asked
+  # for Android alone.
   ios:
     needs: [changes, fingerprint]
-    if: needs.changes.outputs.docs-only != 'true' && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v') || needs.fingerprint.outputs.ios-kept != 'true')
+    if: >-
+      needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.release-only != 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && inputs.platform != 'android') ||
+        (github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ios') || needs.fingerprint.outputs.ios-kept != 'true')))
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -292,10 +325,12 @@ jobs:
       - name: Start booting the iOS simulator
         run: sabeel-ci ios-boot
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: temurin
           java-version: 21
       - name: Install dependencies
+        timeout-minutes: 15
         run: npm ci
       - name: The debug app, if kept for these native inputs
         id: kept
@@ -321,6 +356,7 @@ jobs:
           key: react-native-ios-${{ steps.react-native.outputs.version }}
       - name: Build the debug app for the iOS simulator
         if: steps.kept.outputs.cache-hit != 'true'
+        timeout-minutes: 45
         run: sabeel-ci native-build ios ~/native-build
       - name: Keep React Native's iOS binaries for this version
         if: steps.kept.outputs.cache-hit != 'true' && steps.rn-binaries.outputs.cache-hit != 'true'
@@ -336,6 +372,7 @@ jobs:
           key: ${{ needs.fingerprint.outputs.ios }}
       - name: Install Firebase CLI
         id: firebase-cli
+        timeout-minutes: 10
         run: |
           npm install --global firebase-tools@^15
           echo "version=$(firebase --version)" >> "$GITHUB_OUTPUT"
@@ -346,8 +383,10 @@ jobs:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ steps.firebase-cli.outputs.version }}
       - name: Install ffmpeg
+        timeout-minutes: 10
         run: brew install --quiet ffmpeg
       - name: Install SeaweedFS
+        timeout-minutes: 5
         run: |
           curl -fsSLo "$RUNNER_TEMP/weed.tgz" https://github.com/seaweedfs/seaweedfs/releases/download/4.47/darwin_arm64.tar.gz
           echo "3ad466db33e83d0b103f90a06997feeb1cc42fd536e6cbdcdded975778f64fda  $RUNNER_TEMP/weed.tgz" | shasum -a 256 -c -
@@ -355,6 +394,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/weed.tgz" -C "$RUNNER_TEMP/seaweedfs"
           echo "WEED_BIN=$RUNNER_TEMP/seaweedfs/weed" >> "$GITHUB_ENV"
       - name: Install Maestro
+        timeout-minutes: 10
         run: sabeel-ci install-maestro
       # A seed given by hand may draw what it shows in a browser, as LMS's
       # guide world does.
@@ -363,6 +403,7 @@ jobs:
         timeout-minutes: 10
         run: npx --no playwright install chromium || { sleep 15; npx --no playwright install chromium; }
       - name: Native flows on the iOS simulator
+        timeout-minutes: 65
         env:
           FLOWS: ${{ inputs.flows || 'maestro' }}
           SEED: ${{ inputs.seed }}
@@ -376,23 +417,31 @@ jobs:
           path: shots/native/
           retention-days: 14
 
-  # The check main's ruleset requires. A pull request runs both platforms,
-  # unless the changes job found it to be documentation alone; any other
-  # skipped or cancelled platform fails it, as a skipped required check would
-  # otherwise pass.
+  # The check main's ruleset requires. A pull request runs Android, unless
+  # the changes job found it to be documentation alone or a release's own;
+  # it runs the iPhone when the ios job's own condition asks for it, and
+  # then the iPhone must pass too. Any other skipped or cancelled platform
+  # fails it, as a skipped required check would otherwise pass.
   native:
     if: always() && github.event_name == 'pull_request'
-    needs: [changes, android, ios]
+    needs: [changes, fingerprint, android, ios]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require the flows on Android and iOS
+      - name: Require the flows each platform owes
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           node -e '
             const jobs = JSON.parse(process.env.JOB_RESULTS);
-            const names = ["changes", "android", "ios"];
-            const docsOnly = jobs.changes?.result === "success" && jobs.changes.outputs?.["docs-only"] === "true";
-            const passed = (name) => jobs[name]?.result === "success" || (docsOnly && name !== "changes" && jobs[name]?.result === "skipped");
-            if (Object.keys(jobs).length !== names.length || !names.every(passed)) process.exit(1);'
+            const labels = JSON.parse(process.env.LABELS || "[]");
+            const names = ["changes", "fingerprint", "android", "ios"];
+            if (Object.keys(jobs).length !== names.length || !names.every((name) => jobs[name])) process.exit(1);
+            const ran = (name) => jobs[name].result === "success";
+            if (!ran("changes") || !ran("fingerprint")) process.exit(1);
+            const said = jobs.changes.outputs ?? {};
+            const skipsAll = said["docs-only"] === "true" || said["release-only"] === "true";
+            const iosOwed = !skipsAll && (labels.includes("ios") || jobs.fingerprint.outputs?.["ios-kept"] !== "true");
+            const ok = (name, owed) => ran(name) || (!owed && jobs[name].result === "skipped");
+            if (!ok("android", !skipsAll) || !ok("ios", iosOwed)) process.exit(1);'

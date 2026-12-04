@@ -620,7 +620,7 @@ others need Faisal's console login, approval or judgment.
 | 17 | Submit the App Store version | Faisal | done 2026-11-30 |
 | 18 | The unlisted request | Faisal (Account Holder); answers above | done 2026-11-30: Education; internal and external; about 45 people on about 45 unmanaged devices; one organisation; faculty, staff or students; USA |
 | 19 | Play production release, United States only, sent for review from Publishing overview | Faisal | done 2026-11-30 |
-| 20 | Once Apple approves both: release the version; the store links go to the web (a Hosting deploy) | Agent, on Faisal's go-ahead | built: the badges at the top of Help on the web, `/get-app` redirecting there; deployed with the next web deploy |
+| 20 | Once Apple approves both: release the version; the store links go to the web (a Hosting deploy) | Agent, on Faisal's go-ahead | done: the badges at the top of Help on the web, `/get-app` redirecting there (deployed 2026-12-04) |
 
 ## Open
 

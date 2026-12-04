@@ -288,8 +288,9 @@ native DSN present, and the privacy manifest.
 ## Builds on GitHub
 
 `.github/workflows/ios.yml` builds the app on GitHub's macOS runners, which
-are free and unlimited for a public repo. Builds run automatically on main
-pushes. To build by hand, or to upload a release to TestFlight:
+are free and unlimited for a public repo. It runs only by hand: Pre-merge
+compiles the release build for every change to the native inputs. To build,
+or to upload a release to TestFlight:
 
 ```bash
 gh workflow run ios.yml                                   # build a signed .ipa
