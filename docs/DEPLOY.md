@@ -242,8 +242,15 @@ every Sabeel app. In order:
    (at most 500 characters; the App Store's What's New is the same text), as
    a completed release: Play reviews it, usually within a day, and publishes
    it once approved. The publisher service account does it through the Play
-   Developer API (an edit that puts the internal release's version code on
-   `production` and commits); no console step. Play's reviewer signs in
+   Developer API, with the notes in a file outside the checkout:
+
+   ```sh
+   npx sabeel-ci play-promote X.Y.Z --notes ../vX.Y.Z-whats-new.txt            # validates, changes nothing
+   npx sabeel-ci play-promote X.Y.Z --notes ../vX.Y.Z-whats-new.txt --commit   # sends it
+   ```
+
+   It refuses a version that is not a completed internal release; no console
+   step. Play's reviewer signs in
    with the review account (`docs/STORE-RELEASE.md` § 3) and may send a
    report and ask for a password link from it while it reviews.
 
@@ -285,13 +292,22 @@ every Sabeel app. In order:
    **The App Store.** Once App Store Connect has processed the build
    (`VALID`), the agent makes the App Store version through the App Store
    Connect API: version `X.Y.Z` with that build, release automatic after
-   approval (Faisal, 2026-12-03), What's New in plain words for students,
-   and submits it for review (a review submission holding the version).
-   Apple copies the last version's review details and sign-in, but not its
-   attachment: the staff walkthrough video is uploaded again with each
-   version, from the `store-media` pre-release, since the review notes
-   point to it. Apple reviews every update, usually within a day or two,
-   and releases it on approval.
+   approval (Faisal, 2026-12-03), What's New in plain words for students
+   (the same text as Play's notes), the live version's review details and
+   sign-in, and the staff walkthrough video, which Apple does not copy from
+   version to version, from the `store-media` pre-release, since the review
+   notes point to it. Then it submits the version for review:
+
+   ```sh
+   npx sabeel-ci app-store inspect X.Y.Z                                     # the build's state, the versions
+   npx sabeel-ci app-store prepare X.Y.Z --whats-new ../vX.Y.Z-whats-new.txt
+   gh release download store-media -p sabeel-lms-staff-walkthrough.mp4 -D ..
+   npx sabeel-ci app-store attach X.Y.Z ../sabeel-lms-staff-walkthrough.mp4
+   npx sabeel-ci app-store submit X.Y.Z
+   ```
+
+   Apple reviews every update, usually within a day or two, and releases it
+   on approval.
 
    **Check it before and after the upload.** Before: the Native workflow's
    iOS flows passed on the released commit on main, which `release --ship`
