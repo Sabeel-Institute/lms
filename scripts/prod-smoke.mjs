@@ -40,7 +40,7 @@ const init = await (await fetch(`${BASE}/__/firebase/init.json`)).json();
 check(init.projectId === PROJECT_ID, `init.json projectId ${init.projectId}`);
 
 /*
- * THE THREE PAGES A STORE REVIEWER READS, fetched the way they will fetch them:
+ * THE TWO PAGES A STORE REVIEWER READS, fetched the way they will fetch them:
  * anonymously, with no session and no JavaScript.
  *
  * The failure this catches is a rewrite ordering mistake, and it is silent: `**`
@@ -52,13 +52,12 @@ check(init.projectId === PROJECT_ID, `init.json projectId ${init.projectId}`);
 for (const [path, marker] of [
   ['/privacy', 'Privacy Policy'],
   ['/support', 'Support'],
-  ['/get-app', 'Get the app'],
 ]) {
   /*
-   * RETRIED, because these three race a deploy and nothing else here does.
+   * RETRIED, because these two race a deploy and nothing else here does.
    * Until the first deploy that added them, `**` sent these paths to the app
    * shell, and the edge goes on serving that for a few seconds after a release
-   * completes — measured on 2026-09-07, all three failed immediately after a
+   * completes — measured on 2026-09-07, every one failed immediately after a
    * deploy and passed a minute later. Reported once as a rewrite fault, that
    * reads as a config bug and sends you to firebase.json, which is correct.
    *
@@ -81,6 +80,25 @@ for (const [path, marker] of [
     `${path} answers anonymously with the static page` +
       (sawShell ? ' — got the app shell, so the rewrite is behind the catch-all' : ''),
   );
+}
+
+/*
+ * THE STORE BADGES AT THE TOP OF HELP, and the old /get-app address that now
+ * leads there. A badge the export left out is the app shell, drawn as a broken
+ * image.
+ */
+{
+  const moved = await fetch(`${BASE}/get-app`, { cache: 'no-store', redirect: 'manual' });
+  const to = moved.headers.get('location') ?? '';
+  check(moved.status === 301 && new URL(to, BASE).pathname === '/help', `/get-app redirects to /help (got ${moved.status} ${to})`);
+  for (const [file, type] of [
+    ['app-store.svg', 'image/svg+xml'],
+    ['google-play.png', 'image/png'],
+  ]) {
+    const res = await fetch(`${BASE}/store-badges/${file}`, { cache: 'no-store' });
+    const got = res.headers.get('content-type') ?? '';
+    check(res.ok && got.startsWith(type), `the ${file} badge is served (${res.status} ${got})`);
+  }
 }
 
 /*

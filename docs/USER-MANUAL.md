@@ -69,6 +69,10 @@ films. Staff see every film: their own under **Teaching**, the students' under
 administrators' under **Running the institute**. A film opens on the version
 for the screen you are using, and the other is one tap away.
 
+On the website, Help starts with the **App Store** and **Google Play**
+badges, each opening the app's page in its store. The iPhone app is found
+only through this link: searching the App Store does not show it.
+
 When something is playing, a slim bar shows what it is with a play/pause button
 — above the tabs on a phone, along the foot of the window on a computer. You can
 move around the app and it keeps playing; tap the bar to go back to the full

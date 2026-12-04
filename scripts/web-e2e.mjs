@@ -39,10 +39,12 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import {
+  APP_STORE_URL,
   FIRST_ADMIN_EMAIL,
   HELP_VIDEOS,
   INSTITUTE_TIMEZONE,
   PASSWORD_LINK_ANSWER,
+  PLAY_STORE_URL,
   PRIVACY_URL,
   RULES_VERSION,
   SIGN_UP_REFUSED,
@@ -4398,6 +4400,56 @@ check(
   'a student’s Help lists the students’ films, and no teacher’s or administrator’s',
   studentFilms.join() === filmsFor('student').join(),
   studentFilms.join(', '),
+);
+/*
+ * THE STORE BADGES, ABOVE THE FILMS. The web's one way to the phone apps, and
+ * the only way to the iPhone app at all: it is unlisted. Each badge is drawn
+ * (the image loaded, not the shell in its place) and opens its store's page;
+ * the stores themselves are not visited, `window.open` is recorded instead.
+ */
+await student
+  .waitForFunction(
+    () => {
+      const imgs = [...document.querySelectorAll('[data-testid^="store-"] img')].filter((i) => i.checkVisibility());
+      return imgs.length === 2 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+    },
+    null,
+    { timeout: 20000 },
+  )
+  .catch(() => undefined);
+const badges = await student.evaluate(() => {
+  const shown = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((e) => e.checkVisibility());
+  const firstFilm = shown('help-film-student-to-do')?.getBoundingClientRect().top ?? 0;
+  return ['store-app-store', 'store-google-play'].map((id) => {
+    const badge = shown(id);
+    const img = badge?.querySelector('img');
+    return {
+      id,
+      label: badge?.getAttribute('aria-label') ?? null,
+      drawn: !!img && img.complete && img.naturalWidth > 0,
+      above: !!badge && badge.getBoundingClientRect().bottom <= firstFilm,
+    };
+  });
+});
+check(
+  'Help on the web starts with the App Store and Google Play badges, each drawn, above the films',
+  badges.every((b) => b.label && b.drawn && b.above),
+  JSON.stringify(badges),
+);
+await student.evaluate(() => {
+  window.__opened = [];
+  window.open = (url) => {
+    window.__opened.push(String(url));
+    return null;
+  };
+});
+await tap(student, 'store-app-store');
+await tap(student, 'store-google-play');
+const opened = await student.evaluate(() => window.__opened);
+check(
+  'each badge opens its store’s page for the app',
+  opened.join() === [APP_STORE_URL, PLAY_STORE_URL].join(),
+  opened.join(', '),
 );
 await tap(student, 'help-film-student-to-do');
 await tap(student, 'help-cut-phone');

@@ -129,11 +129,10 @@ export const SIGNED_URL_REFRESH_MS = 60 * 60 * 1000;
 export const WEB_APP_URL = `https://${FIREBASE_PROJECT_ID}.web.app/`;
 export const PRIVACY_URL = `${WEB_APP_URL}privacy`;
 
-export const DOWNLOAD_PAGE_URL = 'https://play.google.com/apps/internaltest/4701751467577150757';
-
 /**
  * The app's page in each store, where a retired build sends its owner to
- * update (`UpdateScreen`). Play's listing page serves internal testers and,
+ * update (`UpdateScreen`) and the badges at the top of Help on the web point
+ * (`StoreLinks`). Play's listing page serves internal testers and,
  * from the production release, everyone; the App Store page exists once App
  * Review approves the app, and unlisted distribution keeps the same address.
  * The ids are the store records' (`docs/STORE-RELEASE.md`).

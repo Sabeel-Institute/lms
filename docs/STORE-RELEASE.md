@@ -232,7 +232,9 @@ state no minimum age.
   - Privacy policy: `https://oursabeel-lms.web.app/privacy` (`PRIVACY_URL`,
     `app/public/privacy.html`)
   - Support: `https://oursabeel-lms.web.app/support` (`app/public/support.html`)
-  - Get the app: `https://oursabeel-lms.web.app/get-app`
+  - `/get-app` redirects to Help (`/help`), where the web draws the
+    stores' badges at the top (`app/src/components/StoreLinks.web.tsx`);
+    the App Store badge is the only way to the unlisted iPhone app.
 
   The privacy page carries no navigation and no sign-in link.
 - **In the app**: "Privacy policy" on the sign-in screen
@@ -618,7 +620,7 @@ others need Faisal's console login, approval or judgment.
 | 17 | Submit the App Store version | Faisal | done 2026-11-30 |
 | 18 | The unlisted request | Faisal (Account Holder); answers above | done 2026-11-30: Education; internal and external; about 45 people on about 45 unmanaged devices; one organisation; faculty, staff or students; USA |
 | 19 | Play production release, United States only, sent for review from Publishing overview | Faisal | done 2026-11-30 |
-| 20 | Once Apple approves both: release the version; the get-app page and `DOWNLOAD_PAGE_URL` take the store links (a Hosting deploy) | Agent, on Faisal's go-ahead | |
+| 20 | Once Apple approves both: release the version; the store links go to the web (a Hosting deploy) | Agent, on Faisal's go-ahead | built: the badges at the top of Help on the web, `/get-app` redirecting there; deployed with the next web deploy |
 
 ## Open
 
@@ -627,6 +629,3 @@ others need Faisal's console login, approval or judgment.
 - **The reviewer's password on recreation.** Adding a student emails a
   set-password link to `apps-reviewer@oursabeel.com`, a Workspace group;
   confirm the group's mail reaches someone.
-- **The get-app page** (`app/public/get-app.html`) offers the Android APK
-  and says the App Store is "Not yet available". It gets the App Store link
-  and the Play listing when each exists.
