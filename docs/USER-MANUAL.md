@@ -1462,3 +1462,26 @@ cohort isn't enough.
 its course **archived**. Both are reversible — check the session or the course
 settings. If the session's due date has passed, move it forward before
 publishing again; the card on the session says so.
+
+---
+
+# Appendix — What's new
+
+The changes you would notice, newest release first. Fixes for things that
+looked or behaved wrong are listed too, so you know a problem you met is gone.
+
+## 1.3.0 — December 2026
+
+- **Editing a link works like Google Docs.** Put the cursor in a link, right
+  beside it, or select part of it, and tap the link button: it opens as
+  **Edit link** with the whole link. **Remove link** keeps the words.
+- **On a phone**, a list item with a line break inside it keeps its shape
+  when you save an answer or instructions; it no longer splits into two items
+  or joins two lines.
+- **On the website**, paragraphs are separated by a blank line, as they are
+  on phones.
+- **On Android**, numbered lists no longer appear out of order when the app
+  starts, and a link whose address holds `&` opens where it should.
+- **On an iPhone**: tapping near the edge of a text box starts typing in it;
+  typing on the empty line under a list no longer turns it into a bullet; and
+  the link button opens **Edit link** on a link that comes after a list.

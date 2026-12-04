@@ -155,8 +155,12 @@ Do not silently change any of these.
   the same bucket under `help/` and play on the same kind of link
   (`getHelpVideoUrl`): a student the students' films only, staff every film,
   the students' included; they are recorded by `scripts/tutorials`, and a
-  screen they show that changes means
-  its film is recorded again (`docs/DEV-TOOLING.md`, "The help films").
+  change to what a film teaches means it is recorded again
+  (`docs/DEV-TOOLING.md`, "The help films"); a bug fix never does, unless the
+  film showed the bug, and the same holds for the manual's pictures (Faisal,
+  2026-12-03). The manual ends with **What's new**, the user-facing changes
+  of each release in plain words, newest first: every release adds its entry
+  with its deploy-log entry.
 - **Adult learner tone.** Required, listen by / watch by, missed, completed, pending
   sync. "Missed" rather than "overdue" once access has closed: overdue implies
   still doable. Never childish, punitive, or shaming language.
