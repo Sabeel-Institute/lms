@@ -9,13 +9,13 @@ whose numbered decisions this file follows. When the two disagree about a
 shared decision, the skill wins and this file is the one to fix. How to build
 and ship: [DEPLOY.md](DEPLOY.md) and [IOS-BUILD.md](IOS-BUILD.md).
 
-## Where it stands (2026-11-30)
+## Where it stands (2026-12-04)
 
 | | |
 |---|---|
-| **iPhone** | TestFlight internal testing: v1.2.0 (build 1002000) uploaded from the tag on 2026-11-27. App Store Connect app 6823374038, SKU `sabeel-lms`, bundle id `com.sabeelinstitute.lms`: version 1.2.0 **submitted to App Review on 2026-11-30** (Waiting for Review, submission `3f6e904e-a751-4db6-9a73-17156b76bd52`), with every field below (listing copy, age rating 4+, category, price, United States only, automatic release after approval, App Review information). App Privacy, DSA status, screenshots (6.9 and 6.3 inch), the staff walkthrough attachment and build 1002000 are in; Mac and Vision Pro are off. The build number is the version's code (1.2.0 is `"1002000"`), which `npx sabeel-ci release` writes with the version. The version and its build follow each release until submission: a release that raises `minVersionCode` leaves every older build at the update screen, which is all App Review would see |
-| **Android, Play** | App `com.sabeelinstitute.lms`, signed by Play with the LMS's own release key (§ 8). Internal testing: v1.2.0 (versionCode 1002000), shipped 2026-11-27; testers the email list "Sabeel staff". Production release 1.2.0 (1002000), United States only, **sent for review on 2026-11-30**; the app content declarations and store settings went with it. The listing (copy, contact details, icon, feature graphic, six screenshots) went up through the API on 2026-10-29 (the icon replaced with the mortarboard one on 2026-10-30), and Play sent it for review at once, as it does every change to a draft app. The service account's LMS permissions: release to production and testing tracks, tester lists, store presence, and "Edit and delete draft apps", without which a draft app's listing refuses it (403). |
-| **Android, APK** | v1.2.0 on this repo's GitHub releases (Play's universal APK) |
+| **iPhone** | App Store Connect app 6823374038, SKU `sabeel-lms`, bundle id `com.sabeelinstitute.lms`, United States only. Version 1.2.0 (build 1002000) is on the App Store. Version 1.3.0 (build 1003000) was submitted to App Review on 2026-12-04 (submission `cf516fa6-fa79-44a6-baa6-171fa46195a5`), released automatically after approval, with the staff walkthrough attached again. TestFlight internal testing has every release from its tag. The build number is the version's code (1.3.0 is `"1003000"`), which `npx sabeel-ci release` writes with the version. Mac and Vision Pro are off |
+| **Android, Play** | App `com.sabeelinstitute.lms`, signed by Play with the LMS's own release key (§ 8). Production: 1.2.0 (1002000) live; 1.3.0 (1003000) sent for review on 2026-12-04. Internal testing: 1.3.0, testers the email list "Sabeel staff". The service account's LMS permissions: release to production and testing tracks, tester lists, store presence, and "Edit and delete draft apps" |
+| **Android, APK** | v1.3.0 on this repo's GitHub releases (Play's universal APK) |
 | **Web** | `https://oursabeel-lms.web.app`, where accounts are made |
 
 **Destination** (Faisal, 2026-10-16; skill decision 9): the App Store,
@@ -505,9 +505,12 @@ gh workflow run native.yml --ref <branch> -f flows=maestro/store \
 The PNGs are in `shots/native/` locally and in the run's `native-ios-<sha>`
 artifact.
 
-The background playback video needs a public address with no sign-in: it is
-an asset of this repository's `store-media` pre-release, which is never the
-latest release.
+Both videos are assets of this repository's `store-media` pre-release, which
+is never the latest release: the background playback video because Play
+needs a public address with no sign-in, and the staff walkthrough because
+App Store Connect gives an attachment back to no one, and each new version
+needs it uploaded again (`docs/DEPLOY.md`, "The App Store"). A video
+recorded again replaces its asset there.
 
 ## Review notes
 
