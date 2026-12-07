@@ -550,7 +550,9 @@ Manager, never in the app bundle.**
 - **Every icon is `Icon` from `app/src/icons`, whose font holds only the
   glyphs in `names.json`** (Material Icons' names; ci-tools' README, "Icons").
   The stock font is 156 KB over the wire, which a slow connection can miss
-  within the 12 s `@expo/vector-icons` allows, leaving every icon blank. To
+  within the 12 s `@expo/vector-icons` allows, leaving every icon blank; and
+  on the web `index.ts` starts loading the font before anything renders
+  (`iconFont.web.ts`), so no icon waits on that check. To
   add one: put its name in `names.json`, then `npx sabeel-ci icons`. A name
   missing from the list fails typecheck, a font that lags the list fails
   `icons.test.ts`, and importing a stock set fails lint.
