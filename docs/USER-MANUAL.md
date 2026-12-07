@@ -1293,7 +1293,9 @@ in **Waiting for approval**. For each, you choose the role as you approve:
 - **Approve as admin** — full access, including approving other staff.
 
 Below, **Staff** lists everyone with access, one line each with their address
-and role. The **⋮** at the end of a row changes their role or disables them.
+and their role on a coloured label: **Admin** in solid raspberry, **Manager**
+lightly tinted. A disabled account also carries **Disabled**, and someone
+waiting for approval carries **Waiting for approval**. The **⋮** at the end of a row changes their role or disables them.
 Either takes effect at once: someone disabled is signed out on every device,
 and an admin you make a manager is too, then signs in again as a manager.
 Your own row is marked *(you)* and has no ⋮ — you can't change your own role or
@@ -1473,6 +1475,12 @@ publishing again; the card on the session says so.
 
 The changes you would notice, newest release first. Fixes for things that
 looked or behaved wrong are listed too, so you know a problem you met is gone.
+
+## Next release
+
+- **People → Staff** shows each person's role as a coloured label beside their
+  address — **Admin** or **Manager** — so admins stand out at a glance.
+  **Disabled** and **Waiting for approval** are labelled the same way.
 
 ## 1.3.0 — December 2026
 

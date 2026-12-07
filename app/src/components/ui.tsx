@@ -269,6 +269,7 @@ export function CountsLine({ lead, counts, testID }: { lead?: string; counts: Co
 export function EmailText({
   email,
   suffix,
+  after,
   lede,
   testID,
 }: {
@@ -276,6 +277,8 @@ export function EmailText({
   email: string | null;
   /** Words after the address that never give way: " · admin". */
   suffix?: string;
+  /** Chips after the address, which never give way either: the address is cut. */
+  after?: ReactNode;
   /** Set as a page's subtitle rather than a row's detail. */
   lede?: boolean;
   testID?: string;
@@ -288,9 +291,45 @@ export function EmailText({
         {email}
       </Text>
       {suffix ? <Text style={[look, styles.emailSuffix]}>{suffix}</Text> : null}
+      {after ? <View style={styles.emailAfter}>{after}</View> : null}
     </View>
   );
 }
+
+/**
+ * A word on a small coloured pill, beside a person's address: their role, or
+ * an account state that matters (#95). The Kanban's People rows wear the same
+ * pills, so the screens the admins share look alike. Always the word, never
+ * colour alone, and every look reaches 4.5:1 between its text and its fill
+ * (the sweep's contrast check reads them).
+ *
+ * - `strong`: raspberry filled, ivory text — an admin.
+ * - `soft`: raspberry tint — a manager.
+ * - `waiting`: gold, the app's "waiting on you" register.
+ * - `danger`: outlined in the danger red — disabled.
+ */
+export function Pill({ label, look, testID }: { label: string; look: 'strong' | 'soft' | 'waiting' | 'danger'; testID?: string }) {
+  return (
+    <View testID={testID} style={[styles.pill, pillLooks[look]]}>
+      <Text style={[styles.pillText, pillTextLooks[look]]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+const pillLooks = StyleSheet.create({
+  strong: { backgroundColor: t.accent.base, borderColor: t.accent.base },
+  soft: { backgroundColor: t.bg.accentSoft, borderColor: t.bg.accentSoft },
+  waiting: { backgroundColor: t.bg.goldSoft, borderColor: t.accent.gold },
+  danger: { backgroundColor: 'transparent', borderColor: t.feedback.danger },
+});
+const pillTextLooks = StyleSheet.create({
+  strong: { color: t.text.inverse },
+  soft: { color: t.text.accent },
+  waiting: { color: t.accent.goldText },
+  danger: { color: t.text.danger },
+});
 
 /**
  * A section's heading, and an action that belongs to the whole section — the
@@ -1615,6 +1654,14 @@ const styles = StyleSheet.create({
   email: { flexDirection: 'row', minWidth: 0, maxWidth: '100%' },
   emailText: { flexShrink: 1, minWidth: 0 },
   emailSuffix: { flexShrink: 0 },
+  emailAfter: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing(1.5), marginLeft: spacing(2) },
+  pill: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: spacing(2),
+    paddingVertical: 1,
+  },
+  pillText: { fontSize: 12, fontWeight: '600' },
   countsNum: { fontSize: 15, fontWeight: '700', color: t.text.primary },
   countsAlarm: { color: t.text.danger },
   cardInGrid: { marginTop: 0, marginBottom: 0 },

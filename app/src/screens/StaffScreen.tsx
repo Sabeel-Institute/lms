@@ -12,6 +12,7 @@ import {
   IconButton,
   ListRow,
   Notice,
+  Pill,
   Row,
   Screen,
   SectionTitle,
@@ -236,7 +237,21 @@ function StaffRowItem({
       >
         <ListRow
           name={isSelf ? `${s.displayName} (you)` : s.displayName}
-          detail={<EmailText email={s.email} suffix={` · ${s.role}`} />}
+          detail={
+            <EmailText
+              email={s.email}
+              after={
+                <>
+                  <Pill
+                    testID={`staff-role-pill-${s.email}`}
+                    label={s.role === 'admin' ? 'Admin' : 'Manager'}
+                    look={s.role === 'admin' ? 'strong' : 'soft'}
+                  />
+                  {s.status === 'disabled' ? <Pill label="Disabled" look="danger" /> : null}
+                </>
+              }
+            />
+          }
           actionsPinned
           actions={
             // None on your own row. The server refuses it too; without the rule,
@@ -301,7 +316,7 @@ function Person({ row }: { row: StaffRow }) {
   return (
     <View style={styles.person}>
       <Text style={styles.name}>{row.displayName}</Text>
-      <EmailText email={row.email} />
+      <EmailText email={row.email} after={<Pill label="Waiting for approval" look="waiting" />} />
     </View>
   );
 }
