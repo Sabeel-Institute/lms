@@ -609,7 +609,7 @@ function Shell({
   /*
    * THE WORK QUEUE IS SUBSCRIBED HERE, not on the screen that shows it.
    *
-   * The Today tab carries a count of the sessions blocking access, and a badge
+   * The Today tab carries a count of what is urgent, and a badge
    * that disagrees with the screen behind it is worse than no badge. One
    * subscription, held above both, makes them the same fact rather than two
    * queries that happen to match. A student subscribes to nothing — see

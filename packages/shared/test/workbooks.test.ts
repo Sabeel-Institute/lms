@@ -493,6 +493,24 @@ describe('courseWorkbook', () => {
     expect(heads.some((h) => h.startsWith('Session 1'))).toBe(true);
   });
 
+  /*
+   * EVERY CLASS OWES ITS REGISTER, recorded or not. A class marked not recorded
+   * once said only "marked not recorded", hiding that its register was never
+   * taken; a class still to come owes nothing yet.
+   */
+  it('says a register was not taken, on a class marked not recorded too', () => {
+    const extra = [
+      { ...session('6', '2026-10-14', '2026-10-28', null, null), notRecorded: true },
+      session('7', '2026-10-14', '2026-10-28', null, null),
+      { ...session('8', '2026-10-22', '2026-11-05', null, null), notRecorded: true },
+    ];
+    const rows = table(courseWorkbook({ ...world, sessions: [...world.sessions, ...extra] }, ctx), 'Sessions');
+    const note = (n: string) => String(rows.find((r) => r.Session === `Session ${n}`)!.Note);
+    expect(note('6')).toBe('marked not recorded; register not taken');
+    expect(note('7')).toBe('register not taken');
+    expect(note('8')).toBe('marked not recorded');
+  });
+
   it('the Register says why a cell is empty', () => {
     const idris = table(wb, 'Register').find((r) => r.Student === 'Idris Abubakar')!;
     const heads = sheet(wb, 'Register').rows[1].map((c) => String(c.v));

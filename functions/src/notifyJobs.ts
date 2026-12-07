@@ -320,9 +320,9 @@ async function remindLastDay(
  * Sessions that have met but whose attendance was never submitted, to the staff
  * who run them.
  *
- * Under excused-only access an un-taken sheet is not an admin nicety: nobody is
- * granted anything, so a published recording sits there openable by no one and
- * nothing in the app says so. This is the message that catches it.
+ * Every class that meets owes its register, recorded or not. And where there is
+ * a recording, an un-taken sheet excuses nobody, so it sits there openable by no
+ * one and nothing else in the app says so. This is the message that catches it.
  *
  * `graceDays` keeps it off a teacher's back the same evening — attendance taken
  * the next morning is normal, not a lapse.
@@ -348,9 +348,6 @@ export async function notifyAttendanceMissing(
     // fails costs that session's reminder, not every one after it.
     await attempt(`attendanceMissing ${doc.id}`, async () => {
       const s = doc.data() as SessionDoc;
-      // Marked as not recorded: there is no audio for a missing register to lock
-      // anyone out of, which is the entire reason this message exists.
-      if (s.notRecorded) return false;
       const course = (await db.collection(COLLECTIONS.courses).doc(s.courseId).get()).data() as
         | CourseDoc
         | undefined;

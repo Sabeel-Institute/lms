@@ -538,12 +538,18 @@ export function courseWorkbook(data: CourseData, ctx: WorkbookContext): Workbook
     const live = !!rec && isVisibleToStudents(rec.status);
     const items = all.flatMap((st) => st.items.filter((i) => i.session.id === s.id));
     const tally = (o: ListeningOutcome) => (live ? int(items.filter((i) => i.outcome === o).length, outcomeIntStyle(o, items.filter((i) => i.outcome === o).length)) : text('—', 'dim'));
+    // Every class owes its register once it has met, recorded or not.
+    const owed = !taken && s.date <= ctx.today;
     const note = s.notRecorded
-      ? 'marked not recorded'
+      ? owed
+        ? 'marked not recorded; register not taken'
+        : 'marked not recorded'
       : !rec
         ? taken
           ? 'no recording yet'
-          : ''
+          : owed
+            ? 'register not taken'
+            : ''
         : !live
           ? `${rec.status} — withdrawn from the totals`
           : !taken

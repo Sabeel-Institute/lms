@@ -12,7 +12,7 @@ const t = getTheme();
 const HEADING: Record<TodayKind, { label: string; blurb: string }> = {
   attendance: {
     label: 'Attendance not taken',
-    blurb: 'Until this is submitted, nobody in the class has access.',
+    blurb: 'Every class that has met needs it. It also decides who gets the recording.',
   },
   publish: { label: 'Waiting to publish', blurb: 'Recorded, not yet released.' },
   recording: {
@@ -79,7 +79,7 @@ export function TodayScreen({
                 : items.length === 0
                   ? `Nothing is waiting · ${today}`
                   : blocking > 0
-                    ? `${items.length} waiting · ${blocking} blocking access`
+                    ? `${items.length} waiting · ${blocking} urgent`
                     : `${items.length} waiting`
       }
       width="list"
@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
   // remove a person from this course".
   urgent: { color: t.accent.goldText },
   // `secondary`, not `muted`. These two sentences carry the reason the section
-  // exists ("Until this is submitted, nobody in the class has access"), and
+  // exists ("Every class that has met needs it ..."), and
   // BRAND.md puts anything that conveys content in secondary — taupe is for
   // captions, borders and dividers.
   groupBlurb: { fontSize: 13, color: t.text.secondary, marginTop: 2 },

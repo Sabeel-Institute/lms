@@ -211,18 +211,28 @@ describe('what becomes work', () => {
    *
    * A class that met and was never recorded raises "no recording yet", and that
    * card has no expiry — unlike the publish row, which retires at the listen-by
-   * date. Marking the session as not recorded is what clears it, and the same
-   * flag stops the morning reminder. The control belongs to whoever runs the
-   * class; this is the whole of its effect here.
+   * date. Marking the session as not recorded is what clears it.
    *
    * ASSERTED AGAINST ITS OWN CONTROL: the identical session without the flag
-   * DOES raise work, so an empty queue cannot pass because the fixture was
-   * uninteresting.
+   * DOES raise the recording row, so an empty queue cannot pass because the
+   * fixture was uninteresting.
    */
-  it('a session marked as not recorded is not work at all', () => {
-    const fields = { attendanceSubmittedAt: null };
-    expect(build([session('s1', { ...fields, notRecorded: true })]).items).toHaveLength(0);
-    expect(build([session('s1', fields)]).items.length).toBeGreaterThan(0);
+  it('a session marked as not recorded owes no recording', () => {
+    expect(build([session('s1', { notRecorded: true })]).items).toHaveLength(0);
+    expect(build([session('s1')]).items.map((i) => i.kind)).toEqual(['recording']);
+  });
+
+  /*
+   * BUT IT STILL OWES ITS ATTENDANCE. Every class has a register, recorded or
+   * not; "not recorded" says nothing about who came. This once hid the whole
+   * session, so a class marked not recorded before its register was taken left
+   * Today for good while its Sessions list still asked for the attendance.
+   */
+  it('a session marked as not recorded still owes its attendance, in the badge', () => {
+    const q = build([session('s1', { notRecorded: true, attendanceSubmittedAt: null })]);
+    expect(q.items.map((i) => i.kind)).toEqual(['attendance']);
+    expect(q.items[0].blocking).toBe(true);
+    expect(q.blocking).toBe(1);
   });
 
   it('a published recording well inside its deadline is not work', () => {

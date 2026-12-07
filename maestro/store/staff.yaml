@@ -107,7 +107,7 @@ name: Store screenshots, the staff
 
 # 6. Grading: Today's To grade row (named for its section first, "To grade:
 # Memorize the first hikma, …"), the assignment, Bilal Khan's hand-in.
-# By the tab's id: with a badge, its name is "Today, 1 blocking access".
+# By the tab's id: with a badge, its name is "Today, 1 urgent".
 - retry:
     maxRetries: 2
     commands:

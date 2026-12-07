@@ -129,8 +129,9 @@ export function AppNav({
   variant: 'bar' | 'rail';
   active: RouteName;
   /**
-   * How many things are keeping students locked out — an un-taken register, or
-   * a recording taken back after they had it. See `TodayItem.blocking`.
+   * How many things must be done now — a register not submitted for a class
+   * that has met, or a recording taken back after students had it. See
+   * `TodayItem.blocking`.
    *
    * The ONLY thing in this app that gets a badge, and it is drawn narrowly on
    * purpose: a count that also included work merely outstanding would be a
@@ -223,11 +224,11 @@ function NavItem({
       testID={testID}
       accessibilityRole="button"
       /* The badge is a number drawn over an icon, so a screen reader saw nothing
-         of it and announced "Today" whether one class was locked out or nine.
+         of it and announced "Today" whether one thing was urgent or nine.
          Appended rather than replacing the label, so the name still STARTS with
          the destination — the sweep finds every tab by that prefix. */
       accessibilityLabel={
-        badge > 0 ? `${label}, ${badge} blocking access` : label
+        badge > 0 ? `${label}, ${badge} urgent` : label
       }
       /* `aria-current`, and neither `accessibilityState` nor `aria-selected`.
          The first reaches the web DOM as nothing at all — react-native-web has

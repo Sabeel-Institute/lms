@@ -89,10 +89,9 @@ export async function draftInTransaction(
     throw new HttpsError('failed-precondition', 'This session already has a recording.');
   }
   // "This class was not recorded" and a recording cannot both be true: the
-  // flag takes the session off the work queue and out of the morning
-  // "attendance still not taken" message, so a draft under it would sit where
-  // neither reader looks. `updateSession` refuses the flag on a session with a
-  // recording, so the two never disagree in a stored document.
+  // flag takes the session's recording rows off the work queue, so a draft
+  // under it would sit where nobody looks. `updateSession` refuses the flag on
+  // a session with a recording, so the two never disagree in a stored document.
   if (session.notRecorded) {
     throw new HttpsError(
       'failed-precondition',

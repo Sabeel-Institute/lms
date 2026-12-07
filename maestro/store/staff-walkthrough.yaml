@@ -147,7 +147,7 @@ name: Store walkthrough video, the staff
     env:
       SECONDS: 2
 # Today again: the register's row is gone and the blocking badge with it. By
-# the tab's id: with a badge, its name is "Today, 1 blocking access".
+# the tab's id: with a badge, its name is "Today, 1 urgent".
 - retry:
     maxRetries: 2
     commands:

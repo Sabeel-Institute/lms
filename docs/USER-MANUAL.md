@@ -465,9 +465,9 @@ straight to the screen where you do it, and says which class it is and how long
 it has waited.
 
 - **Attendance not taken** — a class has met and nobody has submitted the
-  register. This is first and it's the one entry the screen tints, because until
-  it's submitted **nobody in that class has access to the recording** — and
-  nothing else on any screen would tell you.
+  register. This is first and it's the one entry the screen tints, because
+  **every class needs its attendance**, recorded or not. Where there is a
+  recording, nobody in the class can open it until the register is in.
 - **Waiting to publish** — a recording is added but not out: still a draft, an
   import that needs attention, or one that was published and has since been
   unpublished or archived.
@@ -479,11 +479,11 @@ it has waited.
   the registers). It is never in the count on the tab. Tap a row to grade
   (Section 2.15).
 
-The number on the **Today** tab counts what is blocking access right now: a
-register not yet submitted, and a recording that was published and has since
-been pulled back — unpublished, or archived before its due date. A
-draft that has never been published is waiting on you but is blocking nobody, so
-it is in the list without being in the count. Archiving *after* the due
+The number on the **Today** tab counts what is urgent: a register not yet
+submitted for a class that has met, recorded or not, and a recording that was
+published and has since been pulled back — unpublished, or archived before its
+due date. A draft that has never been published is waiting on you but keeps
+nobody from anything, so it is in the list without being in the count. Archiving *after* the due
 date leaves nobody required to listen, so it says nothing here; a student
 you gave it to loses it, which the Archive question tells you first.
 
@@ -579,8 +579,9 @@ The **course page** is your dashboard for that course:
 
 A **session** is one class meeting. Create one for each meeting with the **+** —
 give it a title, its date, and a **Due by** date. Each session's row says what is
-still outstanding — **Attendance not taken**, **No recording** — and nothing
-once it is done.
+still outstanding once the class has met — **Attendance not taken**, **No
+recording** — and nothing once it is done. A class still to come shows
+nothing yet.
 
 **The "Due by" date is required, and it matters more than it looks.** It is
 the day the recording *closes* to the students you excused — after it, they can
@@ -715,11 +716,11 @@ that is still uploading, or that failed, can be taken off with its **bin** at
 any time, even on a published recording, since no student ever saw it.
 
 **Or say it wasn't recorded.** Some classes aren't, and until you say so the app
-keeps asking: **Today** shows the session as waiting for its recording, and you
-get the "attendance still not taken" reminder every morning. **This class was not
-recorded** stops both. It changes nothing else — the register stays exactly as it
-is, and the marks in it still count — and **It was recorded after all** puts the
-session back if you change your mind.
+keeps asking: **Today** shows the session as waiting for its recording. **This
+class was not recorded** stops that. It changes nothing else — the class still
+needs its attendance, so a register not yet submitted stays on **Today** and in
+the morning reminder, and the marks in it still count — and **It was recorded
+after all** puts the session back if you change your mind.
 
 <div class="pair">
 <figure class="ph"><img src="manual/img/17b-session-no-recording-phone.png" alt="A session with no recording yet, on a phone"><figcaption>On a phone</figcaption></figure>
@@ -1048,11 +1049,12 @@ message for every hand-in, since **Today** carries the count.
 
 It goes to the people who manage the class, so if you manage none — which is
 usual for an administrator — you have no switches here, and the screen says so.
-A session marked **not recorded** stops sending it.
+It is sent for every class, recorded or not.
 
-It's more useful than it sounds. Until attendance is submitted nobody has been
-excused, so a recording you've already published is sitting there that not one
-student can open. **Today** shows the same thing in the app, with a count on the
+It's more useful than it sounds. Every class needs its attendance, and where
+there is a recording, nobody has been excused until it is submitted, so a
+recording you've already published is sitting there that not one student can
+open. **Today** shows the same thing in the app, with a count on the
 tab, so this message is a nudge rather than the only warning.
 
 Reaching this device needs its permission as well. The app offers to set that up
@@ -1476,11 +1478,24 @@ publishing again; the card on the session says so.
 The changes you would notice, newest release first. Fixes for things that
 looked or behaved wrong are listed too, so you know a problem you met is gone.
 
-## Next release
+## 1.4.0 — December 2026
 
+- **Every class needs its attendance, recorded or not.** A class marked **not
+  recorded** whose register hasn't been submitted now stays on **Today**,
+  counts in the number on the tab, and gets the morning reminder. Marking a
+  class not recorded only clears the recording row.
+- **The number on the Today tab** counts what is urgent, and a screen reader
+  says "urgent" rather than "blocking access".
+- **A course's Sessions list and attendance report** flag a missing register
+  or recording only once the class has met. Classes still to come show
+  nothing yet.
+- **The course spreadsheet** says when a class's register was not taken,
+  including a class marked not recorded.
 - **People → Staff** shows each person's role as a coloured label beside their
   address — **Admin** or **Manager** — so admins stand out at a glance.
   **Disabled** and **Waiting for approval** are labelled the same way.
+- **On the website**, on a slow connection, the first icon in the menu no
+  longer stays blank.
 
 ## 1.3.0 — December 2026
 

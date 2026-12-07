@@ -782,6 +782,18 @@ describe('attendanceMissing', () => {
     expect(outbox[0].message.body).toContain('2026-08-10');
   });
 
+  /*
+   * NOT RECORDED IS NOT EXCUSED FROM THE REGISTER. Every class owes its
+   * attendance; the flag only says there is no audio. This once skipped such a
+   * session, so a class marked not recorded before its register was taken was
+   * never chased.
+   */
+  it('reminds about a class marked not recorded too', async () => {
+    await withDevice('mgr1');
+    await seedSession('sess1', { date: '2026-08-10', attendanceSubmittedAt: null, notRecorded: true });
+    expect(await notifyAttendanceMissing(db(), TODAY)).toBe(1);
+  });
+
   it('leaves a teacher alone for the first couple of days', async () => {
     // Attendance taken the next morning is normal, not a lapse.
     await withDevice('mgr1');
@@ -826,22 +838,6 @@ describe('attendanceMissing', () => {
     await seedSession('sess1', { date: '2026-08-19', attendanceSubmittedAt: null });
     expect(await notifyAttendanceMissing(db(), TODAY)).toBe(0);
     await seedSession('sess2', { date: '2026-08-18', attendanceSubmittedAt: null });
-    expect(await notifyAttendanceMissing(db(), TODAY)).toBe(1);
-  });
-
-  /*
-   * A CLASS SOMEBODY SAID WAS NOT RECORDED. The whole reason this message exists
-   * is that an un-taken register locks a class out of a published recording —
-   * so where there is no recording, chasing the register every morning for the
-   * rest of the term is noise with nothing behind it.
-   */
-  it('leaves a session marked as not recorded alone', async () => {
-    await withDevice('mgr1');
-    await seedSession('sess1', { date: '2026-08-10', attendanceSubmittedAt: null, notRecorded: true });
-    expect(await notifyAttendanceMissing(db(), TODAY)).toBe(0);
-    // …and the same session, unmarked, is chased — so the silence is the flag's
-    // doing and not the fixture's.
-    await seedSession('sess2', { date: '2026-08-10', attendanceSubmittedAt: null });
     expect(await notifyAttendanceMissing(db(), TODAY)).toBe(1);
   });
 
