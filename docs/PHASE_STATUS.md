@@ -45,6 +45,30 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-07 — Attendance for every class — v1.4.0
+
+- **Every class needs its attendance, recorded or not.** A class marked
+  **not recorded** whose register hasn't been submitted now stays on
+  **Today**, counts in the number on the tab, and gets the morning
+  reminder. Marking a class not recorded only clears the recording row.
+- **The number on the Today tab** counts what is urgent, and a screen
+  reader says "urgent" rather than "blocking access".
+- **A course's Sessions list and attendance report** flag a missing
+  register or recording only once the class has met. Classes still to come
+  show nothing yet.
+- **The course spreadsheet** says when a class's register was not taken,
+  including a class marked not recorded.
+- **People → Staff** shows each person's role as a coloured label beside
+  their address — **Admin** or **Manager** — so admins stand out at a
+  glance. **Disabled** and **Waiting for approval** are labelled the same
+  way.
+- **On the website**, on a slow connection, the first icon in the menu no
+  longer stays blank.
+- Security updates to the libraries the app is built with, Expo's among
+  them, so the phone apps are new builds.
+- The attendance reminder changed in the functions: deploy them with the
+  web. Older versions keep working; the version floor does not move.
+
 ### 2026-12-03 — Rich text fixes — v1.3.0
 
 - **Editing a link works like Google Docs.** Put the cursor in a link, right
