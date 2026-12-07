@@ -42,14 +42,15 @@ export interface TodayItem {
   /** Days past due (negative = still to come). Drives the ordering. */
   age: number;
   /**
-   * Students are locked out of something until this is cleared.
+   * Counted in the tab's badge: work that must be done, not work that may be.
    *
-   * Two things qualify and it is worth being exact about which. An un-taken
-   * register grants nobody anything, and a recording TAKEN BACK — unpublished,
-   * or archived before its listen-by date — removes access every excused
-   * student already had. A draft has granted nothing yet and a missing recording
-   * is not a lockout: those are work, not a closed door. This is what the tab's
-   * badge counts.
+   * Two things qualify and it is worth being exact about which. A class that
+   * has met without its attendance submitted, whether or not it was recorded:
+   * every class needs its attendance, and the register is also what excuses
+   * students into a recording. And a recording TAKEN BACK — unpublished, or
+   * archived before its listen-by date — which removes access every excused
+   * student already had. A draft has granted nothing yet and a missing
+   * recording is not owed by every class: those are work, not a must.
    */
   blocking: boolean;
 }
@@ -123,11 +124,11 @@ export function queueScope(
  * be free to disagree, and the disagreement would be invisible because the
  * screen groups the rows anyway.
  *
- * ATTENDANCE IS FIRST AND IT IS NOT A CLOSE CALL. Under the excused-only policy
- * an un-taken sheet grants nobody anything, so a whole class is locked out of a
- * published recording with nothing on any screen saying why. Every other row
- * here is work that is visibly outstanding somewhere; this one is work whose
- * absence is invisible.
+ * ATTENDANCE IS FIRST AND IT IS NOT A CLOSE CALL. It is the one thing every
+ * class owes: a class may have no recording and no assignment, but it always
+ * has a register. It is also what excuses students into a recording, so an
+ * un-taken sheet locks a whole class out of one with nothing else on any
+ * screen saying why.
  */
 export const KIND_ORDER = ['attendance', 'publish', 'recording', 'closing', 'grading'] as const;
 const RANK: Record<TodayKind, number> = {
@@ -235,10 +236,6 @@ export function buildTodayQueue({
   const out: TodayItem[] = [];
 
   for (const s of sessions ?? []) {
-    // A class somebody has said was not recorded raises nothing here: no
-    // register to chase, no recording to wait for. It is the only exit from the
-    // "no recording yet" card, which otherwise stays for the life of the course.
-    if (s.notRecorded) continue;
     const courseName = names.get(s.courseId) ?? '';
     // Days since the meeting: `daysUntilDue` counts whole calendar days
     // between two date-only strings, which is exactly this with the arguments
@@ -263,7 +260,7 @@ export function buildTodayQueue({
         blocking: true,
         /*
          * ONLY WHAT IS TRUE OF THIS ROW. The section heading already carries the
-         * rule ("Until this is submitted, nobody in the class has access"), and
+         * rule ("Every class that has met needs it ..."), and
          * repeating it on every card made the one thing that differs between
          * them — how long it has been waiting — two words at the head of a
          * sentence that was otherwise identical four times over.
@@ -272,6 +269,12 @@ export function buildTodayQueue({
       });
       continue;
     }
+
+    // A class somebody has said was not recorded owes no recording, so nothing
+    // below applies to it. It is the only exit from the "no recording yet"
+    // card, which otherwise stays for the life of the course. Its attendance
+    // is still owed, which is why this comes after the register and not before.
+    if (s.notRecorded) continue;
 
     const rec = s.recordingId ? (recordings?.get(s.recordingId) ?? null) : null;
     if (!rec) {

@@ -534,8 +534,8 @@ function RecordingSection({
             */
             <>
               <Text style={styles.meta}>
-                This class was not recorded. It has left the work queue, and nobody is being
-                reminded to take its register.
+                This class was not recorded, so no recording is expected. Its attendance is
+                still needed.
               </Text>
               <Button
                 testID="session-recorded-after-all"
@@ -577,11 +577,10 @@ function RecordingSection({
 
                 A class that met and was never recorded keeps a "no recording
                 yet" row on the work queue for the life of the course — the row
-                has no expiry, unlike the publish reminder — and goes on
-                producing the morning "attendance still not taken" message. The
-                only previous escape was deleting the session, which destroys
-                that day's register with it. This says the same thing without
-                destroying anything, and it is reversible above.
+                has no expiry, unlike the publish reminder. Deleting the session
+                would clear it but destroy that day's register with it. This
+                clears the recording row without destroying anything, and it is
+                reversible above. The class still owes its attendance.
               */}
               <Button
                 testID="session-not-recorded"

@@ -347,14 +347,15 @@ Staff home is a dated work queue — everything across the reader's courses that
 is waiting on them, most urgent first, each row a direct link to the screen
 where the work is done.
 
-Attendance not taken ranks first. The count on the navigation is what is
-blocking access right now — an un-taken register, and a recording pulled back
-after it was published, whether unpublished or archived before its due
-date — so a draft appears in the list without appearing in the count. Under the
-excused-only policy an un-taken register grants nobody anything, so a published
-recording sits there that not one student can open — and it is the only failure
-in the product that is invisible from every other
-screen.
+Attendance not taken ranks first. Every class that meets owes its register,
+recorded or not: a class may have no recording and no assignment, but it always
+has attendance. The count on the navigation is what is urgent — a register not
+submitted for a class that has met, and a recording pulled back after it was
+published, whether unpublished or archived before its due date — so a draft
+appears in the list without appearing in the count. Where there is a recording,
+an un-taken register also excuses nobody under the excused-only policy, so a
+published recording sits there that not one student can open, invisible from
+every other screen.
 
 The rest, in order: a recording waiting to be published (draft, unpublished, or
 an import needing attention), a session whose attendance is in but whose audio
@@ -471,7 +472,7 @@ Push notifications are first-class scope for students and staff alike. Six switc
 3. **Student — new assignment.** When an assignment is posted, to everyone it went to; and **due date moved**, under the same switch, to those still working on it whose date moved. A student who joins later finds the work on To do.
 4. **Student — last day to hand in.** 7 AM on the due date, or on the student's own date when given more time, to each student with nothing handed in who is not marked not required.
 5. **Student — work returned.** When the teacher returns the work, asks for another try, or changes a returned grade. Never the grade itself: a lock screen is not private.
-6. **Course managers — attendance still not taken.** A session whose date has passed with attendance never submitted, sent to the people who manage that class. Load-bearing under this policy: no attendance means nobody is granted anything, so an un-taken sheet silently locks a whole class out of a published recording. A session marked **not recorded** raises nothing — there is no audio for a missing register to lock anyone out of. Still the only message staff get: a message per hand-in would be twenty for one assignment, and Today carries the count.
+6. **Course managers — attendance still not taken.** A session whose date has passed with attendance never submitted, sent to the people who manage that class. Every class owes its attendance, so this goes out for a session marked **not recorded** too. Where there is a recording it is also load-bearing under this policy: no attendance means nobody is granted anything, so an un-taken sheet silently locks a whole class out of a published recording. Still the only message staff get: a message per hand-in would be twenty for one assignment, and Today carries the count.
 
 To the class's managers and to nobody else: an admin who manages no class cannot receive it, so their notification settings say where class messages go instead of offering a switch that could do nothing.
 

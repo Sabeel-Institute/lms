@@ -14,6 +14,7 @@ import {
 } from '../components/ui';
 import { DateField } from '../components/DateField';
 import { createSession, useCourseSessionsState, type SessionRow } from '../sessions';
+import { outstandingTags } from '../sessionTodo';
 
 const NO_SESSIONS: SessionRow[] = [];
 import { getTheme, spacing } from '../theme';
@@ -186,13 +187,10 @@ export function SessionsScreen({
  * WHAT IS STILL TO DO, and nothing about what is done. Staff read this list to
  * find work: a tag on every finished step made a term of finished sessions a
  * wall of tags, and the one class still waiting on its register no louder
- * than the rest. A class marked not recorded owes no recording.
+ * than the rest. Which tags, and from when: `outstandingTags`.
  */
 function Outstanding({ session: s }: { session: SessionRow }) {
-  const todo = [
-    s.attendanceSubmittedAt ? null : 'Attendance not taken',
-    s.recordingId || s.notRecorded ? null : 'No recording',
-  ].filter((x): x is string => x !== null);
+  const todo = outstandingTags(s, todayInZone(INSTITUTE_TIMEZONE));
   if (todo.length === 0) return null;
   return (
     <View style={styles.tags}>

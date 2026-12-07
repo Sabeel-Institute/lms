@@ -104,11 +104,13 @@ export function CourseAttendanceScreen({
                         { value: s.excused, label: 'excused' },
                       ]}
                     />
-                  ) : (
+                  ) : s.date <= today ? (
+                    // Only once the class has met: a register for a class still
+                    // to come is not missing (the Sessions list agrees).
                     <View style={styles.notTakenChip}>
                       <Text style={styles.notTaken}>Attendance not taken</Text>
                     </View>
-                  )}
+                  ) : null}
                 </Pressable>
               </Card>
             ))}

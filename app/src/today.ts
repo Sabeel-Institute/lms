@@ -30,7 +30,7 @@ import { read } from './documents';
  * gap and the row is gone.
  *
  * LIVE, not a one-shot read, and the badge is why. A count on the tab that is
- * refreshed only on arrival tells you two sessions are blocking access for as
+ * refreshed only on arrival tells you two things are urgent for as
  * long as you stay on the screen where you just fixed both — and a badge that
  * lies about work you have finished is worse than no badge. Two listeners hold
  * the whole thing honest: submit attendance and the row and the count go at the

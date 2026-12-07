@@ -221,7 +221,7 @@ export const updateSession = auditedCall('updateSession', async (req, audit) => 
     }
     // The other half of `createRecordingDraft`'s refusal: a session with a
     // recording was recorded, and marking it otherwise would hide that
-    // recording from the work queue and the morning sweep.
+    // recording from the work queue.
     if (input.notRecorded && session.recordingId) {
       throw new HttpsError('failed-precondition', 'This session has a recording.');
     }
