@@ -38,3 +38,6 @@ export const APPS_MAIL_SENDER = { name: 'Sabeel Apps No Reply', address: `apps-n
 
 /** The Workspace group "Report a problem" mails; the administrators are in it. */
 export const APPS_REPORTS_ADDRESS = `apps-reports@${ALLOWED_EMAIL_DOMAIN}`;
+
+/** Where a student is told to write when they cannot get in: the administrators' own address, not the no-reply sender's. */
+export const APPS_HELP_ADDRESS = `admin@${ALLOWED_EMAIL_DOMAIN}`;

@@ -191,8 +191,8 @@ describe('requestPasswordLink, from the sign-in screen', () => {
     for (const email of ['new@pl.example', 'old@pl.example']) await requestPasswordLink.run(signedOut({ email }));
     await deliverAll();
     const subjects = Object.fromEntries(sent.map((s) => [s.mail.to.address, s.mail.subject]));
-    expect(subjects['new@pl.example']).toBe('Set your password for the Sabeel Institute LMS');
-    expect(subjects['old@pl.example']).toBe('Reset your password for the Sabeel Institute LMS');
+    expect(subjects['new@pl.example']).toBe('Set up your Sabeel Institute LMS account');
+    expect(subjects['old@pl.example']).toBe('Reset your Sabeel Institute LMS password');
   });
 
   it(`refuses an ask past ${LINKS_PER_ADDRESS_PER_HOUR} for one address in an hour, however it is typed, and queues nothing for it`, async () => {
@@ -283,7 +283,7 @@ describe('sendMyPasswordLink, from More', () => {
     for (let i = 1; i < LINKS_PER_ADDRESS_PER_HOUR; i += 1) await requestPasswordLink.run(signedOut({ email: 'student@pl.example' }));
     expect(await sendMyPasswordLink.run(await as(uid, 'student'))).toEqual({ mail: 'sent' });
     expect(sent).toHaveLength(1);
-    expect(sent[0].mail.subject).toBe('Reset your password for the Sabeel Institute LMS');
+    expect(sent[0].mail.subject).toBe('Reset your Sabeel Institute LMS password');
     expect(await linkAccount(sent[0].raw)).toBe('student@pl.example');
     expect(await refusal(sendMyPasswordLink.run(await as(uid, 'student')))).toMatch(/Wait an hour/);
     expect(sent).toHaveLength(1);
@@ -304,7 +304,7 @@ describe('createStudent', () => {
     };
     expect(out.emailSent).toBe(true);
     expect(sent).toHaveLength(1);
-    expect(sent[0].mail.subject).toBe('Set your password for the Sabeel Institute LMS');
+    expect(sent[0].mail.subject).toBe('Set up your Sabeel Institute LMS account');
     expect(sent[0].mail.to).toEqual({ name: 'New Student', address: 'new@pl.example' });
     expect(await linkAccount(sent[0].raw)).toBe('new@pl.example');
   });
