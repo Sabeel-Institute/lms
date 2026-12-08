@@ -5,8 +5,11 @@ import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { getFirestore, type Transaction } from 'firebase-admin/firestore';
 import {
   APP_NAME,
+  APP_STORE_URL,
+  APPS_HELP_ADDRESS,
   COLLECTIONS,
   PASSWORD_LINK_ANSWER,
+  PLAY_STORE_URL,
   WEB_APP_URL,
   type CourseDoc,
   type EnrollmentDoc,
@@ -69,35 +72,56 @@ export function isLinkable(user: Pick<UserRecord, 'disabled' | 'customClaims' | 
   return !!user.email && !user.disabled && claims.role === 'student' && claims.status === 'active';
 }
 
+/** What the first sentence calls the app: its name, then what the letters stand for. */
+const APP_NAME_SPELLED = `${APP_NAME} (Learning Management System)`;
+
+/** The three places to sign in, in the order a student is likely to want them. */
+const WHERE_TO_SIGN_IN = {
+  links: [
+    { caption: 'Website', label: 'Open the LMS', link: WEB_APP_URL },
+    { caption: 'Android', label: 'Google Play', link: PLAY_STORE_URL },
+    { caption: 'iPhone and iPad', label: 'App Store', link: APP_STORE_URL },
+  ],
+};
+
+const NEED_HELP = `Need help? If you have any questions or trouble accessing your account, please reach out to ${APPS_HELP_ADDRESS}. Please do not reply to this email.`;
+
 /**
- * The email: plain institute wording, the link on a line of its own, no Reply-To
- * (the sender reads nothing), and nothing of Firebase's.
+ * The email: plain institute wording, the link on a line of its own, where to
+ * sign in under it, no Reply-To (the sender reads nothing), and nothing of
+ * Firebase's. The app is named, never described: what it does will change.
  */
 export function passwordMail(kind: LinkKind, to: { name: string; email: string }, link: string): OutgoingMail {
-  const hello = to.name ? `Hello ${to.name},` : 'Hello,';
+  const hello = to.name ? `Assalamu Alaikum ${to.name},` : 'Assalamu Alaikum,';
   const blocks =
     kind === 'set'
       ? [
           hello,
-          `Sabeel Institute has made you an account in the ${APP_NAME}, where you play the class recordings you are given and hand in your assignments. To start, choose your password:`,
-          { link, label: 'Choose your password' },
-          `The link works once, within an hour. After that, sign in with ${to.email} and the password you chose, in the app or at ${WEB_APP_URL}.`,
-          'If the link has expired, enter your email address under Students on the sign-in screen and tap Email me a password link.',
-          'This address does not receive replies. If you need help, ask your teacher.',
+          `You have been added to the ${APP_NAME_SPELLED}.`,
+          'Please click the link below to create your password and access your account.',
+          { link, label: 'Set My Password' },
+          'The link works once, within an hour. If it has expired, enter your email address under Students on the sign-in screen and tap "Email me a password link" to get a new one.',
+          `Once your password is created, sign in with ${to.email} and the password you chose, on the website or in the app:`,
+          WHERE_TO_SIGN_IN,
+          NEED_HELP,
+          'JazakAllahu khayran,',
           'Sabeel Institute',
         ]
       : [
           hello,
-          `Someone asked to reset the password of your account in the ${APP_NAME} (${to.email}). To choose a new password:`,
-          { link, label: 'Choose a new password' },
-          'The link works once, within an hour. Your password stays as it is unless you choose a new one.',
-          'If you did not ask for this, you can ignore it.',
-          'This address does not receive replies. If you need help, ask your teacher.',
+          `We received a request to reset the password for your ${APP_NAME_SPELLED} account (${to.email}).`,
+          'Please click the link below to choose a new password.',
+          { link, label: 'Choose a New Password' },
+          'The link works once, within an hour. Your password stays as it is unless you choose a new one. If you did not ask for this, you can ignore this email.',
+          'You can sign in on the website or in the app:',
+          WHERE_TO_SIGN_IN,
+          NEED_HELP,
+          'JazakAllahu khayran,',
           'Sabeel Institute',
         ];
   return {
     to: { name: to.name, address: to.email },
-    subject: kind === 'set' ? `Set your password for the ${APP_NAME}` : `Reset your password for the ${APP_NAME}`,
+    subject: kind === 'set' ? `Set up your ${APP_NAME} account` : `Reset your ${APP_NAME} password`,
     ...plainMessage(blocks),
   };
 }

@@ -137,24 +137,47 @@ export function mailtoLink(address: string): string {
   return `<a href="${escapeHtml(href)}">${escapeHtml(address)}</a>`;
 }
 
-/** One block of a plain message: a paragraph, or a link on a line of its own. */
-export type MailBlock = string | { link: string; label: string };
+/** Links that each follow a caption, one to a line: "Website: Open the LMS". */
+export interface MailLinkList {
+  links: { caption: string; label: string; link: string }[];
+}
+
+/** One block of a plain message: a paragraph, a link on a line of its own, or a list of captioned links. */
+export type MailBlock = string | { link: string; label: string } | MailLinkList;
+
+const isLinkList = (b: MailBlock): b is MailLinkList => typeof b === 'object' && 'links' in b;
+
+/** A link a message can carry: http(s), no whitespace. */
+function checkedLink(link: string): string {
+  if (!/^https?:\/\/[^\s]+$/.test(link)) throw new Error(`not a link a message can carry: ${JSON.stringify(link)}`);
+  return link;
+}
 
 /**
  * A plain message as text and as HTML, from one list of blocks, so the two say
- * the same thing. Text: one line per paragraph, a link as its bare address.
- * HTML: a paragraph each, escaped, a link as an anchor with its label. Only an
- * http(s) address is a link here.
+ * the same thing. Text: one line per paragraph, a link as its bare address, a
+ * list of links one `Caption: address` line each. HTML: a paragraph each,
+ * escaped, a link as an anchor with its label, a list as its lines joined by
+ * `<br>`. Only an http(s) address is a link here.
  */
 export function plainMessage(blocks: MailBlock[]): { text: string; html: string } {
-  const text = blocks.map((b) => (typeof b === 'string' ? b : b.link)).join('\n\n');
+  const text = blocks
+    .map((b) => {
+      if (typeof b === 'string') return b;
+      if (isLinkList(b)) return b.links.map((l) => `${l.caption}: ${checkedLink(l.link)}`).join('\n');
+      return b.link;
+    })
+    .join('\n\n');
   const html = [
     '<!DOCTYPE html>',
     '<html><head><meta charset="utf-8"></head><body>',
     ...blocks.map((b) => {
       if (typeof b === 'string') return `<p>${escapeHtml(b)}</p>`;
-      if (!/^https?:\/\/[^\s]+$/.test(b.link)) throw new Error(`not a link a message can carry: ${JSON.stringify(b.link)}`);
-      return `<p><a href="${escapeHtml(b.link)}">${escapeHtml(b.label)}</a></p>`;
+      if (isLinkList(b)) {
+        const lines = b.links.map((l) => `${escapeHtml(l.caption)}: <a href="${escapeHtml(checkedLink(l.link))}">${escapeHtml(l.label)}</a>`);
+        return `<p>${lines.join('<br>\n')}</p>`;
+      }
+      return `<p><a href="${escapeHtml(checkedLink(b.link))}">${escapeHtml(b.label)}</a></p>`;
     }),
     '</body></html>',
   ].join('\n');

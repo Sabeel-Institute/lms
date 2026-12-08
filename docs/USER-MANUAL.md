@@ -117,9 +117,10 @@ above).
 
 Your first password comes from an email. When your teacher creates your account,
 the institute emails you a link, from **Sabeel Apps No Reply**
-(apps-noreply@oursabeel.com), titled "Set your password for the Sabeel
-Institute LMS" — open it, choose a password, and you're ready. The link works
-once, within an hour. If you never received it or the link has expired, enter
+(apps-noreply@oursabeel.com), titled "Set up your Sabeel Institute LMS
+account" — open it, choose a password, and you're ready. The email also links
+to the website and to both app stores. The link works once, within an
+hour. If you never received it or the link has expired, enter
 your email address here and tap **Email me a password link** to get a fresh
 one; the screen answers the same way whatever address you type, and the email
 comes only to a student's address.
@@ -371,7 +372,7 @@ Two things this page is not: it isn't where you play a recording (that's
 ## 1.7 Changing your password
 
 Tap **More**, then **Change password**. The institute emails you a link to set
-a new one, titled "Reset your password for the Sabeel Institute LMS" — the same
+a new one, titled "Reset your Sabeel Institute LMS password" — the same
 kind of link you used when your account was first created. Your
 account is created for you by the institute; you can't sign yourself up, and
 there's nothing to create here.
