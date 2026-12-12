@@ -439,7 +439,7 @@ whole command line also matches `earlyoom`, whose arguments name
 `qemu-system-x86`. Use that, not `adb devices` — `adb devices` *starts* a daemon as a side effect,
 and a live adb server does **not** mean an emulator is running. If one is already
 running it belongs to someone else: ask before killing it or starting a second.
-The box has 15 GiB of RAM and a 16 GiB swapfile, so a second AVD (~5 GB) will
+The box has 15 GiB of RAM and 9 GiB of swap behind zswap, so a second AVD (~5 GB) will
 swap rather than be killed outright — and an AVD that is swapping is slower than
 the software renderer already is.
 
