@@ -833,7 +833,7 @@ switchover `seed-from-legacy`'s wipe clears it with everything else.
   and `staff-recording` only if a changed sentence is on screen (it
   highlights the ⋮ without opening it), all recorded again; a new
   `staff-give` (`HELP_VIDEOS` and `tutorials.mjs`). Narration from
-  `scripts/tutorials/tts.py` and `asr_check.py` (models in the Hugging Face
+  `npx sabeel-ci films tts` and `films asr` (models in the Hugging Face
   cache, existing WAVs in `~/repos/Sabeel-Institute/help-films/narration`, so
   only new lines render), one model at a time.
 - `docs/DEV-TOOLING.md`: the new e2e block, the media-tracking and

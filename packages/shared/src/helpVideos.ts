@@ -56,7 +56,15 @@ export function helpVideosFor(role: 'student' | 'manager' | 'admin'): HelpVideo[
   return role === 'student' ? HELP_VIDEOS.filter((v) => v.audience === 'student') : [...HELP_VIDEOS];
 }
 
+/** The folder of the media bucket the films are kept in (ci-tools.json `films.publish.prefix`). */
+export const HELP_FILMS_PREFIX = 'help/';
+
+/** One cut of a film, or its captions, as a file: what the recorder writes and the bucket keeps. */
+export function helpFilmFile(id: string, variant: HelpVariant, kind: 'video' | 'captions'): string {
+  return `${id}-${variant}.${kind === 'video' ? 'mp4' : 'vtt'}`;
+}
+
 /** Where a film is kept in the media bucket: private, and served only by signed link. */
 export function helpVideoKey(id: string, variant: HelpVariant, kind: 'video' | 'captions'): string {
-  return `help/${id}-${variant}.${kind === 'video' ? 'mp4' : 'vtt'}`;
+  return `${HELP_FILMS_PREFIX}${helpFilmFile(id, variant, kind)}`;
 }

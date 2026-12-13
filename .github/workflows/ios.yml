@@ -46,7 +46,7 @@ jobs:
   build:
     if: github.repository_owner == 'Sabeel-Institute'
     environment: release-build
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     outputs:
       commit: ${{ steps.ipa.outputs.commit }}
@@ -201,7 +201,7 @@ jobs:
     needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
     environment: release-build
-    runs-on: macos-26
+    runs-on: xcode-27
     # Apple's validation takes a minute or two, and on a bad day twenty-five;
     # the upload after it needs room too.
     timeout-minutes: 90
@@ -263,7 +263,7 @@ jobs:
           } >> "$GITHUB_ENV"
       # Validation uploads nothing and fails fast on what processing would
       # reject later. The flags are spelled as `xcrun altool --help` spells
-      # them (Xcode 26): its parser ignores a flag it does not know, so a
+      # them (checked on Xcode 26): its parser ignores a flag it does not know, so a
       # misspelling would not fail here. App Store Connect can fail one call in
       # five for hours (2026-10-16), so a call that never reached Apple is
       # retried; a real refusal stops at once.

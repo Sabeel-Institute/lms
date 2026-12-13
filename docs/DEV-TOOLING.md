@@ -23,6 +23,7 @@ emulator — not your diff.
 | `npm run typecheck` | Builds `@sabeel/shared` first, then typechecks every workspace — **including the functions tests** (`functions/tsconfig.test.json`) |
 | `npm test` | Vitest unit tests (shared, functions and app), no emulators needed |
 | `npm run test:emulator` | `sabeel-ci test-emulator`. Two passes: the rules suites (`test:emulator:rules` in `functions/`) against Firestore + Auth alone, then the integration suites (`test:emulator:functions`) against Firestore + Auth + Functions and the local media store (SeaweedFS) |
+| `scripts/dev.sh status\|stop\|web\|android\|ios\|e2e` | The dev loop: the emulators, a dev server or Metro, and the seed, started and stopped together (see "The dev loop") |
 | `npm run emulators` | `sabeel-ci emulators`: the same emulators and media store, long-running, for `node scripts/web-e2e.mjs`, `seed:emulators` and a device pass |
 | `node scripts/with-media-store.mjs <cmd…>` | Runs a command with SeaweedFS up on the block's `s3` port (127.0.0.1:61327) and stops it after; every Functions emulator run goes through it (`emulators.functionsWrapper` in `ci-tools.json`) |
 | `npm run knip` | Dead-code audit — fails on unused files, exports and dependencies |
@@ -47,11 +48,11 @@ emulator — not your diff.
 | `node scripts/s3-conformance.mjs local\|r2` | The 18 S3 behaviours the media code relies on (signatures, expiry, write-once PUT, signed type, `Range`, multipart ETags, a completed upload taking no more parts, CORS, read key cannot write), against SeaweedFS or **against the REAL R2 bucket** with the real keys from Secret Manager. Writes and deletes a few objects under `conformance/`. Run after changing either |
 | `npm run bucket-config -w @sabeel/media-copier` | **Against the REAL R2 bucket.** Applies `cloudflare/media-bucket/cors.json` and `lifecycle.json`; `wrangler r2 bucket cors list` / `lifecycle list` read them back |
 | `npm test -w @sabeel/media-copier` | The copier Worker's tests, inside workerd with a local R2 |
-| `node scripts/tutorials/lines.mjs` | The help films' narration, one line per step, as `tts.py` reads it (see "The help films") |
-| `uv run scripts/tutorials/tts.py --model 1.7B --speaker aiden --lines <json> --out <dir>` | Renders the narration on this machine's CPU with Qwen3-TTS, a built-in voice; resumable, and renders a line again when its words change |
-| `uv run scripts/tutorials/asr_check.py --lines <json> --wav <dir>` | Transcribes the rendered narration (Whisper) and flags a line that does not say what its script says |
-| `node scripts/tutorials/record.mjs --wav <dir> --out <dir> [--only …] [--variant …]` | Records the help films against the guide world: MP4 + WebVTT per film and cut. Needs the emulators and the dev server on the `web` port |
-| `node scripts/tutorials/publish.mjs --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: every film and its captions, both cuts, or nothing |
+| `npx sabeel-ci films lines` | The help films' narration, one line per step (see "The help films") |
+| `npx sabeel-ci films tts --wav <dir>` | Renders the narration on this machine's CPU with Qwen3-TTS, a built-in voice, as `ci-tools.json`'s `films.instruct` says; resumable, and renders a line again when its words change. Runs alone |
+| `npx sabeel-ci films asr --wav <dir>` | Transcribes the rendered narration (Whisper) and flags a line that does not say what its script says. Runs alone |
+| `npx sabeel-ci films record --wav <dir> --out <dir> [--only …] [--variant …]` | Records the help films against the guide world: MP4 + WebVTT per film and cut. Needs the emulators and the dev server on the `web` port |
+| `npx sabeel-ci films publish --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: the films asked for (every one without `--only`) and their captions, both cuts, or nothing |
 | `npx sabeel-ci send-test-push <fcm-token> [path=<app path>]`, or `--apple <development\|production> <iphone-token> [path=<app path>]` | **Against the REAL services.** One real push to one device, built by the functions' own `testPush.ts`, `fcm.ts` and `apns.ts`; writes nothing. The device check for "a push is shown, and a tap opens `path`", with the app open and then closed — no emulator delivers a push. An iPhone's token goes to the Apple service it came from: `development` for a debug build (an Apple-silicon simulator receives these), `production` for TestFlight; the key is `APNS_KEY_FILE` or `~/.apns/AuthKey_<id>.p8`. The token is in the `devices` collection of whichever Firestore the device registered with |
 
 The last two are **pre-release checks, not part of the loop**: both authenticate
@@ -143,16 +144,39 @@ consumer rather than ahead of it.** Firestore/Storage/Auth initialisation,
 nothing used them. Suppressing knip to keep unused scaffolding would make the
 audit lie, and an audit that reports nothing is worse than no audit.
 
+## The dev loop: `scripts/dev.sh`
+
+```sh
+scripts/dev.sh status     # what holds this checkout's ports and Metro's (sabeel-ci listeners)
+scripts/dev.sh stop       # stop what dev.sh started, then check the ports
+scripts/dev.sh web        # stop, start the emulators + the web dev server, seed
+scripts/dev.sh android    # stop, start the emulators + Metro for the debug build, seed
+scripts/dev.sh ios        # the same for an iPhone; on Linux, sabeel-ci iphone-linux doctor first
+scripts/dev.sh e2e        # stop, then the browser walkthrough (its own stack)
+```
+
+The same commands as Kanban's and the Time Tracker's. Always `stop` before
+starting anything: a stale emulator or dev server on a port fails in ways that
+look like application bugs. `stop` stops only what `dev.sh` started (each job
+in a process group of its own, recorded in `.dev-pids`; ci-tools' README,
+"Shell helpers for an app's scripts"), then names whatever else holds one of
+this checkout's ports, with its pid and directory, and leaves it running.
+Metro's port is shared with every checkout on the machine: `android` and `ios`
+refuse another checkout's Metro (`sabeel-ci preflight-metro`). Logs are
+`shots/dev-<job>.log`. The seed is `seed:emulators`, which prints the
+student's credentials.
+
 ## Emulators
 
 - **JDK 21+ required.** `npx sabeel-ci jdk21` resolves `SABEEL_JDK21_HOME` →
   `~/opt/jdk-21` → `JAVA_HOME` → the `java` on PATH (then, on a Mac,
   `java_home -v 21` and Homebrew's openjdk@21), and only the emulator runs are
   pointed at it, so JDK 17 can stay the default for the Android/Gradle build.
-- **A resident Gradle daemon holds about 3.7 GB** beside the emulators.
+- **A Gradle daemon holds about 3.7 GB** after a build, until it has been
+  idle 15 minutes (this machine's `~/.gradle/gradle.properties`).
   `test:emulator` reports one and leaves it, because `gradlew --stop` stops
-  every checkout's; `SABEEL_STOP_GRADLE=1 npm run test:emulator` stops it when
-  memory is tight and nothing else is building.
+  every checkout's; `SABEEL_STOP_GRADLE=1 npm run test:emulator` stops it at
+  once when memory is tight and nothing else is building.
 - **ffmpeg, built with libx265.** The upload tests send REAL media through the
   server's probe — a buffer of zeros is rightly refused — so
   `functions/test/mediaSamples.ts` makes M4A, MP3, WAV, FLAC, H.264, HEVC and
@@ -200,8 +224,10 @@ audit lie, and an audit that reports nothing is worse than no audit.
 > unset it silently **increments** on collision rather than erroring; and
 > `ui`/`hub`/`logging` have `FIND_AVAILBLE_PORT_BY_DEFAULT = true`, so they drift
 > silently until pinned. Metro's **8081** is not in the scheme and cannot be —
-> the AVD reaches the host directly at `10.0.2.2:8081`, so concurrent *web* work
-> is fine and concurrent *native* work stays one session at a time.
+> the AVD reaches the host directly at `10.0.2.2:8081`. One Metro serves one
+> checkout's JavaScript to every phone, so concurrent *web* work is fine and
+> *native* work is one app at a time; ci-tools' README, "This machine", has
+> the one-phone rule beside it.
 
 - **`sabeel-ci free-emulator-ports` runs first, every time** (`npm run
   emulators:free` by hand). A killed run leaves emulators squatting on this
@@ -792,6 +818,37 @@ tests without a device" has the techniques and both tools, installed under
   staff steps in the browser suite — and anything about a real network's
   behaviour rather than its speed.
 
+## The iPhone app on Linux
+
+The iPhone debug build runs on this machine's x86Sim phone, `sabeel`, shared
+by every app. ci-tools' README, "An iPhone on Linux", has the install, the
+commands, the timings, building the app here, and where it differs from a
+phone; "This machine" has which phones and tools may run together. What is
+the LMS's own:
+
+```sh
+scripts/dev.sh ios                        # doctor, then emulators + seed + Metro
+npx sabeel-ci iphone-linux start          # the phone
+npx sabeel-ci iphone-linux app            # HEAD's debug app from the Native workflow, or:
+npx sabeel-ci iphone-linux build          # built here (only a native change needs it)
+x86sim --phone sabeel launch com.sabeelinstitute.lms
+npx sabeel-ci iphone-linux tap "as faisal.shah (first admin)"
+```
+
+- The app reaches the emulators at `127.0.0.1` (`EMULATOR_HOST` in
+  `app/src/env.ts`), so nothing needs forwarding.
+- Staff sign in through the dev row (`as … (first admin)`, `as manager`); a
+  student with the credentials `seed:emulators` printed.
+- The phone app opens no links (`app/src/linkPaths.ts`: URLs are the web's).
+  A tapped notification is what reaches a screen: `x86sim --phone sabeel push
+  com.sabeelinstitute.lms payload.json` with `apnsPayload`'s shape
+  (`functions/src/apns.ts`), `{"aps":{"alert":{"title":"…","body":"…"}},
+  "body":{"path":"courses/<course id>/sessions/<session id>"}}`, sent with
+  the app in the background (`x86sim --phone sabeel press home`) after the app
+  was allowed notifications, then the banner tapped at (201, 92) in points.
+- Re-seeding (`scripts/dev.sh ios` again) empties Auth, so the phone's saved
+  session names an account that is gone: sign in again.
+
 ## Verifying the dev sign-in row is not shippable
 
 `app/src/auth/devSignIn.ts` is gated on `IS_DEV && USE_EMULATORS` — two
@@ -820,48 +877,49 @@ More → Help plays short narrated films of the app at work, one per thing a
 student, a teacher or an administrator does, each made twice: at a phone's
 390 px (touches drawn as ripples) and at a computer's 1440 px (the pointer
 drawn as a dot that travels to what it clicks). The list is `HELP_VIDEOS` in
-`@sabeel/shared`; `scripts/tutorials/tutorials.mjs` scripts each one — who it
-signs in as, where it starts, and for every step the line said and what is
-done while it is said — and `record.mjs` refuses to run if the two lists
-disagree.
+`@sabeel/shared`; `scripts/tutorials/tutorials.mjs` scripts each one: who it
+signs in as, where it opens, and for every step the line said and what is
+done while it is said. ci-tools narrates, records, encodes and publishes
+them (its README, "Help films", has how, and which steps run alone on this
+machine); `scripts/tutorials/films.mjs` holds what is the LMS's own, and
+ci-tools refuses to film while it and the list disagree.
 
-1. `node scripts/tutorials/lines.mjs > lines.json`, then render it with
-   `tts.py` (Qwen3-TTS 1.7B CustomVoice, speaker Aiden, a calm instruction; a
-   built-in voice, nothing cloned, nothing sent anywhere) and check it with
-   `asr_check.py`: the model occasionally drops or garbles a phrase, and a
-   line whose transcript strays from its script is rendered again (delete its
-   WAV). Each WAV keeps the words it was rendered from beside it (`<id>.txt`):
-   a reworded line is rendered again on the next run, and `record.mjs`
-   refuses narration that is not its step's words. **Run the two one at a
-   time, and not beside a recording**: the 1.7B model holds about 8 GB, the
-   transcript model 2.6 GB, and with the emulators and a dev server up as
-   well they ran a 15 GB machine out of memory — earlyoom stopped the
-   Firestore emulator, and every emulator with it.
-2. Start the emulators and a dev server for them on the `web` port, as the
-   browser suite does: `EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web
+```sh
+S=/tmp/help-films                                   # anywhere outside the repo
+npx sabeel-ci films tts --wav $S/wav                # the narration, alone on the machine
+npx sabeel-ci films asr --wav $S/wav                # checked, alone too
+# the emulators and the dev server (2. below), then:
+npx sabeel-ci films record --wav $S/wav --out $S/films [--only id,id] [--variant phone]
+npx sabeel-ci films publish --from $S/films [--only id,id]
+```
+
+1. **Narration**: speaker Aiden with the calm instruction in
+   `ci-tools.json`'s `films.instruct`. The model occasionally drops or
+   garbles a phrase; `films asr` flags a line whose transcript strays from
+   its script, and deleting its WAV renders it again.
+2. **The emulators and a dev server for them** on the `web` port, as the
+   browser suite has: `EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web
    --port "$(npx sabeel-ci ports web)"` in `app/`. **Not an export.** A
    production export reports to the live Sentry project and draws no dev
-   sign-in row for staff, and
-   `record.mjs` refuses one. A development export (`--dev`) loads its split
-   chunks through the dev server's hot-reload socket, which a static server
-   cannot answer, so the first formatting editor a film opens reloads the
-   page under it. Edit nothing under `app/` while it films: the dev server
-   reloads the page on every change.
-3. `record.mjs` seeds a fresh guide world before every film (`seed-guide.mjs`),
-   so what one film changes is not in the next, and times every step to its
-   line. A step marked `cut: 'phone'` is in the phone's cut alone, for what a
-   computer's wider column never shows. **The phone cut is filmed from a
-   browser launched at `--force-device-scale-factor=2`**: a context's own
-   `deviceScaleFactor` sharpens screenshots, not video — Playwright films at
-   CSS pixels, and the film came out as a 390 px page in the corner of a
-   780 px frame. **Both are the browser itself, headless (`channel:
-   'chromium'`)**, not Playwright's headless shell, which answers every
-   notification permission "denied": the student's Notifications screen
-   filmed as blocked. A failed step leaves `.failed-<film>-<cut>.png` beside
-   the films.
-4. `publish.mjs` puts them in the bucket under `help/`. They stay private; the
-   app plays them on links `getHelpVideoUrl` signs: a student's films for a
-   student, any film for staff.
+   sign-in row for staff, and `films record` refuses one. A development
+   export (`--dev`) loads its split chunks through the dev server's
+   hot-reload socket, which a static server cannot answer, so the first
+   formatting editor a film opens reloads the page under it. Edit nothing
+   under `app/` while it films: the dev server reloads the page on every
+   change.
+3. **A fresh guide world per film** (`seed-guide.mjs`, after the emulators
+   are emptied), so what one film changes is not in the next. A film's
+   `open(t)` walks from the home tab to where its narration starts; it is
+   filmed and cut. A step marked `cut: 'phone'` is in the phone's cut alone,
+   for what a computer's wider column never shows. The browser's
+   notification permission reads "default", as on a new phone, so the
+   sign-in film shows the app offering to turn notifications on.
+4. **Publishing** (`films.publish` in `ci-tools.json`: the media bucket and
+   `help/`, which a shared test holds to the functions' `MEDIA_BUCKET` and
+   `HELP_FILMS_PREFIX`) needs `npx wrangler login` to the bucket's
+   Cloudflare account. The films stay private; the app plays them on links
+   `getHelpVideoUrl` signs: a student's films for a student, any film for
+   staff.
 
 Re-record a film whenever a screen it shows changes.
 
