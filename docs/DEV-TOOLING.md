@@ -839,8 +839,13 @@ npx sabeel-ci iphone-linux tap "as faisal.shah (first admin)"
   `app/src/env.ts`), so nothing needs forwarding.
 - Staff sign in through the dev row (`as … (first admin)`, `as manager`); a
   student with the credentials `seed:emulators` printed.
-- Deep links use the `sabeellms://` scheme, sent with `iphone-linux open <url>
-  --ready <text>` once the app shows that text.
+- The phone app opens no links (`app/src/linkPaths.ts`: URLs are the web's).
+  A tapped notification is what reaches a screen: `x86sim --phone sabeel push
+  com.sabeelinstitute.lms payload.json` with `apnsPayload`'s shape
+  (`functions/src/apns.ts`), `{"aps":{"alert":{"title":"…","body":"…"}},
+  "body":{"path":"courses/<course id>/sessions/<session id>"}}`, sent with
+  the app in the background (`x86sim --phone sabeel press home`) after the app
+  was allowed notifications, then the banner tapped at (201, 92) in points.
 - Re-seeding (`scripts/dev.sh ios` again) empties Auth, so the phone's saved
   session names an account that is gone: sign in again.
 
