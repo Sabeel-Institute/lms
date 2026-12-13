@@ -2,7 +2,7 @@
  * THE HELP FILMS, as a script: for each film in `HELP_VIDEOS`, who it signs
  * in as, where it starts, and what is said over what is done.
  *
- * Each step's `say` is one line of narration, rendered by `tts.py`; its `do`
+ * Each step's `say` is one line of narration, rendered by `sabeel-ci films tts`; its `do`
  * is what happens on screen while it is said, through the helpers `record.mjs`
  * hands it (`tap`, `type`, `scroll`, …), which draw the touch or the pointer so
  * a viewer can follow. Every film is recorded against a freshly seeded guide

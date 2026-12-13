@@ -47,9 +47,9 @@ emulator — not your diff.
 | `node scripts/s3-conformance.mjs local\|r2` | The 18 S3 behaviours the media code relies on (signatures, expiry, write-once PUT, signed type, `Range`, multipart ETags, a completed upload taking no more parts, CORS, read key cannot write), against SeaweedFS or **against the REAL R2 bucket** with the real keys from Secret Manager. Writes and deletes a few objects under `conformance/`. Run after changing either |
 | `npm run bucket-config -w @sabeel/media-copier` | **Against the REAL R2 bucket.** Applies `cloudflare/media-bucket/cors.json` and `lifecycle.json`; `wrangler r2 bucket cors list` / `lifecycle list` read them back |
 | `npm test -w @sabeel/media-copier` | The copier Worker's tests, inside workerd with a local R2 |
-| `node scripts/tutorials/lines.mjs` | The help films' narration, one line per step, as `tts.py` reads it (see "The help films") |
-| `uv run scripts/tutorials/tts.py --model 1.7B --speaker aiden --lines <json> --out <dir>` | Renders the narration on this machine's CPU with Qwen3-TTS, a built-in voice; resumable, and renders a line again when its words change |
-| `uv run scripts/tutorials/asr_check.py --lines <json> --wav <dir>` | Transcribes the rendered narration (Whisper) and flags a line that does not say what its script says |
+| `npx sabeel-ci films lines` | The help films' narration, one line per step (see "The help films") |
+| `npx sabeel-ci films tts --wav <dir>` | Renders the narration on this machine's CPU with Qwen3-TTS, a built-in voice, as `ci-tools.json`'s `films.instruct` says; resumable, and renders a line again when its words change. Runs alone |
+| `npx sabeel-ci films asr --wav <dir>` | Transcribes the rendered narration (Whisper) and flags a line that does not say what its script says. Runs alone |
 | `node scripts/tutorials/record.mjs --wav <dir> --out <dir> [--only …] [--variant …]` | Records the help films against the guide world: MP4 + WebVTT per film and cut. Needs the emulators and the dev server on the `web` port |
 | `node scripts/tutorials/publish.mjs --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: every film and its captions, both cuts, or nothing |
 | `npx sabeel-ci send-test-push <fcm-token> [path=<app path>]`, or `--apple <development\|production> <iphone-token> [path=<app path>]` | **Against the REAL services.** One real push to one device, built by the functions' own `testPush.ts`, `fcm.ts` and `apns.ts`; writes nothing. The device check for "a push is shown, and a tap opens `path`", with the app open and then closed — no emulator delivers a push. An iPhone's token goes to the Apple service it came from: `development` for a debug build (an Apple-silicon simulator receives these), `production` for TestFlight; the key is `APNS_KEY_FILE` or `~/.apns/AuthKey_<id>.p8`. The token is in the `devices` collection of whichever Firestore the device registered with |
@@ -828,10 +828,11 @@ signs in as, where it starts, and for every step the line said and what is
 done while it is said — and `record.mjs` refuses to run if the two lists
 disagree.
 
-1. `node scripts/tutorials/lines.mjs > lines.json`, then render it with
-   `tts.py` (Qwen3-TTS 1.7B CustomVoice, speaker Aiden, a calm instruction; a
-   built-in voice, nothing cloned, nothing sent anywhere) and check it with
-   `asr_check.py`: the model occasionally drops or garbles a phrase, and a
+1. `npx sabeel-ci films tts --wav <dir>` renders the narration (Qwen3-TTS
+   1.7B CustomVoice, speaker Aiden, the calm instruction in `ci-tools.json`'s
+   `films.instruct`; a built-in voice, nothing cloned, nothing sent anywhere)
+   from `scripts/tutorials/films.mjs`, and `npx sabeel-ci films asr --wav
+   <dir>` checks it: the model occasionally drops or garbles a phrase, and a
    line whose transcript strays from its script is rendered again (delete its
    WAV). Each WAV keeps the words it was rendered from beside it (`<id>.txt`):
    a reworded line is rendered again on the next run, and `record.mjs`
@@ -839,10 +840,8 @@ disagree.
    1.7B model peaks near 11 GB and the transcript model near 4 GB (measured
    2026-12-12), and with the emulators and a dev server up as well they ran
    this machine out of memory — earlyoom stopped the Firestore emulator,
-   and every emulator with it. These scripts do not check, so before each,
-   `npx sabeel-ci emulator list` must name no process (its adb lines
-   aside): no phone, no emulators, no other narration. Only when the user has asked for them together does
-   one run beside the others.
+   and every emulator with it. Both refuse beside a phone, the emulators or
+   each other, unless the user has asked for that (`--user-override`).
 2. Start the emulators and a dev server for them on the `web` port, as the
    browser suite does: `EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web
    --port "$(npx sabeel-ci ports web)"` in `app/`. **Not an export.** A

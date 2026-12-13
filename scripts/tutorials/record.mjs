@@ -9,9 +9,9 @@
  * emulators`) and a dev server for it on the `web` port — not an export; see
  * "The help films" in docs/DEV-TOOLING.md for why neither kind will do:
  *   cd app && EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web --port "$(npx sabeel-ci ports web)"
- * and the narration rendered first (`tts.py`), because each step lasts as long
- * as its line: the action runs while the line is said, and the next step waits
- * for the line to end.
+ * and the narration rendered first (`sabeel-ci films tts`), because each step
+ * lasts as long as its line: the action runs while the line is said, and the
+ * next step waits for the line to end.
  *
  * Every film starts from a freshly seeded guide world (`seed-guide.mjs`), so
  * what one film changes — a register submitted, an assignment posted — is not
@@ -30,7 +30,7 @@ import { chromium } from 'playwright';
 import { HELP_VARIANTS, HELP_VIDEOS } from '@sabeel/shared';
 import { backButton } from '../lib/seed-world.mjs';
 import { TUTORIALS } from './tutorials.mjs';
-import { lineId } from './lines.mjs';
+import { lineId } from '@sabeel-institute/ci-tools/lib/films/record.mjs';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
 const STACK = config(fileURLToPath(new URL('../..', import.meta.url)));
@@ -323,11 +323,11 @@ async function film(browsers, tut, variant) {
   const durations = tut.steps.map((step, i) => {
     const wav = join(WAV, `${lineId(tut.id, i)}.wav`);
     const said = join(WAV, `${lineId(tut.id, i)}.txt`);
-    if (!existsSync(wav) || !existsSync(said)) throw new Error(`no narration for ${lineId(tut.id, i)} — render it with tts.py first`);
+    if (!existsSync(wav) || !existsSync(said)) throw new Error(`no narration for ${lineId(tut.id, i)} — render it with npx sabeel-ci films tts first`);
     // THE WORDS, NOT THE ID. A line reworded after it was rendered kept its id,
     // and with it a WAV of the old words under captions of the new ones.
     if (readFileSync(said, 'utf8') !== step.say) {
-      throw new Error(`the narration for ${lineId(tut.id, i)} is of other words — render it again with tts.py`);
+      throw new Error(`the narration for ${lineId(tut.id, i)} is of other words — render it again with npx sabeel-ci films tts`);
     }
     return seconds(wav);
   });
