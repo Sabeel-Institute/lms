@@ -1,0 +1,7 @@
+# Rendered from Sabeel-Institute/ci-tools workflows/actionlint.yaml by
+# `npx sabeel-ci workflows`: edit it there, not here.
+# actionlint's settings: runner labels GitHub offers that actionlint 1.7.12
+# does not know yet (the Mac jobs' Xcode 27 image).
+self-hosted-runner:
+  labels:
+    - xcode-27
