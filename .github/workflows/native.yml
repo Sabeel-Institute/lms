@@ -370,6 +370,14 @@ jobs:
         with:
           path: ~/native-build
           key: ${{ needs.fingerprint.outputs.ios }}
+      # The same build as a download, kept or new: it runs on an iPhone
+      # simulator on Linux (agent-sim) against Metro and the emulators there.
+      - name: The debug app, to download
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-ios-app-${{ github.sha }}
+          path: ~/native-build
+          retention-days: 7
       - name: Install Firebase CLI
         id: firebase-cli
         timeout-minutes: 10

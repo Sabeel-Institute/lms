@@ -149,10 +149,11 @@ audit lie, and an audit that reports nothing is worse than no audit.
   `~/opt/jdk-21` → `JAVA_HOME` → the `java` on PATH (then, on a Mac,
   `java_home -v 21` and Homebrew's openjdk@21), and only the emulator runs are
   pointed at it, so JDK 17 can stay the default for the Android/Gradle build.
-- **A resident Gradle daemon holds about 3.7 GB** beside the emulators.
+- **A Gradle daemon holds about 3.7 GB** after a build, until it has been
+  idle 15 minutes (this machine's `~/.gradle/gradle.properties`).
   `test:emulator` reports one and leaves it, because `gradlew --stop` stops
-  every checkout's; `SABEEL_STOP_GRADLE=1 npm run test:emulator` stops it when
-  memory is tight and nothing else is building.
+  every checkout's; `SABEEL_STOP_GRADLE=1 npm run test:emulator` stops it at
+  once when memory is tight and nothing else is building.
 - **ffmpeg, built with libx265.** The upload tests send REAL media through the
   server's probe — a buffer of zeros is rightly refused — so
   `functions/test/mediaSamples.ts` makes M4A, MP3, WAV, FLAC, H.264, HEVC and
@@ -200,8 +201,10 @@ audit lie, and an audit that reports nothing is worse than no audit.
 > unset it silently **increments** on collision rather than erroring; and
 > `ui`/`hub`/`logging` have `FIND_AVAILBLE_PORT_BY_DEFAULT = true`, so they drift
 > silently until pinned. Metro's **8081** is not in the scheme and cannot be —
-> the AVD reaches the host directly at `10.0.2.2:8081`, so concurrent *web* work
-> is fine and concurrent *native* work stays one session at a time.
+> the AVD reaches the host directly at `10.0.2.2:8081`. One Metro serves one
+> checkout's JavaScript to every phone, so concurrent *web* work is fine and
+> *native* work is one app at a time; ci-tools' README, "This machine", has
+> the one-phone rule beside it.
 
 - **`sabeel-ci free-emulator-ports` runs first, every time** (`npm run
   emulators:free` by hand). A killed run leaves emulators squatting on this
@@ -832,11 +835,14 @@ disagree.
    line whose transcript strays from its script is rendered again (delete its
    WAV). Each WAV keeps the words it was rendered from beside it (`<id>.txt`):
    a reworded line is rendered again on the next run, and `record.mjs`
-   refuses narration that is not its step's words. **Run the two one at a
-   time, and not beside a recording**: the 1.7B model holds about 8 GB, the
-   transcript model 2.6 GB, and with the emulators and a dev server up as
-   well they ran a 15 GB machine out of memory — earlyoom stopped the
-   Firestore emulator, and every emulator with it.
+   refuses narration that is not its step's words. **Each runs alone**: the
+   1.7B model peaks near 11 GB and the transcript model near 4 GB (measured
+   2026-12-12), and with the emulators and a dev server up as well they ran
+   this machine out of memory — earlyoom stopped the Firestore emulator,
+   and every emulator with it. These scripts do not check, so before each,
+   `npx sabeel-ci emulator list` must name no process (its adb lines
+   aside): no phone, no emulators, no other narration. Only when the user has asked for them together does
+   one run beside the others.
 2. Start the emulators and a dev server for them on the `web` port, as the
    browser suite does: `EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web
    --port "$(npx sabeel-ci ports web)"` in `app/`. **Not an export.** A
