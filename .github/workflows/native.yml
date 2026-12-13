@@ -37,7 +37,7 @@ on:
         type: string
         default: ""
       ios-simulator:
-        description: iPhone model to run on, such as iPhone 18 Pro Max (default the newest)
+        description: iPhone model to run on, such as iPhone 18 Pro Max (default iPhone 18 Pro)
         type: string
         default: ""
       clean-status-bar:
