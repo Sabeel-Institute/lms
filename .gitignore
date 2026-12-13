@@ -31,7 +31,10 @@ functions/.env
 *.apk
 *.aab
 
-# Screenshots and logs of the browser and device suites
+# What scripts/dev.sh started, for its stop
+.dev-pids
+
+# Screenshots and logs of the browser and device suites, and scripts/dev.sh's
 shots/
 
 # Logs & misc

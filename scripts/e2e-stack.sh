@@ -79,19 +79,18 @@ npx --no sabeel-ci emulator-secrets
 # suite runs against OLD code and reports failures for a diff that never
 # reached the browser. Kill by port, never `pkill -f "expo start"`: that pattern
 # also matches the agent shell that spawned this and takes the caller with it.
-# Owners of a port, by port. `ss`, not `lsof`: lsof is NOT on the default
-# non-interactive PATH on this box, and both uses below silence stderr — so a
-# missing lsof is indistinguishable from "no listener", and BOTH the stale-server
-# kill and the cleanup trap become silent no-ops. That is the two safety
-# mechanisms in this script switching off with nothing to show for it. Measured:
-# `lsof -ti:<port> ... | wc -l` returns 0 without the toolchain env sourced
-# while a server is demonstrably bound. `sabeel-ci free-emulator-ports` uses `ss`
-# for this on Linux too.
-pids_on_port() {
-  ss -lptn "sport = :$1" 2>/dev/null | grep -oP 'pid=\K[0-9]+' | sort -u
-}
-
-for p in $(pids_on_port "$WEB_PORT"); do
+# Owners of a port, by port, from ci-tools' procs.sh (its README, "Shell
+# helpers for an app's scripts"): `ss` or `lsof`, whichever the machine has,
+# and refused up front with neither, since an empty answer must mean "no
+# listener", never "could not look". Both uses below are safety mechanisms
+# that would otherwise switch off silently.
+# shellcheck source=/dev/null
+. node_modules/@sabeel-institute/ci-tools/scripts/lib/procs.sh
+if [ -z "$PORT_TOOL" ]; then
+  echo "e2e-stack.sh: neither ss nor lsof found; cannot check the web port" >&2
+  exit 1
+fi
+for p in $(port_pids "$WEB_PORT"); do
   echo "killing stale dev server on ${WEB_PORT} (pid $p)"
   kill "$p" 2>/dev/null || true
 done
@@ -99,7 +98,7 @@ sleep 2
 
 cleanup() {
   [ -n "${WEB_PID:-}" ] && kill "$WEB_PID" 2>/dev/null || true
-  for p in $(pids_on_port "$WEB_PORT"); do
+  for p in $(port_pids "$WEB_PORT"); do
     kill "$p" 2>/dev/null || true
   done
   # Also on the way OUT, not just on the way in. A killed run leaves functions

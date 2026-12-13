@@ -23,6 +23,7 @@ emulator — not your diff.
 | `npm run typecheck` | Builds `@sabeel/shared` first, then typechecks every workspace — **including the functions tests** (`functions/tsconfig.test.json`) |
 | `npm test` | Vitest unit tests (shared, functions and app), no emulators needed |
 | `npm run test:emulator` | `sabeel-ci test-emulator`. Two passes: the rules suites (`test:emulator:rules` in `functions/`) against Firestore + Auth alone, then the integration suites (`test:emulator:functions`) against Firestore + Auth + Functions and the local media store (SeaweedFS) |
+| `scripts/dev.sh status\|stop\|web\|android\|ios\|e2e` | The dev loop: the emulators, a dev server or Metro, and the seed, started and stopped together (see "The dev loop") |
 | `npm run emulators` | `sabeel-ci emulators`: the same emulators and media store, long-running, for `node scripts/web-e2e.mjs`, `seed:emulators` and a device pass |
 | `node scripts/with-media-store.mjs <cmd…>` | Runs a command with SeaweedFS up on the block's `s3` port (127.0.0.1:61327) and stops it after; every Functions emulator run goes through it (`emulators.functionsWrapper` in `ci-tools.json`) |
 | `npm run knip` | Dead-code audit — fails on unused files, exports and dependencies |
@@ -142,6 +143,28 @@ consumer rather than ahead of it.** Firestore/Storage/Auth initialisation,
 `liveQuery.ts` and navigation were all deliberately left out of Phase 0 because
 nothing used them. Suppressing knip to keep unused scaffolding would make the
 audit lie, and an audit that reports nothing is worse than no audit.
+
+## The dev loop: `scripts/dev.sh`
+
+```sh
+scripts/dev.sh status     # what holds this checkout's ports and Metro's (sabeel-ci listeners)
+scripts/dev.sh stop       # stop what dev.sh started, then check the ports
+scripts/dev.sh web        # stop, start the emulators + the web dev server, seed
+scripts/dev.sh android    # stop, start the emulators + Metro for the debug build, seed
+scripts/dev.sh ios        # the same for an iPhone; on Linux, sabeel-ci iphone-linux doctor first
+scripts/dev.sh e2e        # stop, then the browser walkthrough (its own stack)
+```
+
+The same commands as Kanban's and the Time Tracker's. Always `stop` before
+starting anything: a stale emulator or dev server on a port fails in ways that
+look like application bugs. `stop` stops only what `dev.sh` started (each job
+in a process group of its own, recorded in `.dev-pids`; ci-tools' README,
+"Shell helpers for an app's scripts"), then names whatever else holds one of
+this checkout's ports, with its pid and directory, and leaves it running.
+Metro's port is shared with every checkout on the machine: `android` and `ios`
+refuse another checkout's Metro (`sabeel-ci preflight-metro`). Logs are
+`shots/dev-<job>.log`. The seed is `seed:emulators`, which prints the
+student's credentials.
 
 ## Emulators
 
@@ -794,6 +817,32 @@ tests without a device" has the techniques and both tools, installed under
 - **What cannot run here**: a staff Google sign-in (Faisal's account) — do the
   staff steps in the browser suite — and anything about a real network's
   behaviour rather than its speed.
+
+## The iPhone app on Linux
+
+The iPhone debug build runs on this machine's x86Sim phone, `sabeel`, shared
+by every app. ci-tools' README, "An iPhone on Linux", has the install, the
+commands, the timings, building the app here, and where it differs from a
+phone; "This machine" has which phones and tools may run together. What is
+the LMS's own:
+
+```sh
+scripts/dev.sh ios                        # doctor, then emulators + seed + Metro
+npx sabeel-ci iphone-linux start          # the phone
+npx sabeel-ci iphone-linux app            # HEAD's debug app from the Native workflow, or:
+npx sabeel-ci iphone-linux build          # built here (only a native change needs it)
+x86sim --phone sabeel launch com.sabeelinstitute.lms
+npx sabeel-ci iphone-linux tap "as faisal.shah (first admin)"
+```
+
+- The app reaches the emulators at `127.0.0.1` (`EMULATOR_HOST` in
+  `app/src/env.ts`), so nothing needs forwarding.
+- Staff sign in through the dev row (`as … (first admin)`, `as manager`); a
+  student with the credentials `seed:emulators` printed.
+- Deep links use the `sabeellms://` scheme, sent with `iphone-linux open <url>
+  --ready <text>` once the app shows that text.
+- Re-seeding (`scripts/dev.sh ios` again) empties Auth, so the phone's saved
+  session names an account that is gone: sign in again.
 
 ## Verifying the dev sign-in row is not shippable
 
