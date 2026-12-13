@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { HELP_VIDEOS, helpVideoKey, helpVideosFor } from '../src';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { HELP_FILMS_PREFIX, HELP_VIDEOS, helpVideoKey, helpVideosFor } from '../src';
 
 describe('the help films', () => {
   it('are named once each', () => {
@@ -25,5 +27,12 @@ describe('the help films', () => {
   it('are kept under help/ in the bucket, one file per cut and kind', () => {
     expect(helpVideoKey('student-to-do', 'phone', 'video')).toBe('help/student-to-do-phone.mp4');
     expect(helpVideoKey('student-to-do', 'computer', 'captions')).toBe('help/student-to-do-computer.vtt');
+  });
+
+  // `films publish` puts them where ci-tools.json says; the functions sign links where this says.
+  it('are published to the bucket and folder the functions serve them from', () => {
+    const settings = JSON.parse(readFileSync(join(__dirname, '../../../ci-tools.json'), 'utf8'));
+    const bucket = (env: string) => /^MEDIA_BUCKET=(.+)$/m.exec(readFileSync(join(__dirname, `../../../functions/.env.${env}`), 'utf8'))?.[1]?.trim();
+    expect(settings.films.publish).toEqual({ r2: bucket('oursabeel-lms'), prefix: HELP_FILMS_PREFIX });
   });
 });

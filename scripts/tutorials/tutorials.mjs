@@ -1,11 +1,12 @@
 /**
  * THE HELP FILMS, as a script: for each film in `HELP_VIDEOS`, who it signs
- * in as, where it starts, and what is said over what is done.
+ * in as, where it opens (`open`, filmed and cut before the first line), and
+ * what is said over what is done.
  *
  * Each step's `say` is one line of narration, rendered by `sabeel-ci films tts`; its `do`
- * is what happens on screen while it is said, through the helpers `record.mjs`
- * hands it (`tap`, `type`, `scroll`, …), which draw the touch or the pointer so
- * a viewer can follow. Every film is recorded against a freshly seeded guide
+ * is what happens on screen while it is said, through the helpers `films.mjs`
+ * and ci-tools hand it (`tap`, `type`, `scroll`, …), which draw the touch or
+ * the pointer so a viewer can follow. Every film is recorded against a freshly seeded guide
  * world (`seed-guide.mjs`), so what one film changes is not in the next.
  * A step with `cut: 'phone'` is in the phone's cut alone: it shows something
  * a computer's wider column never needs, like a title too long for its line.
@@ -67,7 +68,7 @@ export const TUTORIALS = [
   {
     id: 'student-playing',
     as: 'student',
-    start: (t) => t.tap('next-up-Session 3 — Patience in Hardship'),
+    open: (t) => t.tap('next-up-Session 3 — Patience in Hardship'),
     steps: [
       { say: 'This is the player.', do: (t) => t.waitEnabled('player-forward') },
       {
@@ -89,7 +90,7 @@ export const TUTORIALS = [
   {
     id: 'student-complete',
     as: 'student',
-    start: (t) => t.tap('next-up-Session 3 — Patience in Hardship'),
+    open: (t) => t.tap('next-up-Session 3 — Patience in Hardship'),
     steps: [
       { say: 'When you have finished a recording, mark it complete.', do: (t) => t.scrollTo('mark-complete') },
       { say: 'The button is ready once you have pressed play at least once.', do: (t) => t.highlight('mark-complete') },
@@ -145,7 +146,7 @@ export const TUTORIALS = [
   {
     id: 'staff-attendance',
     as: 'admin',
-    start: (t) => t.openSession('Session 5 — Reliance and Trust'),
+    open: (t) => t.openSession('Session 5 — Reliance and Trust'),
     steps: [
       { say: 'Attendance is taken on the session.', do: (t) => t.waitFor('att-submit') },
       { say: 'Everyone starts as present. Mark who was away.', do: (t) => t.tap('att-Bilal Khan-absent') },
@@ -158,7 +159,7 @@ export const TUTORIALS = [
   {
     id: 'staff-recording',
     as: 'admin',
-    start: (t) => t.openSession('Session 7 — Today (recording pending)'),
+    open: (t) => t.openSession('Session 7 — Today (recording pending)'),
     steps: [
       { say: 'When a class has no recording yet, add it on its session.', do: (t) => t.scrollTo('recording-upload') },
       { say: 'Upload files from this device, or import them from Zoom.', do: (t) => t.chooseFiles('recording-upload', [AUDIO_FIXTURE]) },
@@ -173,7 +174,7 @@ export const TUTORIALS = [
   {
     id: 'staff-progress',
     as: 'admin',
-    start: async (t) => { await t.openSession('Session 3 — Patience in Hardship'); await t.scrollTo('recording-ledger'); },
+    open: async (t) => { await t.openSession('Session 3 — Patience in Hardship'); await t.scrollTo('recording-ledger'); },
     steps: [
       { say: 'Progress shows who has played a recording. Open it from its session, or from the library.', do: (t) => t.tap('recording-ledger') },
       { say: 'The line at the top counts who it is required of, who completed it, who has not, and who missed it.', do: (t) => t.highlight('ledger-counts') },
@@ -189,7 +190,7 @@ export const TUTORIALS = [
   {
     id: 'staff-give',
     as: 'admin',
-    start: async (t) => { await t.openSession('Session 4 — Sincerity of Intention'); await t.scrollTo('recording-ledger'); },
+    open: async (t) => { await t.openSession('Session 4 — Sincerity of Intention'); await t.scrollTo('recording-ledger'); },
     steps: [
       { say: 'A student who was at the class can still be given its recording, to go over it again. Open its Progress.', do: (t) => t.tap('recording-ledger') },
       { say: 'The plus beside Given to opens the class list.', do: (t) => t.tap('given-add') },
@@ -202,7 +203,7 @@ export const TUTORIALS = [
   {
     id: 'staff-assignment',
     as: 'admin',
-    start: (t) => t.openCourseNav('nav-coursework'),
+    open: (t) => t.openCourseNav('nav-coursework'),
     steps: [
       { say: 'A course’s assignments are on its Assignments page. The plus starts a new one.', do: (t) => t.tap('coursework-new') },
       { say: 'Give it a title and instructions. Bold, lists and links are on the bar.', do: async (t) => { await t.type('coursework-title', 'Week 3 worksheet'); await t.tap('coursework-instructions'); await t.typeFocused('Complete both pages, and bring your questions to class.'); } },
@@ -214,7 +215,7 @@ export const TUTORIALS = [
   {
     id: 'staff-grading',
     as: 'admin',
-    start: async (t) => { await t.openCourseNav('nav-coursework'); await t.tap('coursework-Memorize the first hikma'); },
+    open: async (t) => { await t.openCourseNav('nav-coursework'); await t.tap('coursework-Memorize the first hikma'); },
     steps: [
       { say: 'An assignment’s page counts who has handed in, and lists the class.', do: (t) => t.waitFor('coursework-grade') },
       { say: 'Tap Grade to open the first piece of work waiting.', do: (t) => t.tap('coursework-grade') },
@@ -226,7 +227,7 @@ export const TUTORIALS = [
   {
     id: 'staff-students',
     as: 'admin',
-    start: (t) => t.openCourse('Arabic I'),
+    open: (t) => t.openCourse('Arabic I'),
     steps: [
       { say: 'A course’s roster is on its page. Tap a student to see their progress in the course.', do: (t) => t.scrollTo('roster-add') },
       { say: 'The plus adds students who are not in the course yet. It stays open while you add several.', do: async (t) => { await t.tap('roster-add'); await t.tapFirst('enrol-'); await t.wait(1500); await t.closeSheet(); } },
@@ -238,7 +239,7 @@ export const TUTORIALS = [
   {
     id: 'staff-report',
     as: 'admin',
-    start: (t) => t.openCourseNav('nav-attendance'),
+    open: (t) => t.openCourseNav('nav-attendance'),
     steps: [
       { say: 'The attendance report rolls a course up, by session.', do: (t) => t.waitFor('attendance-tab-students') },
       { say: 'Or by student, with what each was required to catch up on.', do: (t) => t.tap('attendance-tab-students') },

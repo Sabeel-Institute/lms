@@ -50,8 +50,8 @@ emulator — not your diff.
 | `npx sabeel-ci films lines` | The help films' narration, one line per step (see "The help films") |
 | `npx sabeel-ci films tts --wav <dir>` | Renders the narration on this machine's CPU with Qwen3-TTS, a built-in voice, as `ci-tools.json`'s `films.instruct` says; resumable, and renders a line again when its words change. Runs alone |
 | `npx sabeel-ci films asr --wav <dir>` | Transcribes the rendered narration (Whisper) and flags a line that does not say what its script says. Runs alone |
-| `node scripts/tutorials/record.mjs --wav <dir> --out <dir> [--only …] [--variant …]` | Records the help films against the guide world: MP4 + WebVTT per film and cut. Needs the emulators and the dev server on the `web` port |
-| `node scripts/tutorials/publish.mjs --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: every film and its captions, both cuts, or nothing |
+| `npx sabeel-ci films record --wav <dir> --out <dir> [--only …] [--variant …]` | Records the help films against the guide world: MP4 + WebVTT per film and cut. Needs the emulators and the dev server on the `web` port |
+| `npx sabeel-ci films publish --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: the films asked for (every one without `--only`) and their captions, both cuts, or nothing |
 | `npx sabeel-ci send-test-push <fcm-token> [path=<app path>]`, or `--apple <development\|production> <iphone-token> [path=<app path>]` | **Against the REAL services.** One real push to one device, built by the functions' own `testPush.ts`, `fcm.ts` and `apns.ts`; writes nothing. The device check for "a push is shown, and a tap opens `path`", with the app open and then closed — no emulator delivers a push. An iPhone's token goes to the Apple service it came from: `development` for a debug build (an Apple-silicon simulator receives these), `production` for TestFlight; the key is `APNS_KEY_FILE` or `~/.apns/AuthKey_<id>.p8`. The token is in the `devices` collection of whichever Firestore the device registered with |
 
 The last two are **pre-release checks, not part of the loop**: both authenticate
@@ -823,50 +823,49 @@ More → Help plays short narrated films of the app at work, one per thing a
 student, a teacher or an administrator does, each made twice: at a phone's
 390 px (touches drawn as ripples) and at a computer's 1440 px (the pointer
 drawn as a dot that travels to what it clicks). The list is `HELP_VIDEOS` in
-`@sabeel/shared`; `scripts/tutorials/tutorials.mjs` scripts each one — who it
-signs in as, where it starts, and for every step the line said and what is
-done while it is said — and `record.mjs` refuses to run if the two lists
-disagree.
+`@sabeel/shared`; `scripts/tutorials/tutorials.mjs` scripts each one: who it
+signs in as, where it opens, and for every step the line said and what is
+done while it is said. ci-tools narrates, records, encodes and publishes
+them (its README, "Help films", has how, and which steps run alone on this
+machine); `scripts/tutorials/films.mjs` holds what is the LMS's own, and
+ci-tools refuses to film while it and the list disagree.
 
-1. `npx sabeel-ci films tts --wav <dir>` renders the narration (Qwen3-TTS
-   1.7B CustomVoice, speaker Aiden, the calm instruction in `ci-tools.json`'s
-   `films.instruct`; a built-in voice, nothing cloned, nothing sent anywhere)
-   from `scripts/tutorials/films.mjs`, and `npx sabeel-ci films asr --wav
-   <dir>` checks it: the model occasionally drops or garbles a phrase, and a
-   line whose transcript strays from its script is rendered again (delete its
-   WAV). Each WAV keeps the words it was rendered from beside it (`<id>.txt`):
-   a reworded line is rendered again on the next run, and `record.mjs`
-   refuses narration that is not its step's words. **Each runs alone**: the
-   1.7B model peaks near 11 GB and the transcript model near 4 GB (measured
-   2026-12-12), and with the emulators and a dev server up as well they ran
-   this machine out of memory — earlyoom stopped the Firestore emulator,
-   and every emulator with it. Both refuse beside a phone, the emulators or
-   each other, unless the user has asked for that (`--user-override`).
-2. Start the emulators and a dev server for them on the `web` port, as the
-   browser suite does: `EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web
+```sh
+S=/tmp/help-films                                   # anywhere outside the repo
+npx sabeel-ci films tts --wav $S/wav                # the narration, alone on the machine
+npx sabeel-ci films asr --wav $S/wav                # checked, alone too
+# the emulators and the dev server (2. below), then:
+npx sabeel-ci films record --wav $S/wav --out $S/films [--only id,id] [--variant phone]
+npx sabeel-ci films publish --from $S/films [--only id,id]
+```
+
+1. **Narration**: speaker Aiden with the calm instruction in
+   `ci-tools.json`'s `films.instruct`. The model occasionally drops or
+   garbles a phrase; `films asr` flags a line whose transcript strays from
+   its script, and deleting its WAV renders it again.
+2. **The emulators and a dev server for them** on the `web` port, as the
+   browser suite has: `EXPO_PUBLIC_USE_EMULATORS=1 npx expo start --web
    --port "$(npx sabeel-ci ports web)"` in `app/`. **Not an export.** A
    production export reports to the live Sentry project and draws no dev
-   sign-in row for staff, and
-   `record.mjs` refuses one. A development export (`--dev`) loads its split
-   chunks through the dev server's hot-reload socket, which a static server
-   cannot answer, so the first formatting editor a film opens reloads the
-   page under it. Edit nothing under `app/` while it films: the dev server
-   reloads the page on every change.
-3. `record.mjs` seeds a fresh guide world before every film (`seed-guide.mjs`),
-   so what one film changes is not in the next, and times every step to its
-   line. A step marked `cut: 'phone'` is in the phone's cut alone, for what a
-   computer's wider column never shows. **The phone cut is filmed from a
-   browser launched at `--force-device-scale-factor=2`**: a context's own
-   `deviceScaleFactor` sharpens screenshots, not video — Playwright films at
-   CSS pixels, and the film came out as a 390 px page in the corner of a
-   780 px frame. **Both are the browser itself, headless (`channel:
-   'chromium'`)**, not Playwright's headless shell, which answers every
-   notification permission "denied": the student's Notifications screen
-   filmed as blocked. A failed step leaves `.failed-<film>-<cut>.png` beside
-   the films.
-4. `publish.mjs` puts them in the bucket under `help/`. They stay private; the
-   app plays them on links `getHelpVideoUrl` signs: a student's films for a
-   student, any film for staff.
+   sign-in row for staff, and `films record` refuses one. A development
+   export (`--dev`) loads its split chunks through the dev server's
+   hot-reload socket, which a static server cannot answer, so the first
+   formatting editor a film opens reloads the page under it. Edit nothing
+   under `app/` while it films: the dev server reloads the page on every
+   change.
+3. **A fresh guide world per film** (`seed-guide.mjs`, after the emulators
+   are emptied), so what one film changes is not in the next. A film's
+   `open(t)` walks from the home tab to where its narration starts; it is
+   filmed and cut. A step marked `cut: 'phone'` is in the phone's cut alone,
+   for what a computer's wider column never shows. The browser's
+   notification permission reads "default", as on a new phone, so the
+   sign-in film shows the app offering to turn notifications on.
+4. **Publishing** (`films.publish` in `ci-tools.json`: the media bucket and
+   `help/`, which a shared test holds to the functions' `MEDIA_BUCKET` and
+   `HELP_FILMS_PREFIX`) needs `npx wrangler login` to the bucket's
+   Cloudflare account. The films stay private; the app plays them on links
+   `getHelpVideoUrl` signs: a student's films for a student, any film for
+   staff.
 
 Re-record a film whenever a screen it shows changes.
 

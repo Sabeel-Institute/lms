@@ -154,6 +154,7 @@ export function MoreSheet({
       {IS_DEV && !isStudent ? (
         <SheetOption
           label="Design tokens"
+          testID="more-tokens"
           onPress={() => onNavigate('Tokens')}
         />
       ) : null}
