@@ -280,7 +280,9 @@ manifest is `expo.ios.privacyManifests`, checked by `npm run check:ios`; the
 only purpose string is the camera's (`expo-image-picker` adds photo library
 and microphone strings by default, which `app.json` turns off: the app uses
 neither, and a vague purpose string is a 5.1.1(ii) rejection);
-iPhone builds use Xcode 26 on GitHub's `macos-26` runners; Android targets API
+iPhone builds use Xcode 27 on GitHub's `xcode-27` runners, for the iOS 27 SDK
+App Store Connect requires from April 2027 (its scene life cycle is turned on by
+expo-build-properties' `ios.enableSceneSupport` in `app/app.json`); Android targets API
 36 (React Native's default, not overridden).
 
 ### The update screen sends each phone to its own store
