@@ -6,9 +6,17 @@ name: iOS
 #
 #   gh workflow run ios.yml                                   # build a signed .ipa
 #   gh workflow run ios.yml --ref v1.2.3 -f testflight=true   # build the release, upload it
+#   gh workflow run ios.yml -f check=true                     # have Apple check a build, upload nothing
 #
 # or the Actions tab -> iOS -> Run workflow. An upload is a release, so it
 # needs the owner's go-ahead like any other.
+#
+# The check proves the path to TestFlight without a release: the build carries
+# the next patch version (sabeel-ci next-patch, committed on the runner only),
+# because Apple refuses a version and build number it already holds, and App
+# Store Connect validates it with the flags the upload uses. Apple keeps
+# nothing from a validation, so the number stays free for the release, and
+# the build sends Sentry no symbols.
 #
 # BUILD and TESTFLIGHT are separate jobs. A build needs nothing from Apple but
 # signing, and uploads nothing. The TestFlight job asks first (sabeel-ci
@@ -32,6 +40,10 @@ on:
     inputs:
       testflight:
         description: "Upload to TestFlight after building (needs the release tag and a build number Apple has not seen)"
+        type: boolean
+        default: false
+      check:
+        description: "Have Apple check a build of the next patch version, and upload nothing (no release tag needed)"
         type: boolean
         default: false
 
@@ -128,6 +140,19 @@ jobs:
       # React Native's prebuilt iOS binaries, kept on main by Native and
       # Pre-merge Builds; pod install checks each against Maven's SHA-1. A
       # job holding the signing secrets reads this cache and never writes it.
+      # A commit on the runner only, so the build's stamp is clean; it never
+      # leaves the runner, and testflight-check refuses any commit but a tag's.
+      # No symbols go to Sentry for a version that is never released.
+      - name: The next patch version, for Apple's check
+        if: inputs.check
+        env:
+          TESTFLIGHT: ${{ inputs.testflight }}
+        run: |
+          [ "$TESTFLIGHT" != true ] || { echo "::error::check and testflight are two runs: a check uploads nothing"; exit 1; }
+          version="$(sabeel-ci next-patch)"
+          git -c user.name=ci -c user.email=ci@invalid commit --quiet -m "Check v$version with Apple" app/app.json docs/PHASE_STATUS.md
+          echo "SENTRY_DISABLE_AUTO_UPLOAD=true" >> "$GITHUB_ENV"
+          echo "Checking as v$version"
       - name: React Native's version
         id: react-native
         working-directory: app
@@ -197,9 +222,10 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
+  # The upload, or with check only Apple's validation.
   testflight:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    if: github.event_name == 'workflow_dispatch' && (inputs.testflight || inputs.check)
     environment: release-build
     runs-on: xcode-27
     # Apple's validation takes a minute or two, and on a bad day twenty-five;
@@ -248,19 +274,19 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: sabeel-ci ci-platform asc-key
       # Asked of the .ipa itself, which is what goes up.
-      - name: Is this the release, and is the build number free?
+      - name: What goes up
         run: |
           IPA="$(find "$RUNNER_TEMP/ipa" -name '*.ipa' | head -1)"
           unzip -p "$IPA" 'Payload/*.app/Info.plist' > "$RUNNER_TEMP/Info.plist"
-          BUNDLE="$(plutil -extract CFBundleIdentifier raw "$RUNNER_TEMP/Info.plist")"
-          VERSION="$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/Info.plist")"
-          BUILD="$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/Info.plist")"
-          sabeel-ci testflight-check "$BUNDLE" "$VERSION" "$BUILD" "$COMMIT"
           {
             echo "IPA=$IPA"
-            echo "VERSION=$VERSION"
-            echo "BUILD=$BUILD"
+            echo "BUNDLE=$(plutil -extract CFBundleIdentifier raw "$RUNNER_TEMP/Info.plist")"
+            echo "VERSION=$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/Info.plist")"
+            echo "BUILD=$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/Info.plist")"
           } >> "$GITHUB_ENV"
+      - name: Is this the release, and is the build number free?
+        if: inputs.testflight
+        run: sabeel-ci testflight-check "$BUNDLE" "$VERSION" "$BUILD" "$COMMIT"
       # Validation uploads nothing and fails fast on what processing would
       # reject later. The flags are spelled as `xcrun altool --help` spells
       # them (checked on Xcode 26): its parser ignores a flag it does not know, so a
@@ -276,7 +302,13 @@ jobs:
             echo "App Store Connect did not answer; trying again in $((attempt * 60)) s"
             sleep $((attempt * 60))
           done
+          if [ "$CHECK" = true ]; then
+            echo "### Apple validated v$VERSION ($BUILD); nothing was uploaded" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          CHECK: ${{ inputs.check }}
       - name: Upload to TestFlight
+        if: inputs.testflight
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
