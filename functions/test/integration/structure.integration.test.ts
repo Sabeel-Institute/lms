@@ -387,27 +387,30 @@ describe('enrollments', () => {
 });
 
 describe('createStudent with a class', () => {
-  it('writes the student and the enrolment together', async () => {
+  it('puts the student in every class chosen', async () => {
     const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
     const { id: courseId } = await createCourseRecord(ADMIN, { cohortId, name: 'K' });
+    const { id: secondId } = await createCourseRecord(ADMIN, { cohortId, name: 'L' });
     const res = await createStudentAccount(ADMIN, {
       displayName: 'Bilal',
       email: 'bilal@example.com',
-      courseId,
-    });
+    }, [courseId, secondId]);
 
     const db = getFirestore();
-    expect((await db.collection(COLLECTIONS.students).doc(res.uid).get()).exists).toBe(true);
-    const enr = await db
-      .collection(COLLECTIONS.enrollments)
-      .doc(enrollmentId(res.uid, courseId))
-      .get();
-    expect(enr.data()).toMatchObject({ courseId, cohortId, active: true });
+    expect((await db.collection(COLLECTIONS.students).doc(res.uid).get()).data()).toMatchObject({
+      classes: { [courseId]: 'K', [secondId]: 'L' },
+    });
+    for (const id of [courseId, secondId]) {
+      const enr = await db.collection(COLLECTIONS.enrollments).doc(enrollmentId(res.uid, id)).get();
+      expect(enr.data()).toMatchObject({ courseId: id, cohortId, active: true });
+    }
   });
 
-  it('rejects an unknown class, and leaves NO account behind', async () => {
+  it('rejects an unknown class among good ones, and leaves NO account behind', async () => {
+    const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
+    const { id: courseId } = await createCourseRecord(ADMIN, { cohortId, name: 'K' });
     await expect(
-      createStudentAccount(ADMIN, { displayName: 'X', email: 'x@example.com', courseId: 'nope' }),
+      createStudentAccount(ADMIN, { displayName: 'X', email: 'x@example.com' }, [courseId, 'nope']),
     ).rejects.toThrow(/No such course/);
     /*
      * THE PROMISE IS "NOTHING WRITTEN". The account was created before the

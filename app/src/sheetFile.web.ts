@@ -38,9 +38,8 @@ async function readXlsx(file: File): Promise<string[][]> {
 }
 
 async function readCsv(file: File): Promise<string[][]> {
-  const { default: Papa } = await import('papaparse');
-  // Not skipping blank lines: each row is named by its number in the file.
-  return Papa.parse<string[]>(decode(new Uint8Array(await file.arrayBuffer()))).data;
+  const { csvGrid } = await import('./csv');
+  return csvGrid(decode(new Uint8Array(await file.arrayBuffer())));
 }
 
 /** Excel saves a CSV in the machine's old code page as readily as in UTF-8, and names are where it shows. */

@@ -1,6 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
 import {
   IMPORT_BATCH,
+  MAX_STUDENT_NAME,
   cleanEmail,
   cleanName,
   type ImportAccount,
@@ -20,9 +21,15 @@ export async function checkStudentImport(emails: string[]): Promise<Map<string, 
  * Sends the students a few at a time and reports after each few. A batch that
  * fails altogether (the connection went) stops there: what was done is in
  * `onProgress`, and running the import again finishes it, since every step is
- * safe to repeat.
+ * safe to repeat. So does one whose person has gone (`stopped`): the batch on
+ * its way finishes, and no more are sent.
  */
-export async function runImport(students: ImportStudent[], courseIds: string[], onProgress: (results: ImportResult[]) => void): Promise<void> {
+export async function runImport(
+  students: ImportStudent[],
+  courseIds: string[],
+  onProgress: (results: ImportResult[]) => void,
+  stopped: () => boolean,
+): Promise<void> {
   const call = httpsCallable<{ students: ImportStudent[]; courseIds: string[] }, { results: ImportResult[] }>(
     functions,
     'importStudents',
@@ -30,11 +37,37 @@ export async function runImport(students: ImportStudent[], courseIds: string[], 
     { timeout: 300_000 },
   );
   const done: ImportResult[] = [];
-  for (let i = 0; i < students.length; i += IMPORT_BATCH) {
+  for (let i = 0; i < students.length && !stopped(); i += IMPORT_BATCH) {
     const res = await call({ students: students.slice(i, i + IMPORT_BATCH), courseIds });
     done.push(...res.data.results);
     onProgress([...done]);
   }
+}
+
+/**
+ * What two runs of one import did between them. The second finds the first's
+ * accounts already there and says nothing of their emails, so an email that
+ * did not go would be forgotten by pressing Try again.
+ */
+export function mergeResults(before: readonly ImportResult[], now: readonly ImportResult[]): ImportResult[] {
+  const all = new Map(before.map((r) => [r.email, r]));
+  for (const r of now) {
+    const b = all.get(r.email);
+    all.set(
+      r.email,
+      b
+        ? {
+            email: r.email,
+            created: b.created || r.created,
+            renamed: b.renamed || r.renamed,
+            enrolled: [...new Set([...b.enrolled, ...r.enrolled])],
+            emailSent: r.emailSent ?? b.emailSent,
+            problem: r.problem,
+          }
+        : r,
+    );
+  }
+  return [...all.values()];
 }
 
 /** What to call a student whose account has another name: keep theirs, or this. */
@@ -63,14 +96,14 @@ export function planImport(rows: readonly ImportRow[], accounts: ReadonlyMap<str
   return plan;
 }
 
-/** The plan as the server takes it, or null while a name is still unanswered or blank. */
+/** The plan as the server takes it, or null while a name is still unanswered, or is one it would refuse. */
 export function importStudentsFor(plan: ImportPlan, choices: ReadonlyMap<number, NameChoice>): ImportStudent[] | null {
   const out: ImportStudent[] = [...plan.fresh, ...plan.known].map((r) => ({ email: cleanEmail(r.email), name: cleanName(r.name), renameFrom: null }));
   for (const { row, current } of plan.renames) {
     const choice = choices.get(row.line);
     if (!choice) return null;
     const name = choice.keep ? current : cleanName(choice.name);
-    if (!name) return null;
+    if (!name || name.length > MAX_STUDENT_NAME) return null;
     out.push({ email: cleanEmail(row.email), name, renameFrom: choice.keep || name === current ? null : current });
   }
   return out;

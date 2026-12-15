@@ -67,6 +67,7 @@ import {
   wordFile,
 } from './lib/media-fixtures.mjs';
 import { putLocalObject } from './lib/media-store.mjs';
+import { onReactFault } from './lib/react-faults.mjs';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
 const STACK = config(fileURLToPath(new URL('..', import.meta.url)));
@@ -193,6 +194,7 @@ const consoleErrors = [];
  * fail the run on any.
  */
 const listenerDenials = [];
+const reactFaults = [];
 
 /** `who` tags the errors a page reports, so a 400 can be traced to the session
  *  that met it — the outsider's, whose account is deleted under it, is
@@ -216,6 +218,7 @@ async function newSession(who) {
       listenerDenials.push(m.text());
     }
   });
+  onReactFault(page, (fault) => reactFaults.push(`[${who}] ${fault}`));
   // TAGGED, because the two are not the same news. A `console.error` is the
   // Firebase SDK reporting something it handled; a `pageerror` is an exception
   // or an unhandled rejection that reached the top — a real defect, and one the
@@ -846,7 +849,7 @@ await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
 await admin.getByTestId('student-name').fill('Fatima Ahmed');
 await admin.getByTestId('student-email').fill('fatima@example.com');
-await tap(admin, 'student-course-Hikam Foundations');
+await tap(admin, 'enrol-in-Hikam Foundations');
 await tap(admin, 'student-create');
 await sawText(admin, 'Account created');
 check(
@@ -1681,7 +1684,7 @@ await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
 await admin.getByTestId('student-name').fill('Bilal Khan');
 await admin.getByTestId('student-email').fill('bilal@example.com');
-await tap(admin, 'student-course-Hikam Foundations');
+await tap(admin, 'enrol-in-Hikam Foundations');
 await tap(admin, 'student-create');
 await admin.waitForTimeout(2500);
 check(
@@ -2416,9 +2419,8 @@ await mgr.getByTestId('import-rename-fatima@example.com').waitFor({ timeout: 200
 const beforeImport = await readCollection('students');
 check('checking creates nobody', !beforeImport.some((d) => d.fields.email?.stringValue === IMPORTED));
 await tap(mgr, 'import-keep-fatima@example.com');
-// By its cohort, then its name. A manager of one cohort has it chosen already.
-await mgr.getByTestId('import-add-course').selectOption({ label: 'Hikam Foundations' });
-await mgr.getByTestId('import-joining-Hikam Foundations').waitFor({ timeout: 10000 });
+await tap(mgr, 'enrol-in-Hikam Foundations');
+await mgr.getByTestId('enrolling-in-Hikam Foundations').waitFor({ timeout: 10000 });
 await tap(mgr, 'import-start');
 await mgr.getByTestId('import-done').waitFor({ timeout: 60000 });
 const imported = (await readCollection('students')).filter((d) => d.fields.email?.stringValue === IMPORTED);
@@ -3513,11 +3515,11 @@ check(
 await goHome(admin, 0);
 await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
-await admin.getByTestId('student-course-Arabic I').waitFor({ timeout: 20000 });
+await admin.getByTestId('enrol-in-Arabic I').waitFor({ timeout: 20000 });
 check(
   'the create-student sheet offers the live course and not the archived one',
-  (await admin.getByTestId('student-course-Arabic I').count()) === 1 &&
-    (await admin.getByTestId('student-course-Hikam Foundations').count()) === 0,
+  (await admin.getByTestId('enrol-in-Arabic I').count()) === 1 &&
+    (await admin.getByTestId('enrol-in-Hikam Foundations').count()) === 0,
 );
 await admin.getByText('Cancel', { exact: true }).filter({ visible: true }).first().click();
 await admin.waitForTimeout(800);
@@ -4825,6 +4827,18 @@ check(
   ),
   [...actions].sort().join(', '),
 );
+/*
+ * EVERY ENTRY NAMES WHAT IT WAS ABOUT. The names are looked up before the
+ * change and again after it, so an id with none was never a thing anybody
+ * could have opened, and the history reads "no longer in the app" for good.
+ */
+const nameless = audit.flatMap((e) => {
+  const names = e.fields.names?.mapValue?.fields ?? {};
+  const ids = Object.entries(e.fields.targets?.mapValue?.fields ?? {}).map(([key, v]) => [key, v.stringValue]);
+  if (e.fields.courseId?.stringValue) ids.push(['courseId', e.fields.courseId.stringValue]);
+  return ids.filter(([, id]) => !names[id]).map(([key]) => `${e.fields.action?.stringValue} ${key}`);
+});
+check('every audit entry names everything it is about', nameless.length === 0, [...new Set(nameless)].join(', '));
 const publish = audit.find(
   (e) =>
     e.fields.action?.stringValue === 'setRecordingStatus' &&
@@ -5071,6 +5085,8 @@ check(
   unhandled.length === 0,
   unhandled.slice(0, 3).join(' | '),
 );
+
+check('React reports no fault in any screen', reactFaults.length === 0, reactFaults.join(' | '));
 
 console.log('\nThe export');
 /*

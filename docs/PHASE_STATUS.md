@@ -236,11 +236,18 @@ the day everyone moves.
   - An archived class's handouts close to students even where its recordings
     stay open: the setting is about recordings students still owe.
 
-  **To release, in this order:** `firestore.indexes.json`, the rules and the
-  Functions; `node scripts/backfill-student-facts.mjs --yes`;
-  `npm run check:documents`; then the web app and the phones. The People screens
-  read `classes` on every student, so the web app must not go first. Phones not
-  yet updated cannot rename a class in between.
+  **To release, in this order:**
+
+  1. `node scripts/backfill-student-facts.mjs --yes`: everyone who has signed
+     in before has it on record before the Functions start noting first sign-ins.
+  2. `firestore.indexes.json`, the rules and the Functions.
+  3. The backfill again, for classes joined or left in between, then
+     `npm run check:documents`.
+  4. The web app straight after, then the phones. The People screens read
+     `classes` on every student, so the web app must not go first.
+
+  Between 2 and 4 the website still open cannot add a student (it is told to
+  reload) or rename a class, nor can a phone not yet updated rename one.
 
 - 2026-11-26 — **The audit history names things; it never shows an id**
   (Faisal, 2026-11-26: "make some good decisions and let me know"). Each entry

@@ -71,7 +71,7 @@ export function useStudentsState(enabled: boolean, confirmed = false): StudentRo
 export async function createStudent(input: {
   displayName: string;
   email: string;
-  courseId?: string;
+  courseIds: string[];
 }): Promise<{ uid: string; emailSent: boolean }> {
   const res = await httpsCallable<typeof input, { uid: string; emailSent: boolean }>(functions, 'createStudent')(input);
   return { uid: res.data.uid, emailSent: res.data.emailSent };

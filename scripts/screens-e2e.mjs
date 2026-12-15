@@ -103,6 +103,7 @@ const require = createRequire(new URL('../functions/package.json', import.meta.u
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
+import { onReactFault } from './lib/react-faults.mjs';
 import { backButton, byId, byName, resetEmulators, seedWorld, tap } from './lib/seed-world.mjs';
 // The built workspace package — `e2e-stack.sh` builds it before this runs.
 import { PUSH_DEVICE_MESSAGE, addDays } from '@sabeel/shared';
@@ -1299,6 +1300,20 @@ async function tourStaff(page, tag) {
     await tap(byId(page, 'tab-people'));
     await tap(byId(page, 'students-import'));
   };
+  // Both ways of making a student ask for courses with the same list, where
+  // two cohorts teach a course of one name.
+  const SAME_NAME = 'enrol-in-Hikam Foundations';
+  const chooseCourses = async () => {
+    await tap(byId(page, `enrol-in-${LONG_COURSE_NAME}`));
+    await tap(page.getByTestId(SAME_NAME).filter({ hasText: 'Autumn 2026' }));
+    await tap(page.getByTestId(SAME_NAME).filter({ hasText: 'Winter 2027' }));
+    await page.getByTestId('enrolling-in-Hikam Foundations').nth(1).waitFor({ timeout: 10000 });
+  };
+  const checkChosen = async (where) => {
+    const chips = await page.getByTestId('enrolling-in-Hikam Foundations').allInnerTexts();
+    check(`${tag} ${where}: two courses of one name are both chosen, each told by its cohort`,
+      chips.length === 2 && chips.some((c) => c.includes('Autumn 2026')) && chips.some((c) => c.includes('Winter 2027')), JSON.stringify(chips));
+  };
   const importPreview = async () => {
     await openImport();
     const chooser = page.waitForEvent('filechooser');
@@ -1320,19 +1335,15 @@ async function tourStaff(page, tag) {
   await visit('students-import-review', async () => {
     await importPreview();
     await tap(byId(page, 'import-check'));
-    for (const [cohort, course] of [['Autumn 2026', LONG_COURSE_NAME], ['Autumn 2026', 'Hikam Foundations'], ['Winter 2027', 'Hikam Foundations']]) {
-      await byId(page, 'import-cohort').selectOption({ label: cohort });
-      await byId(page, 'import-add-course').selectOption({ label: course });
-    }
-    await byId(page, 'import-joining-Hikam Foundations').first().waitFor({ timeout: 10000 });
+    await chooseCourses();
   }, `import-rename-${STUDENT.email}`);
-  const joining = await page.locator('[data-testid="import-joining-Hikam Foundations"]').allInnerTexts();
-  check(`${tag} two courses of one name are both added, each told by its cohort`,
-    joining.length === 2 && joining[0].includes('Autumn 2026') && joining[1].includes('Winter 2027'), JSON.stringify(joining));
+  await checkChosen('the import');
   await visit('students-add', async () => {
     await tap(byId(page, 'tab-people'));
     await tap(byId(page, 'students-add'));
+    await chooseCourses();
   }, 'student-create');
+  await checkChosen('adding a student');
   // The disabled section EXPANDED: rows that exist in no other state, and the
   // collapsible's own header row moves when they arrive.
   await visit('students-disabled', async () => {
@@ -2030,6 +2041,7 @@ async function runTour([tag, contextOptions, width], [who, signIn, tour]) {
   // tables were split for.
   const ctx = await browser.newContext(contextOptions);
   const page = await ctx.newPage();
+  onReactFault(page, (fault) => check(`${tag}/${who} React fault`, false, fault));
   page.on('pageerror', (e) => check(`${tag}/${who} page error`, false, String(e).slice(0, 110)));
   await signIn(page);
   // Before the tour, so a viewport that did not apply fails here rather than

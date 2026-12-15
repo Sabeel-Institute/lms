@@ -1008,9 +1008,13 @@ narrow the **Disabled** and **Deleted** sections too. The staff list has the
 same search.
 
 To add a student, tap the **+**, enter their **full name** and **email**,
-optionally **enrol them in a course** right away, and tap **Create account**. The
+tick the **courses** they join, none, one or several, and tap **Create
+account**. What you've ticked shows below the list; tap one there to take it
+off. The
 app emails them a link to set their own password — you never handle passwords.
-The course list offers only courses that are running; an archived course, or one
+Each course shows its cohort, so two with the same name can be told apart. A
+manager sees the courses they manage, an admin every course. The list offers
+only courses that are running; an archived course, or one
 in an archived cohort, is not listed there (you can still enrol someone into it
 from the course's own page).
 
@@ -1041,10 +1045,10 @@ student's **name** and **email**; other columns are ignored.
    to the sheet's, or type another. Two buttons answer for all of them at once.
    An address that belongs to staff or to a disabled student is left out, with
    the reason.
-3. **Choose their courses**: pick a cohort, then one of its courses, and it joins
-   the ones they'll be enrolled in. Add as many as you need, from any cohort, or
-   none. Then start. New students get an account and the email to set their
-   password, and everyone is enrolled in every course you added. The page says
+3. **Choose their courses**: tick as many as you need, or none, from the same
+   list as when you add one student. Then start. New students get an account and
+   the email to set their password, and everyone is enrolled in every course you
+   ticked. The page says
    what was done, and for anyone it could not finish, why. Running the same
    sheet again creates nothing twice.
 
@@ -1580,6 +1584,8 @@ looked or behaved wrong are listed too, so you know a problem you met is gone.
 - **Import students from a spreadsheet**, on the website: check the list, settle
   the names that differ, choose their courses, and they are created and
   enrolled together.
+- **Adding one student** can enrol them in several courses at once, from the same
+  list.
 - **People** can be searched by name and narrowed to students in no class or who
   have never signed in, and each row names the courses a student is in.
 - **A student's page** shows every teacher all the courses they are in now, when

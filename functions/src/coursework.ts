@@ -39,7 +39,7 @@ import { PUSH_SECRETS } from './messaging';
 import { isAdminCaller, requireCourseScope, requireStudent } from './guards';
 import { MEDIA_WRITE_SECRETS, deleteObject } from './mediaStore';
 import { notifyDueDateMoved, notifyPosted, notifyReturned } from './notifyCoursework';
-import { adoptHeldFiles, reservedFormOf, type ReservedForm } from './attachments';
+import { adoptHeldFiles, isSameForm, letGo, reservedFormOf, type ReservedForm } from './attachments';
 
 /**
  * Assignments: a teacher posts work to a whole class, each student hands in a
@@ -258,14 +258,20 @@ export async function deactivateStudentCoursework(courseId: string, studentUid: 
  * the id it reserved and the files it showed: those, held under that id, join
  * it here in the same transaction, so the assignment carries exactly the files
  * the teacher saw — not one the form lost track of. Only the caller's own held
- * files, for this class, are taken, and an id already saved is refused rather
- * than written over.
+ * files, for this class, are taken. An id already saved is this form's own
+ * save whose answer was lost, and takes the form's words again; anyone else's
+ * is refused.
  */
 export async function createCourseworkRecord(callerUid: string, courseId: string, fields: CourseworkFields, form?: ReservedForm) {
   const ref = form ? cwRef(form.id) : db().collection(COLLECTIONS.coursework).doc();
   await db().runTransaction(async (tx) => {
     const [existing, courseSnap] = await tx.getAll(ref, db().collection(COLLECTIONS.courses).doc(courseId));
-    if (existing.exists) throw new HttpsError('already-exists', 'That assignment is already saved.');
+    if (existing.exists) {
+      const cw = existing.data() as CourseworkDoc;
+      if (cw.status !== 'draft' || !isSameForm(cw, form, callerUid)) throw new HttpsError('already-exists', 'That assignment is already saved.');
+      tx.update(ref, { ...fields, updatedAt: Date.now() });
+      return;
+    }
     if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
     const course = courseSnap.data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
@@ -639,7 +645,13 @@ export async function deleteCourseworkRecord(id: string, asAdmin: boolean) {
   // grades and history gone, an empty assignment, and nothing in the audit.
   await Promise.all(keys.map((k) => deleteObject(k)));
   await inBatches(records, (batch, d) => batch.delete(d.ref));
-  await cwRef(id).delete();
+  // A teacher's file confirmed since the files were read goes with it.
+  const clear = await db().runTransaction(async (tx) => {
+    const now = (await tx.get(cwRef(id))).data() as CourseworkDoc | undefined;
+    tx.delete(cwRef(id));
+    return letGo(tx, cw.courseId, Object.values(now?.files ?? {}).filter((f) => !keys.includes(f.storageKey)));
+  });
+  await clear();
   return { id, title: cw.title, files: keys.length };
 }
 

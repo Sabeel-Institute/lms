@@ -51,7 +51,7 @@ export function HandoutEditScreen({
     () => () => {
       if (posted.current) return;
       for (const fileId of Object.keys(held.current)) {
-        void removeAttachment({ handoutId: reservedId, fileId }).catch(() => undefined);
+        void removeAttachment({ handoutId: reservedId, fileId, held: true }).catch(() => undefined);
       }
     },
     [reservedId],

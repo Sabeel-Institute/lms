@@ -29,6 +29,8 @@ export interface AuditContext {
    * that happened; the student's page reads these rows as their history.
    */
   noop?: boolean;
+  /** Entries of their own for what else the call did, written after this one. */
+  then?: Pick<AuditEntryDoc, 'action' | 'courseId' | 'targets' | 'detail'>[];
 }
 
 /*
@@ -183,6 +185,7 @@ export function auditedCall<T>(
       // Never fail (or undo) a completed mutation because the audit write did.
       await reportError(e, { source: `audit:${action}` });
     }
+    for (const entry of audit.then ?? []) await recordAudit(req, entry);
     return result;
   });
 }

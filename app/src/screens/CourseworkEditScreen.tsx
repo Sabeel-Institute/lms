@@ -137,7 +137,7 @@ export function CourseworkEditScreen({
     () => () => {
       if (createdId.current !== null) return;
       for (const fileId of Object.keys(held.current)) {
-        void removeAttachment({ courseworkId: reservedId, fileId }).catch(() => undefined);
+        void removeAttachment({ courseworkId: reservedId, fileId, held: true }).catch(() => undefined);
       }
     },
     [reservedId],

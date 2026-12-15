@@ -23,7 +23,7 @@ import { requireCourseScope, requireStaff } from './guards';
 import { sendLinkTo } from './passwordLinks';
 import { reportedCall } from './reported';
 import { reportError } from './sentry';
-import { createStudentAccount } from './students';
+import { createStudentAccount, validateCourseIds } from './students';
 
 /**
  * STUDENTS FROM A SPREADSHEET, in two calls. The screen reads the file, shows
@@ -94,9 +94,7 @@ function validateImport(data: unknown): ImportInput {
   if (!Array.isArray(d.students) || d.students.length === 0 || d.students.length > IMPORT_BATCH) {
     throw new HttpsError('invalid-argument', `Between 1 and ${IMPORT_BATCH} students at a time.`);
   }
-  if (!Array.isArray(d.courseIds) || d.courseIds.length > 50 || !d.courseIds.every((c): c is string => typeof c === 'string' && !!c)) {
-    throw new HttpsError('invalid-argument', 'courseIds must be a list of class ids.');
-  }
+  const courseIds = validateCourseIds(d.courseIds);
   const students = d.students.map((s: unknown): ImportStudent => {
     const r = (s ?? {}) as Record<string, unknown>;
     const email = typeof r.email === 'string' ? cleanEmail(r.email) : '';
@@ -109,25 +107,33 @@ function validateImport(data: unknown): ImportInput {
   if (new Set(students.map((s) => s.email)).size !== students.length) {
     throw new HttpsError('invalid-argument', 'The same email address is there twice.');
   }
-  return { students, courseIds: [...new Set(d.courseIds)] };
+  return { students, courseIds };
 }
 
 /**
  * A student's name, changed from the one the person importing saw. One that
  * has moved since is a colleague's change and is kept.
+ *
+ * The sign-in account's copy, which their emails greet them by, goes FIRST:
+ * the record is what the next run compares, so one that failed after the
+ * record was written would never be finished.
  */
 async function renameStudentRecord(uid: string, from: string, to: string): Promise<'renamed' | 'same' | 'moved'> {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.students).doc(uid);
+  const seen = ((await ref.get()).data() as StudentDoc).displayName;
+  if (seen !== from && seen !== to) return 'moved';
+  await getAuth().updateUser(uid, { displayName: to });
+  let kept = '';
   const outcome = await db.runTransaction(async (tx) => {
     const now = ((await tx.get(ref)).data() as StudentDoc).displayName;
+    kept = now;
     if (now === to) return 'same';
     if (now !== from) return 'moved';
     tx.update(ref, { displayName: to });
     return 'renamed';
   });
-  // The sign-in account's copy, which their emails greet them by.
-  if (outcome === 'renamed') await getAuth().updateUser(uid, { displayName: to });
+  if (outcome === 'moved') await getAuth().updateUser(uid, { displayName: kept });
   return outcome;
 }
 

@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   MAX_IMPORT_ROWS,
+  MAX_STUDENT_NAME,
   cleanEmail,
   guessColumns,
   importProblems,
@@ -17,11 +18,12 @@ import {
 import { Button, Card, Empty, IconButton, Notice, Row, Screen, SectionTitle, inputLook } from '../components/ui';
 import { Select } from '../components/Select';
 import { useLeaveGuard } from '../components/LeaveGuard';
-import { useCourseOptions, type CourseOption } from '../courseOptions';
+import { CoursePicker } from '../components/CoursePicker';
+import { useCourseOptions } from '../courseOptions';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
 import { pickSheet } from '../sheetFile';
-import { checkStudentImport, importStudentsFor, planImport, runImport, type ImportPlan, type NameChoice } from '../studentImport';
+import { checkStudentImport, importStudentsFor, mergeResults, planImport, runImport, type ImportPlan, type NameChoice } from '../studentImport';
 import { getTheme, spacing } from '../theme';
 
 const t = getTheme();
@@ -41,12 +43,23 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [choices, setChoices] = useState<ReadonlyMap<number, NameChoice>>(() => new Map());
   const [courseIds, setCourseIds] = useState<ReadonlySet<string>>(() => new Set());
+  /** What every run of this import has done so far; null before the first. */
   const [results, setResults] = useState<ImportResult[] | null>(null);
-  const [sending, setSending] = useState(0);
+  /** The run on screen, how far it is of how many; null on the steps before it. */
+  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { active, run } = useOneAtATime();
   const courseOptions = useCourseOptions(isAdmin, uid);
+  // A course archived since it was ticked has left the list, and the choice.
+  const joining = courseOptions.filter((c) => courseIds.has(c.id)).map((c) => c.id);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
 
   const act = (key: string, fn: () => Promise<void>) =>
     void run(key, async () => {
@@ -68,7 +81,14 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
             stay: 'Stay',
             leave: 'Leave',
           }
-        : { title: 'Leave this import?', message: 'Nothing has been imported yet.', stay: 'Stay', leave: 'Leave' },
+        : {
+            title: 'Leave this import?',
+            message: results?.length
+              ? `${students(results.length)} ${results.length === 1 ? 'is' : 'are'} done. Importing the same file again finishes the rest.`
+              : 'Nothing has been imported yet.',
+            stay: 'Stay',
+            leave: 'Leave',
+          },
   });
 
   const choose = () =>
@@ -77,22 +97,26 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
       if (!picked) return;
       const sheet = toImportSheet(picked.grid);
       if (sheet.rows.length === 0) throw new Error('There are no rows in that file.');
-      if (sheet.rows.length > MAX_IMPORT_ROWS) {
-        throw new Error(`That file has ${sheet.rows.length} rows. An import takes ${MAX_IMPORT_ROWS} at most; split it in two.`);
-      }
       const guess = guessColumns(sheet);
+      const read = rowsOf(sheet, guess);
       setFile({ name: picked.name, sheet });
       setColumns(guess);
-      setRows(importRows(sheet, guess));
+      setRows(read);
       setPlan(null);
       setResults(null);
+      setProgress(null);
       setFinished(false);
     });
 
   const reread = (next: ImportColumns) => {
     if (!file) return;
-    setColumns(next);
-    setRows(importRows(file.sheet, next));
+    try {
+      setRows(rowsOf(file.sheet, next));
+      setColumns(next);
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const problems = useMemo(() => importProblems(rows), [rows]);
@@ -103,9 +127,17 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   const start = () =>
     act('import', async () => {
       if (!toSend) return;
-      setSending(toSend.length);
-      setResults([]);
-      await runImport(toSend, [...courseIds], setResults);
+      const before = results ?? [];
+      setProgress({ done: 0, of: toSend.length });
+      await runImport(
+        toSend,
+        joining,
+        (now) => {
+          setResults(mergeResults(before, now));
+          setProgress({ done: now.length, of: toSend.length });
+        },
+        () => gone.current,
+      );
       setFinished(true);
     });
 
@@ -117,10 +149,10 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
       width="list"
     >
       {guard.element}
-      {results !== null ? (
+      {progress !== null ? (
         <Results
-          results={results}
-          total={sending}
+          results={results ?? []}
+          progress={progress}
           running={active === 'import'}
           courseName={(id) => {
             const c = courseOptions.find((x) => x.id === id);
@@ -206,7 +238,20 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
           ) : null}
 
           <SectionTitle>Enrol them in</SectionTitle>
-          <CoursesToJoin options={courseOptions} chosen={courseIds} onChange={setCourseIds} />
+          <Card>
+            {courseOptions.length === 0 ? (
+              <Empty>No course is running that you can enrol into.</Empty>
+            ) : (
+              <>
+                <CoursePicker options={courseOptions} chosen={courseIds} onChange={setCourseIds} />
+                <Text style={styles.meta}>
+                  {joining.length === 0
+                    ? 'None chosen: they get accounts and no course.'
+                    : `All of them join ${joining.length === 1 ? 'this course' : `these ${joining.length} courses`}. Anyone already in one stays in it.`}
+                </Text>
+              </>
+            )}
+          </Card>
 
           {toSend === null ? <Text style={styles.meta}>Answer each name above first.</Text> : null}
           <Row>
@@ -222,17 +267,31 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
         </>
       )}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {results !== null && active !== 'import' ? (
+      {progress !== null && active !== 'import' ? (
         <Row>
           {finished ? (
             <Button testID="import-done" label="Done" onPress={onDone} />
           ) : (
-            <Button testID="import-resume" label="Try again" onPress={start} />
+            <>
+              <Button testID="import-resume" label="Try again" onPress={start} />
+              {/* What the server refused, a course archived meanwhile say, is
+                  put right there; trying again would only be refused again. */}
+              <Button testID="import-change" label="Change the import" variant="quiet" onPress={() => setProgress(null)} />
+            </>
           )}
         </Row>
       ) : null}
     </Screen>
   );
+}
+
+/** The students a sheet lists under these columns: what is counted against the most an import takes. */
+function rowsOf(sheet: ImportSheet, columns: ImportColumns): ImportRow[] {
+  const rows = importRows(sheet, columns);
+  if (rows.length > MAX_IMPORT_ROWS) {
+    throw new Error(`That file lists ${rows.length} students. An import takes ${MAX_IMPORT_ROWS} at most; split it in two.`);
+  }
+  return rows;
 }
 
 /** Which columns the names and the addresses are read from. The guess is already made; this corrects it. */
@@ -415,6 +474,7 @@ function Renames({
                 value={choice?.keep === false ? choice.name : row.name}
                 // Typing a name is choosing it.
                 onChangeText={(name) => set(row.line, { keep: false, name })}
+                maxLength={MAX_STUDENT_NAME}
                 autoCorrect={false}
                 style={[inputLook.box, styles.newName, choice?.keep === true ? styles.unused : null]}
               />
@@ -423,80 +483,6 @@ function Renames({
         })}
       </Card>
     </>
-  );
-}
-
-/**
- * The courses everyone on the list joins, each added by its cohort and then its
- * name: two cohorts often teach a course of the same name, so a flat list of
- * them all would offer the same words twice. What is chosen stays listed, with
- * its cohort, whichever cohort is being looked through.
- */
-function CoursesToJoin({
-  options,
-  chosen,
-  onChange,
-}: {
-  options: CourseOption[];
-  chosen: ReadonlySet<string>;
-  onChange: (chosen: ReadonlySet<string>) => void;
-}) {
-  const [picked, setPicked] = useState('');
-  const cohorts = [...new Map(options.map((c) => [c.cohortId, c.cohortName]))].map(([value, label]) => ({ value, label }));
-  const cohortId = cohorts.length === 1 ? cohorts[0].value : picked;
-  const joining = options.filter((c) => chosen.has(c.id));
-  const left = options.filter((c) => c.cohortId === cohortId && !chosen.has(c.id));
-  if (options.length === 0) {
-    return (
-      <Card>
-        <Empty>No course is running that you can enrol into.</Empty>
-      </Card>
-    );
-  }
-  return (
-    <Card>
-      {joining.map((c) => (
-        <View key={c.id} testID={`import-joining-${c.name}`} style={styles.course}>
-          <View style={styles.grow}>
-            <Text style={styles.name}>{c.name}</Text>
-            <Text style={styles.meta}>{c.cohortName}</Text>
-          </View>
-          <IconButton
-            testID={`import-not-joining-${c.name}`}
-            icon="close"
-            bare
-            label={`Do not enrol them in ${c.name}, ${c.cohortName}`}
-            onPress={() => onChange(new Set([...chosen].filter((id) => id !== c.id)))}
-          />
-        </View>
-      ))}
-      <Text style={styles.meta}>
-        {joining.length === 0
-          ? 'None chosen: they get accounts and no course.'
-          : `All of them join ${joining.length === 1 ? 'this course' : `these ${joining.length} courses`}. Anyone already in one stays in it.`}
-      </Text>
-      <Text style={inputLook.label}>Cohort</Text>
-      <Select
-        testID="import-cohort"
-        label="Cohort"
-        value={cohortId}
-        options={cohorts.length === 1 ? cohorts : [{ value: '', label: 'Choose a cohort' }, ...cohorts]}
-        onChange={setPicked}
-      />
-      <Text style={inputLook.label}>{joining.length === 0 ? 'Course' : 'Add another course'}</Text>
-      <Select
-        testID="import-add-course"
-        label="Course"
-        // Choosing one adds it to the list above, and this is ready for the next.
-        value=""
-        disabled={left.length === 0}
-        options={[
-          { value: '', label: !cohortId ? 'Choose a cohort first' : left.length === 0 ? 'Every course in it is chosen' : 'Choose a course' },
-          ...left.map((c) => ({ value: c.id, label: c.name })),
-        ]}
-        onChange={(id) => id && onChange(new Set([...chosen, id]))}
-      />
-    </Card>
   );
 }
 
@@ -512,12 +498,12 @@ function Choice({ label, on, onPress, testID }: { label: string; on: boolean; on
 /** What has been done so far, then what was; anyone with something left undone by name. */
 function Results({
   results,
-  total,
+  progress: { done, of },
   running,
   courseName,
 }: {
   results: ImportResult[];
-  total: number;
+  progress: { done: number; of: number };
   running: boolean;
   courseName: (id: string) => string;
 }) {
@@ -529,7 +515,7 @@ function Results({
   const problems = results.filter((r) => r.problem !== null);
   return (
     <>
-      <SectionTitle>{running ? `Importing: ${results.length} of ${total}` : results.length === total ? 'Imported' : `Stopped at ${results.length} of ${total}`}</SectionTitle>
+      <SectionTitle>{running ? `Importing: ${done} of ${of}` : done === of ? 'Imported' : `Stopped at ${done} of ${of}`}</SectionTitle>
       <Card>
         <Text testID="import-created" style={styles.words}>{`${created} new ${created === 1 ? 'account' : 'accounts'} made.`}</Text>
         {renamed ? <Text style={styles.words}>{`${renamed} ${renamed === 1 ? 'name' : 'names'} changed.`}</Text> : null}

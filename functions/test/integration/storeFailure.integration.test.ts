@@ -6,6 +6,7 @@ import {
   COLLECTIONS,
   EMULATOR_PROJECT_ID,
   INSTITUTE_TIMEZONE,
+  type HandoutDoc,
   addDays,
   submissionId,
   todayInZone,
@@ -17,7 +18,8 @@ import { createCohortRecord } from '../../src/cohorts';
 import { createCourseRecord } from '../../src/courses';
 import { createEnrollmentRecord } from '../../src/enrollments';
 import { createCourseworkRecord, deleteCourseworkRecord, handInWork, postCourseworkRecord, saveGradeRecord } from '../../src/coursework';
-import { removeAttachment } from '../../src/attachments';
+import { removeAttachment, sweepAttachmentUploads } from '../../src/attachments';
+import { deleteHandout } from '../../src/handouts';
 import { idTokenFor } from './emulatorToken';
 
 /*
@@ -94,9 +96,52 @@ describe('a delete the media store refuses', () => {
     expect((await db().collection(COLLECTIONS.submissionEvents).where('courseworkId', '==', cwId).get()).size).toBeGreaterThan(0);
   });
 
-  it('a teacher’s file: it is still on the assignment', async () => {
+  it('a teacher’s file: it is off the assignment, and the sweep clears its bytes', async () => {
     storeRefuses();
-    await expect(removeAttachment.run(await as(TEACHER, { courseworkId: cwId, fileId: 'f1' }))).rejects.toThrow();
-    expect((await db().collection(COLLECTIONS.coursework).doc(cwId).get()).data()?.files.f1).toBeDefined();
+    await removeAttachment.run(await as(TEACHER, { courseworkId: cwId, fileId: 'f1' }));
+    expect((await db().collection(COLLECTIONS.coursework).doc(cwId).get()).data()?.files).toEqual({});
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith(sheet('f1').storageKey);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('f1').get()).exists).toBe(false);
+  });
+});
+
+/*
+ * A COLLEAGUE'S FILE CONFIRMED WHILE THE DELETE IS UNDER WAY, as confirming
+ * writes it: onto the item, its upload record gone with it. Put there by the
+ * first removal of bytes, the moment the delete has read what there is.
+ */
+describe('a file that lands on something being deleted', () => {
+  const late = sheet('late1');
+  const lands = (ref: FirebaseFirestore.DocumentReference) =>
+    vi.mocked(deleteObject).mockImplementation(async () => {
+      if ((await ref.get()).exists) await ref.update({ 'files.late1': late });
+    });
+  /** Deleted, or named by a record the sweep deletes it by. */
+  const accountedFor = async () =>
+    vi.mocked(deleteObject).mock.calls.some(([key]) => key === late.storageKey) ||
+    (await db().collection(COLLECTIONS.attachmentUploads).where('storageKey', '==', late.storageKey).get()).size > 0;
+
+  it('an assignment leaves no file behind with nothing naming it', async () => {
+    const ref = db().collection(COLLECTIONS.coursework).doc(cwId);
+    lands(ref);
+    await deleteCourseworkRecord(cwId, true);
+    expect((await ref.get()).exists).toBe(false);
+    expect(await accountedFor()).toBe(true);
+  });
+
+  it('a handout neither: it is gone before its bytes are, so nothing can land on it', async () => {
+    const ref = db().collection(COLLECTIONS.handouts).doc('storehandout00000001');
+    const doc: HandoutDoc = { courseId, cohortId: 'c', title: 'Week 1', body: '', files: { h1: sheet('h1') }, createdAt: 1, createdBy: TEACHER, updatedAt: 1 };
+    await ref.set(doc);
+    let landed = false;
+    vi.mocked(deleteObject).mockImplementation(async () => {
+      landed ||= (await ref.get()).exists;
+    });
+    await deleteHandout.run(await as(TEACHER, { handoutId: ref.id }));
+    expect((await ref.get()).exists).toBe(false);
+    expect(landed).toBe(false);
   });
 });

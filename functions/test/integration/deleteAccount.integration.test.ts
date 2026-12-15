@@ -67,7 +67,7 @@ afterEach(() => vi.restoreAllMocks());
 /** A student as staff make one: created into the class, with a posted assignment, and a phone registered. */
 async function aStudent(name: string): Promise<{ uid: string; email: string }> {
   const email = `${name.toLowerCase()}-${Date.now()}@example.com`;
-  const { uid } = (await createStudent.run(await as(ADMIN, 'admin', { displayName: name, email, courseId }))) as { uid: string };
+  const { uid } = (await createStudent.run(await as(ADMIN, 'admin', { displayName: name, email, courseIds: [courseId] }))) as { uid: string };
   await db().collection(COLLECTIONS.notifications).doc(uid).set({ prefs: { assignmentPosted: true } });
   await db().collection(COLLECTIONS.notifications).doc(uid).collection('devices').doc('tok-1').set({ token: 'tok-1', platform: 'android', registeredAt: 1 });
   return { uid, email };

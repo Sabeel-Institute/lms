@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import {
   AddAction,
   Button,
@@ -20,6 +20,7 @@ import {
 import { createStudent, useStudentsState, type StudentRow } from '../students';
 
 const NO_STUDENTS: StudentRow[] = [];
+import { CoursePicker } from '../components/CoursePicker';
 import { useCourseOptions } from '../courseOptions';
 import { classNames, matchesName, passesFilters, type StudentFilter } from '../people';
 import { CAN_CREATE_ACCOUNTS } from '../accountCreation';
@@ -200,7 +201,7 @@ function AddStudent({
   const courseOptions = useCourseOptions(isAdmin, uid);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
-  const [courseId, setCourseId] = useState<string | null>(null);
+  const [courseIds, setCourseIds] = useState<ReadonlySet<string>>(() => new Set());
   const { active, run } = useOneAtATime();
   const busy = active !== null;
   const [error, setError] = useState<string | null>(null);
@@ -219,7 +220,7 @@ function AddStudent({
         const { emailSent } = await createStudent({
           displayName: displayName.trim(),
           email: address.toLowerCase(),
-          courseId: courseId ?? undefined,
+          courseIds: [...courseIds],
         });
         onCreated(
           emailSent
@@ -228,7 +229,7 @@ function AddStudent({
         );
         setDisplayName('');
         setEmail('');
-        setCourseId(null);
+        setCourseIds(new Set());
         close();
       } catch (e) {
         setError(errorText(e));
@@ -255,34 +256,8 @@ function AddStudent({
       />
       {courseOptions.length > 0 ? (
         <View style={styles.picker}>
-          {/* A tappable list, not a dropdown — React Native has no dropdown
-              primitive, and this matches the approve-as-manager/-admin shape
-              already used elsewhere. */}
-          <Text style={styles.pickerLabel}>Enrol in a course (optional)</Text>
-          {courseOptions.map((c) => {
-            const on = courseId === c.id;
-            return (
-              <Pressable
-                key={c.id}
-                testID={`student-course-${c.name}`}
-                accessibilityRole="radio"
-                // `aria-checked`, because the role is `radio`. `aria-selected`
-                // belongs to tabs and options, and AT ignores it here.
-                aria-checked={on}
-                accessibilityLabel={`Enrol in ${c.name} in ${c.cohortName}`}
-                onPress={() => setCourseId(on ? null : c.id)}
-                style={styles.pickRow}
-              >
-                <View style={[styles.tick, on ? styles.tickOn : null]} />
-                <View style={styles.pickTextWrap}>
-                  <Text style={styles.pickText}>{c.name}</Text>
-                  {/* Cohort shown so two courses that share a name (same course
-                      in different semesters) are told apart. */}
-                  <Text style={styles.pickSub}>{c.cohortName}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
+          <Text style={styles.pickerLabel}>Enrol in courses (optional)</Text>
+          <CoursePicker options={courseOptions} chosen={courseIds} onChange={setCourseIds} />
         </View>
       ) : null}
       <Button
@@ -302,22 +277,4 @@ const styles = StyleSheet.create({
   standing: { fontSize: 13, color: t.text.secondary },
   picker: { marginTop: spacing(3) },
   pickerLabel: { fontSize: 13, color: t.text.secondary, marginBottom: spacing(1) },
-  pickRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing(3),
-    paddingVertical: spacing(2),
-  },
-  pickTextWrap: { flex: 1 },
-  pickText: { fontSize: 15, color: t.text.primary },
-  pickSub: { fontSize: 13, color: t.text.secondary, marginTop: 1 },
-  tick: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: t.border.strong,
-    backgroundColor: t.bg.raised,
-  },
-  tickOn: { backgroundColor: t.accent.base, borderColor: t.accent.base },
 });

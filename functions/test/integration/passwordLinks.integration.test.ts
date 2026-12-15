@@ -298,7 +298,7 @@ describe('sendMyPasswordLink, from More', () => {
 
 describe('createStudent', () => {
   it('sends the new student the set-password email, for their account', async () => {
-    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example' }))) as {
+    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example', courseIds: [] }))) as {
       uid: string;
       emailSent: boolean;
     };
@@ -311,7 +311,7 @@ describe('createStudent', () => {
 
   it('keeps the account when the email fails, and says so', async () => {
     answer = { status: 'failed', error: 'signJwt refused (HTTP 403): no' };
-    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example' }))) as {
+    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example', courseIds: [] }))) as {
       uid: string;
       emailSent: boolean;
     };

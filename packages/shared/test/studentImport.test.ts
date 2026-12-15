@@ -50,6 +50,38 @@ describe('finding the student in a sheet of somebody else’s making', () => {
   });
 });
 
+/*
+ * EVERY WAY A SHEET HEADS ITS NAMES, one row each: the headings a form, a shop
+ * or a person writes, with a decoy beside the student's own columns. A wrong
+ * guess shows as names that look right at a glance, so each is held to the
+ * student's name whole, and not only to the column it came from.
+ */
+describe('whose name, whatever the headings', () => {
+  const EMAIL = 'aminah@example.com';
+  const sheets: [string, string[], string[]][] = [
+    ['one column asking for both', ['Timestamp', 'First and Last Name', 'Email Address'], ['9/1/2026', 'Aminah Khan', EMAIL]],
+    ['a full name explained', ['Full Name (First and Last)', 'Email'], ['Aminah Khan', EMAIL]],
+    ['a product beside the two', ['First Name', 'Last Name', 'Email', 'Product Name'], ['Aminah', 'Khan', EMAIL, 'Arabic Level One']],
+    ['a husband beside the two', ['First name', 'Last name', 'Husband name', 'Email'], ['Aminah', 'Khan', 'Omar Siddiqui', EMAIL]],
+    ['a shop’s order', ['Order ID', 'Email', 'Lineitem name', 'Billing Name', 'Shipping Name'], ['1', EMAIL, 'Hikam Foundations', 'Aminah Khan', '']],
+    ['a question with “first” in it', ['Is this your first class with us?', 'First name', 'Last name', 'Email'], ['Yes it is', 'Aminah', 'Khan', EMAIL]],
+    ['a question with “last” in it', ['Email', 'When did you last attend?', 'First name', 'Last name'], [EMAIL, 'Last autumn', 'Aminah', 'Khan']],
+    ['underscores', ['first_name', 'last_name', 'email'], ['Aminah', 'Khan', EMAIL]],
+    ['words run together', ['FirstName', 'LastName', 'EmailAddress'], ['Aminah', 'Khan', EMAIL]],
+    ['words run together, small', ['Firstname', 'Lastname', 'E-mail'], ['Aminah', 'Khan', EMAIL]],
+    ['only First and Last', ['First', 'Last', 'Email'], ['Aminah', 'Khan', EMAIL]],
+    ['given and family names', ['Given name', 'Family name', 'Email'], ['Aminah', 'Khan', EMAIL]],
+    ['a surname', ['Surname', 'First name', 'Email'], ['Khan', 'Aminah', EMAIL]],
+    ['a question', ['What is your name?', 'What is your email?'], ['Aminah Khan', EMAIL]],
+    ['a payer’s full name beside the student’s two', ['Payer full name', 'Student first name', 'Student last name', 'Email'], ['Omar Siddiqui', 'Aminah', 'Khan', EMAIL]],
+    ['a parent’s two beside the student’s one', ['Parent first name', 'Parent last name', 'Student name', 'Email'], ['Omar', 'Siddiqui', 'Aminah Khan', EMAIL]],
+    ['an exact Name beside a company', ['Company name', 'Name', 'Email'], ['Siddiqui Foods', 'Aminah Khan', EMAIL]],
+  ];
+  it.each(sheets)('%s', (_what, headers, cells) => {
+    expect(read([headers, cells])).toEqual([[2, 'Aminah Khan', EMAIL]]);
+  });
+});
+
 describe('checking the rows', () => {
   it('lets a name repeat and an address not, whatever its capitals', () => {
     const problems = importProblems([

@@ -9,11 +9,12 @@ import {
   type HandoutDoc,
 } from '@sabeel/shared';
 import { auditedCall } from './audited';
-import { adoptHeldFiles, reservedFormOf, type ReservedForm } from './attachments';
+import { adoptHeldFiles, isSameForm, letGo, reservedFormOf, type ReservedForm } from './attachments';
 import { requireCourseScope } from './guards';
-import { MEDIA_WRITE_SECRETS, deleteObject } from './mediaStore';
+import { MEDIA_WRITE_SECRETS } from './mediaStore';
 import { PUSH_SECRETS } from './messaging';
 import { notifyHandoutPosted } from './notifyHandout';
+import { reportError } from './sentry';
 
 /**
  * Handouts: text, files or both that a teacher posts to a class
@@ -60,7 +61,14 @@ async function createHandoutRecord(callerUid: string, courseId: string, fields: 
   const handout = form ? ref(form.id) : db().collection(COLLECTIONS.handouts).doc();
   await db().runTransaction(async (tx) => {
     const [existing, courseSnap] = await tx.getAll(handout, db().collection(COLLECTIONS.courses).doc(courseId));
-    if (existing.exists) throw new HttpsError('already-exists', 'That handout is already posted.');
+    // POSTED ALREADY, BY THIS FORM: the answer to its first Post was lost.
+    if (existing.exists) {
+      const posted = existing.data() as HandoutDoc;
+      if (!isSameForm(posted, form, callerUid)) throw new HttpsError('already-exists', 'That handout is already posted.');
+      if (!fields.body && Object.keys(posted.files).length === 0) throw new HttpsError('invalid-argument', EMPTY);
+      tx.update(handout, { ...fields, updatedAt: Date.now() });
+      return;
+    }
     if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
     const course = courseSnap.data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
@@ -93,7 +101,8 @@ export const createHandout = auditedCall(
     const res = await createHandoutRecord(uid, courseId, fields, reservedFormOf(d));
     audit.targets = { handoutId: res.id };
     audit.detail = { title: fields.title };
-    await notifyHandoutPosted(db(), res.id);
+    // It is posted whether or not anyone could be told, and says so.
+    await notifyHandoutPosted(db(), res.id).catch((e: unknown) => reportError(e, { source: 'notifyHandoutPosted' }));
     return res;
   },
   PUSH_SECRETS,
@@ -139,17 +148,20 @@ export const updateHandout = auditedCall('updateHandout', async (req, audit) => 
 
 /**
  * Delete a handout and its files: a teacher's, because nothing a student did
- * hangs off it. A file still on its way in keeps its upload record, so the
- * daily sweep finds its bytes; confirming it is refused.
+ * hangs off it. The files it has are read as it goes, so one confirmed at the
+ * same moment is either among them or refused. A file still on its way in
+ * keeps its upload record, so the daily sweep finds its bytes.
  */
 async function deleteHandoutRecord(id: string): Promise<{ title: string; files: number }> {
-  const handout = await readHandout(id);
-  const files = Object.values(handout.files);
-  // THE BYTES FIRST, as an assignment's: refused by the store, the handout is
-  // still there and the delete can be tried again.
-  await Promise.all(files.map((f) => deleteObject(f.storageKey)));
-  await ref(id).delete();
-  return { title: handout.title, files: files.length };
+  const { title, files, clear } = await db().runTransaction(async (tx) => {
+    const handout = (await tx.get(ref(id))).data() as HandoutDoc | undefined;
+    if (!handout) throw new HttpsError('not-found', 'No such handout.');
+    const held = Object.values(handout.files);
+    tx.delete(ref(id));
+    return { title: handout.title, files: held.length, clear: letGo(tx, handout.courseId, held) };
+  });
+  await clear();
+  return { title, files };
 }
 
 export const deleteHandout = auditedCall(

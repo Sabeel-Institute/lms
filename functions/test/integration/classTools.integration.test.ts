@@ -1,6 +1,6 @@
-import { describe, it, beforeAll, beforeEach, expect } from 'vitest';
+import { describe, it, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { initializeApp, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { getAuth, type CreateRequest } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { CallableRequest } from 'firebase-functions/v2/https';
 import {
@@ -25,7 +25,7 @@ import { createHandout, deleteHandout, updateHandout } from '../../src/handouts'
 import { finalizeAttachment, getAttachmentUrl, removeAttachment, startAttachmentUpload } from '../../src/attachments';
 import { clearAttendance, createSessionRecord, deleteSession, submitAttendance } from '../../src/sessions';
 import { checkStudentImport, importStudents } from '../../src/studentImport';
-import { createStudentAccount } from '../../src/students';
+import { createStudent, createStudentAccount } from '../../src/students';
 import { PDF } from '../mediaSamples';
 import { idTokenFor } from './emulatorToken';
 import { objectExists } from './mediaObjects';
@@ -102,7 +102,7 @@ describe('the classes on a student’s record', () => {
   });
 
   it('are there from the start for an account made with one', async () => {
-    const { uid } = await createStudentAccount(TEACHER, { displayName: 'New', email: `new-${Date.now()}@example.com`, courseId });
+    const { uid } = await createStudentAccount(TEACHER, { displayName: 'New', email: `new-${Date.now()}@example.com` }, [courseId]);
     expect(await classesOf(uid)).toEqual({ [courseId]: 'Hikam' });
     await getAuth().deleteUser(uid);
   });
@@ -215,14 +215,18 @@ describe('deleting a class', () => {
 describe('a handout', () => {
   const ID = 'toolshandout00000001';
   /** A file added to the form before anything is posted, then posted with it. */
-  async function postWithFile() {
+  async function upload() {
     const start = await startAttachmentUpload.run(
       await as(TEACHER, 'manager', { target: 'handout', handoutId: ID, courseId, name: 'Notes.pdf', sizeBytes: PDF.length }),
     );
     expect((await fetch(start.url, { method: 'PUT', headers: start.headers, body: PDF })).status).toBe(200);
-    await finalizeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId: start.fileId }));
-    await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: '', id: ID, held: [start.fileId] }));
     return start.fileId as string;
+  }
+  async function postWithFile() {
+    const fileId = await upload();
+    await finalizeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId }));
+    await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: '', id: ID, held: [fileId] }));
+    return fileId;
   }
   const open = async (uid: string, fileId: string) => getAttachmentUrl.run(await as(uid, 'student', { handoutId: ID, fileId }));
 
@@ -253,6 +257,27 @@ describe('a handout', () => {
     await expect(removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId }))).rejects.toThrow(/all the handout has/);
     await expect(createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Nothing', body: ' ' }))).rejects.toThrow(/some text or a file/);
     expect(Object.keys((await get<HandoutDoc>(COLLECTIONS.handouts, ID))!.files)).toEqual([fileId]);
+  });
+
+  it('posted but never answered: Post again is done, and giving up takes nothing off it', async () => {
+    const fileId = await postWithFile();
+    const again = { courseId, title: 'Week 1', body: 'Read it', id: ID, held: [fileId] };
+    expect((await createHandout.run(await as(TEACHER, 'manager', again))).id).toBe(ID);
+    expect(await get<HandoutDoc>(COLLECTIONS.handouts, ID)).toMatchObject({ body: 'Read it', files: { [fileId]: {} } });
+    // What the form does when its person leaves believing nothing was posted.
+    await expect(removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId, held: true }))).rejects.toThrow(/saved, with its files/);
+    expect((await open(AMINAH, fileId)).url).toBeTruthy();
+    await expect(createHandout.run(await as(ADMIN, 'admin', again))).rejects.toThrow(/already posted/);
+  });
+
+  it('is left with one of two files, when both are taken off at once', async () => {
+    const one = await postWithFile();
+    const two = await upload();
+    await finalizeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId: two }));
+    const off = async (fileId: string) => removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId }));
+    const both = await Promise.allSettled([off(one), off(two)]);
+    expect(both.some((r) => r.status === 'rejected')).toBe(true);
+    expect(Object.keys((await get<HandoutDoc>(COLLECTIONS.handouts, ID))!.files)).toHaveLength(1);
   });
 
   it('takes its files with it when its teacher deletes it', async () => {
@@ -327,6 +352,61 @@ describe('importing students', () => {
     const again = await run(students, [courseId, second], ADMIN);
     expect(again.map((r) => [r.created, r.renamed, r.enrolled.length])).toEqual([[false, false, 0], [false, false, 0]]);
     expect(await entries('createStudent')).toHaveLength(1);
+  });
+
+  it('adding one student into several classes reads the same in their history', async () => {
+    const { id: second } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    const { uid } = (await createStudent.run(
+      await as(ADMIN, 'admin', { displayName: 'Fatima Ahmed', email: FRESH, courseIds: [courseId, second] }),
+    )) as { uid: string };
+    expect(await classesOf(uid)).toEqual({ [courseId]: 'Hikam', [second]: 'Tafseer' });
+    expect((await entries('createStudent')).map((e) => [e.courseId, e.targets?.studentUid])).toEqual([[null, uid]]);
+    const joined = (await entries('createEnrollment')).filter((e) => e.targets?.studentUid === uid);
+    expect(new Set(joined.map((e) => e.courseId))).toEqual(new Set([courseId, second]));
+  });
+
+  it('a class deleted or renamed while the account is being made is neither joined nor misnamed', async () => {
+    const auth = getAuth();
+    const createUser = auth.createUser.bind(auth);
+    const meanwhile = (change: () => Promise<unknown>) =>
+      vi.spyOn(auth, 'createUser').mockImplementationOnce(async (p: CreateRequest) => {
+        const user = await createUser(p);
+        await change();
+        return user;
+      });
+    meanwhile(async () => editCourse.run(await as(TEACHER, 'manager', { courseId, name: 'Hikam II' })));
+    const { uid } = await createStudentAccount(ADMIN, { displayName: 'Fatima', email: FRESH }, [courseId]);
+    expect(await classesOf(uid)).toEqual({ [courseId]: 'Hikam II' });
+
+    await auth.deleteUser(uid);
+    const { id: doomed } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    meanwhile(() => db().collection(COLLECTIONS.courses).doc(doomed).delete());
+    await expect(createStudentAccount(ADMIN, { displayName: 'Fatima', email: FRESH }, [doomed])).rejects.toThrow(/No such course/);
+    expect(await auth.getUserByEmail(FRESH).catch(() => null)).toBeNull();
+    expect((await db().collection(COLLECTIONS.enrollments).where('courseId', '==', doomed).get()).size).toBe(0);
+  });
+
+  it('a new name that only half took is asked about, and finished, by the next run', async () => {
+    const auth = getAuth();
+    vi.spyOn(auth, 'updateUser').mockRejectedValueOnce(new Error('Auth is down'));
+    const rename = [{ email: THERE, name: 'Khadija Omar', renameFrom: 'KHADIJA' }];
+    expect((await run(rename, []))[0].problem).toMatch(/went wrong/);
+    // The next run compares the sheet with this, and asks again.
+    const { accounts } = (await checkStudentImport.run(await as(TEACHER, 'manager', { emails: [THERE] }))) as { accounts: ImportAccount[] };
+    expect(accounts[0]).toMatchObject({ name: 'KHADIJA' });
+    expect((await run(rename, []))[0]).toMatchObject({ renamed: true, problem: null });
+    expect((await auth.getUser(thereUid)).displayName).toBe('Khadija Omar');
+    expect(await entries('renameStudent')).toHaveLength(1);
+  });
+
+  it('a teacher adds a student to the classes they run, and makes nobody when one is not theirs', async () => {
+    const { id: theirs } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    const add = async (courseIds: string[]) =>
+      createStudent.run(await as(TEACHER, 'manager', { displayName: 'Fatima Ahmed', email: FRESH, courseIds }));
+    await expect(add([courseId, theirs])).rejects.toMatchObject({ code: 'permission-denied' });
+    expect(await getAuth().getUserByEmail(FRESH).catch(() => null)).toBeNull();
+    await add([courseId]);
+    expect(await classesOf((await getAuth().getUserByEmail(FRESH)).uid)).toEqual({ [courseId]: 'Hikam' });
   });
 
   it('keeps a name changed by someone else since the question was asked', async () => {

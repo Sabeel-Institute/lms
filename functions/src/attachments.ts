@@ -32,6 +32,7 @@ import {
 import { auditedCall } from './audited';
 import { reportedCall } from './reported';
 import { requireCourseScope, requireStudent } from './guards';
+import { reportError } from './sentry';
 import { MEDIA_READ_SECRETS, MEDIA_WRITE_SECRETS, deleteObject, head, signGet, signPut } from './mediaStore';
 import { UnreadableMedia, judgeProbe, objectTokenizer, probeObject } from './mediaProbe';
 
@@ -120,6 +121,45 @@ async function readCoursework(id: string): Promise<CourseworkDoc> {
   const snap = await cwRef(id).get();
   if (!snap.exists) throw new HttpsError('not-found', 'No such assignment.');
   return snap.data() as CourseworkDoc;
+}
+
+/**
+ * A teacher's files leaving the item that holds them, in the transaction that
+ * takes them off it. Each is named by a record the daily sweep clears, so
+ * whatever happens next its bytes are never left with nothing naming them.
+ * Call what this returns once the transaction is through: it deletes them now.
+ *
+ * The record names no item, so it counts against no item's ten, and nobody
+ * uploaded it, so no late confirmation can put the file back.
+ */
+export function letGo(tx: Transaction, courseId: string, files: readonly AttachmentFile[]): () => Promise<void> {
+  for (const f of files) {
+    const left: AttachmentUploadDoc = {
+      target: 'coursework',
+      courseId,
+      studentUid: null,
+      uploadedBy: '',
+      name: f.name,
+      contentType: f.contentType,
+      sizeBytes: f.sizeBytes,
+      storageKey: f.storageKey,
+      startedAt: 0,
+      reserved: false,
+      held: null,
+    };
+    tx.set(uploadRef(f.id), left);
+  }
+  return async () => {
+    for (const f of files) {
+      try {
+        await deleteObject(f.storageKey);
+        await uploadRef(f.id).delete();
+      } catch (e) {
+        // The sweep's, then: the file has left its item either way.
+        await reportError(e, { source: 'letGo' });
+      }
+    }
+  };
 }
 
 /** The item a request names: `handoutId` for a handout's file, `courseworkId` for any other. */
@@ -463,7 +503,9 @@ function isStudentCaller(req: CallableRequest): boolean {
 /**
  * Take a file off. A teacher's from the assignment or the handout, at any
  * time — but not the last file of a handout with no text, which would leave
- * students an empty page. A student's
+ * students an empty page. `held: true` is a form giving back what it never
+ * saved: an item that turns out to be saved, by a save whose answer was lost,
+ * keeps its files. A student's
  * only from their draft — work handed in is the teacher's to see, and comes
  * back to the draft only by taking it back.
  */
@@ -485,6 +527,7 @@ export const removeAttachment = auditedCall(
       await uploadRef(fileId).delete();
       return { removed: fileId };
     }
+    if (d.held === true) throw new HttpsError('failed-precondition', `That ${ITEM_KINDS[item.kind].word} is saved, with its files.`);
     const doc = snap.data() as ItemDoc;
     audit.courseId = doc.courseId;
     audit.targets = aboutItem(item, doc.courseId, true);
@@ -503,14 +546,21 @@ export const removeAttachment = auditedCall(
       audit.noop = true;
     } else {
       await requireCourseScope(req, doc.courseId);
-      removed = doc.files[fileId];
-      if (!removed) throw new HttpsError('not-found', `No such file on the ${ITEM_KINDS[item.kind].word}.`);
-      if (item.kind === 'handout' && !(snap.data() as HandoutDoc).body && Object.keys(doc.files).length === 1) {
-        throw new HttpsError('failed-precondition', 'This is all the handout has. Add text or another file first, or delete the handout.');
-      }
-      await deleteObject(removed.storageKey);
-      await itemRef(item).update({ [`files.${fileId}`]: FieldValue.delete(), ...touched(item, doc, Date.now()) });
-      audit.detail = { file: removed.name };
+      // What the item holds is read in the transaction that changes it: two
+      // files taken off together each saw the other still there, and a handout
+      // was left with nothing.
+      const taken = await db().runTransaction(async (tx) => {
+        const now = (await tx.get(itemRef(item))).data() as ItemDoc | undefined;
+        const file = now?.files[fileId];
+        if (!now || !file) throw new HttpsError('not-found', `No such file on the ${ITEM_KINDS[item.kind].word}.`);
+        if (item.kind === 'handout' && !(now as HandoutDoc).body && Object.keys(now.files).length === 1) {
+          throw new HttpsError('failed-precondition', 'This is all the handout has. Add text or another file first, or delete the handout.');
+        }
+        tx.update(itemRef(item), { [`files.${fileId}`]: FieldValue.delete(), ...touched(item, now, Date.now()) });
+        return { file, clear: letGo(tx, now.courseId, [file]) };
+      });
+      await taken.clear();
+      audit.detail = { file: taken.file.name };
     }
     return { removed: fileId };
   },
@@ -610,6 +660,16 @@ export function reservedFormOf(d: Record<string, unknown>): ReservedForm | undef
     throw new HttpsError('invalid-argument', `held must list at most ${MAX_ATTACHMENTS} file ids.`);
   }
   return { id: d.id, held: [...new Set(d.held)] };
+}
+
+/**
+ * Whether an item already at the id a form reserved is that form's own save,
+ * whose answer was lost, being sent again: the same person's, and the form
+ * shows every file it has. Such a save is finished, not refused, or the form
+ * could be neither saved nor left.
+ */
+export function isSameForm(item: Pick<HandoutDoc | CourseworkDoc, 'createdBy' | 'files'>, form: ReservedForm | undefined, callerUid: string): boolean {
+  return item.createdBy === callerUid && !!form && Object.keys(item.files).every((id) => form.held.includes(id));
 }
 
 /**

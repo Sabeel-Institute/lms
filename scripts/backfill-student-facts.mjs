@@ -7,9 +7,11 @@
  *    agreed yet gets their last sign-in, which is as near as Auth's own record
  *    can say. One who never has gets none, and the list says so.
  *
- * From then on the Functions keep both (`currentClasses.ts`, `firstSignIn.ts`),
- * so run it once, AFTER they are deployed and BEFORE the web app that reads
- * them. Each write names the version of the record it read: one a callable
+ * From then on the Functions keep both (`currentClasses.ts`, `firstSignIn.ts`).
+ * Run it TWICE: BEFORE they are deployed, or a student of long standing who
+ * signs in between the two is recorded, for good, as signing in for the first
+ * time; and again AFTER, before the web app that reads them, for who joined a
+ * class in between. Each write names the version of the record it read: one a callable
  * changed in between is skipped, and a second run finishes it. A record that is
  * already right is not written. Dry run unless --yes:
  *
@@ -58,7 +60,11 @@ async function lastSignIns(uids) {
   return out;
 }
 
-const [students, enrollments, courses] = await Promise.all([all('students'), all('enrollments'), all('courses')]);
+// THE STUDENTS FIRST. A write is refused when the student has changed since
+// they were read, and every change to their classes changes them; so one made
+// after this line is refused, and one made before it is in what comes next.
+const students = await all('students');
+const [enrollments, courses] = await Promise.all([all('enrollments'), all('courses')]);
 const classes = classesByStudent(
   enrollments.map((e) => e.data),
   new Map(courses.map((c) => [c.id, c.data.name])),

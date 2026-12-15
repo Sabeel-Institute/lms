@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateCreateStudent } from '../../src/students';
 
-const base = { displayName: 'Fatima Ahmed', email: 'Fatima@Example.com ' };
+const base = { displayName: 'Fatima Ahmed', email: 'Fatima@Example.com ', courseIds: [] as unknown };
 
 describe('validateCreateStudent', () => {
   it('refuses a name longer than anyone’s', () => {
@@ -10,29 +10,12 @@ describe('validateCreateStudent', () => {
 
   it('normalises the name and address', () => {
     const out = validateCreateStudent({ ...base });
-    expect(out).toEqual({ displayName: 'Fatima Ahmed', email: 'fatima@example.com' });
+    expect(out).toEqual({ displayName: 'Fatima Ahmed', email: 'fatima@example.com', courseIds: [] });
   });
 
-  it('accepts a class id and keeps it', () => {
-    expect(validateCreateStudent({ ...base, courseId: 'abc123' }).courseId).toBe('abc123');
-  });
-
-  it('treats a MISSING courseId as no class', () => {
-    expect(validateCreateStudent({ ...base }).courseId).toBeUndefined();
-  });
-
-  it('treats an explicitly UNDEFINED courseId as no class', () => {
-    expect(validateCreateStudent({ ...base, courseId: undefined }).courseId).toBeUndefined();
-  });
-
-  it('treats a NULL courseId as no class', () => {
-    // The regression this file exists for. The callable client serializes an
-    // explicitly-undefined property as null, so a UI that sends
-    // `courseId: someState ?? undefined` delivers `courseId: null` — and a guard
-    // testing only `!== undefined` rejected it with "courseId must be a class
-    // id.". It broke creating the very first student, before any class existed
-    // to pick, which is precisely the moment a new institute starts.
-    expect(validateCreateStudent({ ...base, courseId: null }).courseId).toBeUndefined();
+  it('keeps every class chosen, each once, and takes an empty list as no class', () => {
+    expect(validateCreateStudent({ ...base, courseIds: ['a', ' b ', 'a'] }).courseIds).toEqual(['a', 'b']);
+    expect(validateCreateStudent({ ...base, courseIds: [] }).courseIds).toEqual([]);
   });
 
   it('refuses an address on the staff domain — that is a Google identity, not a student', () => {
@@ -47,10 +30,12 @@ describe('validateCreateStudent', () => {
     );
   });
 
-  it('still rejects a courseId that is present but not a usable id', () => {
-    for (const bad of ['', '   ', 42, {}, []]) {
-      expect(() => validateCreateStudent({ ...base, courseId: bad })).toThrow();
+  it('refuses a request that does not say its classes, rather than enrolling in none', () => {
+    for (const bad of [null, 'abc', [''], ['   '], [42], ['a', null]]) {
+      expect(() => validateCreateStudent({ ...base, courseIds: bad })).toThrow(/courseIds/);
     }
+    // What a tab from before a student could join several sends.
+    expect(() => validateCreateStudent({ ...base, courseId: 'abc', courseIds: undefined })).toThrow(/Reload/);
   });
 
   it('requires a name and an address', () => {

@@ -161,7 +161,8 @@ export const startAttachmentUpload = call<
 export const finalizeAttachment = call<FileItem & { fileId: string }, { file: AttachmentFile }>(
   'finalizeAttachment',
 );
-export const removeAttachment = call<FileItem & { fileId: string }, unknown>('removeAttachment');
+/** `held` is a form giving back a file it never saved: refused if it was saved after all. */
+export const removeAttachment = call<FileItem & { fileId: string; held?: true }, unknown>('removeAttachment');
 export const getAttachmentUrl = call<
   FileItem & { fileId: string; studentUid?: string },
   { url: string; expiresAt: number; name: string; contentType: string }

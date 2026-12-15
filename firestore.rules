@@ -183,7 +183,8 @@ service cloud.firestore {
     // (Faisal, 2026-07-21). That is what makes "enrol an existing student into
     // my class" possible at all. Scoping it would also need a per-row class
     // lookup — the same document-access-limit problem documented on
-    // /enrollments below. Every student MUTATION is still scoped or admin-only.
+    // /enrollments below. Every student MUTATION is still scoped or admin-only,
+    // but for a name, which any staff member may put right as they import.
     // This is a deliberate privacy call, not an oversight; do not "fix" it.
     match /students/{uid} {
       allow get: if isSignedIn() && request.auth.uid == uid;

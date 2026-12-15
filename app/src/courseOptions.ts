@@ -3,7 +3,6 @@ import { useAllCourses, useCohorts, useMyCourses } from './structure';
 export interface CourseOption {
   id: string;
   name: string;
-  cohortId: string;
   cohortName: string;
 }
 
@@ -32,6 +31,6 @@ export function useCourseOptions(isAdmin: boolean, uid: string): CourseOption[] 
   const cohortName = (id: string) => cohorts.find((c) => c.id === id)?.name ?? '';
   return courses
     .filter((c) => c.effectiveActive)
-    .map((c) => ({ id: c.id, name: c.name, cohortId: c.cohortId, cohortName: cohortName(c.cohortId) }))
+    .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId) }))
     .sort((a, b) => a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name));
 }

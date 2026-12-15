@@ -66,9 +66,19 @@ function letter(i: number): string {
   return (i >= 26 ? letter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 }
 
-/** Somebody else's details beside the student's: who paid, or whose child it is. */
-const NOT_THEIRS = /billing|pay(er|ment|or|ing)|buyer|purchas|donor|parent|guardian|mother|father|emergency|spouse|receipt|referr|teacher|card/i;
+/** Somebody else's details beside the student's: who paid, or whose family it is. */
+const NOT_THEIRS =
+  /billing|shipping|pay(er|ment|or|ing)|buyer|purchas|donor|parent|guardian|mother|father|husband|wife|emergency|spouse|receipt|referr|teacher|card/i;
 const THEIRS = /student|participant|attendee|learner|registrant/i;
+/** A name, but of a thing. */
+const NOT_A_PERSON = /user ?name|class|course|program|event|ticket|school|compan|business|organi[sz]ation|campaign|form|product|item|plan|group|team|level|file/i;
+/** One column that asks for both names: "First and Last Name". */
+const BOTH = /\bfirst\b.*\blast\b|\blast\b.*\bfirst\b/i;
+const FIRST = /\b(first|given|fore) ?name\b|\b(first|given)$|^f ?name$/i;
+const LAST = /\b(last|family|sur) ?name\b|\blast$|^l ?name$/i;
+
+/** A heading in words, however a form or a database writes it: "firstName" and "first_name" are "first name". */
+const inWords = (h: string) => h.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/[_./-]+/g, ' ').trim();
 
 /** The columns that most likely hold the student's name and address; the person importing can change both. */
 export function guessColumns(sheet: ImportSheet): ImportColumns {
@@ -77,7 +87,7 @@ export function guessColumns(sheet: ImportSheet): ImportColumns {
     return values.length ? values.filter(test).length / values.length : 0;
   };
   const best = (score: (h: string, i: number) => number): number | null => {
-    const scored = sheet.headers.map((h, i) => ({ i, s: score(h, i) })).filter((x) => x.s > 0);
+    const scored = sheet.headers.map((h, i) => ({ i, s: score(inWords(h), i) })).filter((x) => x.s > 0);
     return scored.sort((a, b) => b.s - a.s || a.i - b.i)[0]?.i ?? null;
   };
   const whose = (h: string) => (NOT_THEIRS.test(h) ? -4 : 0) + (THEIRS.test(h) ? 2 : 0);
@@ -87,26 +97,33 @@ export function guessColumns(sheet: ImportSheet): ImportColumns {
     if (addresses < 0.3) return 0;
     // Never zero for a column of addresses: a billing address is a better
     // guess than none when it is the only one.
-    return Math.max(0.1, 6 * addresses + (/e-?mail/i.test(h) ? 2 : 0) + whose(h));
+    return Math.max(0.1, 6 * addresses + (/e ?mail/i.test(h) ? 2 : 0) + whose(h));
   });
 
   const wordy = (i: number) => i !== email && share(i, (v) => /\p{L}{2}/u.test(v) && !v.includes('@') && v.length <= MAX_STUDENT_NAME) >= 0.5;
-  const part = (which: RegExp) => best((h, i) => (which.test(h) && wordy(i) ? Math.max(0.1, 6 + whose(h)) : 0));
-  const first = part(/\b(first|given)\b.*|^fname$/i);
-  const last = part(/\b(last|family)\b.*|\bsurname\b|^lname$/i);
+  const part = (which: RegExp) => best((h, i) => (which.test(h) && !BOTH.test(h) && wordy(i) ? Math.max(0.1, 6 + whose(h)) : 0));
+  const first = part(FIRST);
+  const last = part(LAST);
   const whole = best((h, i) => {
     if (!wordy(i) || i === first || i === last) return 0;
-    const named = /full.?name/i.test(h) ? 6 : /^(name|names)$/i.test(h) ? 5 : /\bname\b/i.test(h) ? 3 : 0;
-    if (/user.?name|class|course|program|event|ticket|school|compan|organi[sz]ation|campaign|form/i.test(h)) return 0;
+    const named = wholeName(h) ? 6 : /\bnames?\b/i.test(h) ? 3 : 0;
+    if (NOT_A_PERSON.test(h)) return 0;
     // No heading says "name": two words in most cells is what is left to go on.
     const looks = share(i, (v) => /^\p{L}[\p{L}'’.-]*( \p{L}[\p{L}'’.-]*)+$/u.test(v));
-    return named ? named + looks + whose(h) : /^Column [A-Z]+$/.test(h) && looks >= 0.6 ? looks : 0;
+    return named ? Math.max(0.1, named + looks + whose(h)) : /^Column [A-Z]+$/.test(h) && looks >= 0.6 ? looks : 0;
   });
   const pair = first !== null && last !== null ? ([first, last] as const) : null;
-  // A whole-name column that is the payer's loses to the student's own two.
-  const name = whole !== null && !(pair && NOT_THEIRS.test(sheet.headers[whole])) ? whole : (pair ?? whole ?? first);
+  // A FIRST AND A LAST NAME ARE SOMEBODY'S NAME FOR CERTAIN; a heading with
+  // "name" in it may be anything's. So beside the two, one column stands only
+  // if its heading says it is a whole name or the student's, and theirs are
+  // not the student's two against somebody else's one.
+  const heading = (i: number) => inWords(sheet.headers[i]);
+  const sure = (i: number) => (wholeName(heading(i)) || THEIRS.test(heading(i))) && !NOT_THEIRS.test(heading(i));
+  const name = pair && !(whole !== null && sure(whole)) ? pair : (whole ?? pair ?? first);
   return { name, email };
 }
+
+const wholeName = (h: string) => /full ?name/i.test(h) || BOTH.test(h) || /^names?$/i.test(h);
 
 /** One row of the preview, as it stands: read from the sheet, then edited. */
 export interface ImportRow {
