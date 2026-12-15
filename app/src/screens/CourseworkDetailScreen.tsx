@@ -160,7 +160,7 @@ export function CourseworkDetailScreen({
           {cw.instructions ? <RichText markdown={cw.instructions} /> : <Text style={styles.quiet}>No written instructions.</Text>}
           {Object.keys(cw.files).length ? (
             <View style={styles.files}>
-              <Attachments target="coursework" courseworkId={cw.id} files={cw.files} editable={false} />
+              <Attachments target="coursework" itemId={cw.id} files={cw.files} editable={false} />
             </View>
           ) : null}
         </Card>

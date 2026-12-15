@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   AddAction,
@@ -7,17 +7,21 @@ import {
   EmailText,
   Empty,
   Field,
+  FilterChips,
   Grid,
+  IconButton,
   ListRow,
   Notice,
   Screen,
+  SearchField,
   SectionTitle,
   useAddAction,
 } from '../components/ui';
 import { createStudent, useStudentsState, type StudentRow } from '../students';
 
 const NO_STUDENTS: StudentRow[] = [];
-import { useAllCourses, useCohorts, useMyCourses } from '../structure';
+import { useCourseOptions } from '../courseOptions';
+import { classNames, matchesName, passesFilters, type StudentFilter } from '../people';
 import { CAN_CREATE_ACCOUNTS } from '../accountCreation';
 import { getTheme, spacing } from '../theme';
 import { errorText } from '../errors';
@@ -40,6 +44,7 @@ export function StudentsScreen({
   uid,
   header,
   onOpenStudent,
+  onImport,
 }: {
   isAdmin: boolean;
   uid: string;
@@ -47,9 +52,16 @@ export function StudentsScreen({
    *  switch. Passed in rather than owned here so this screen stays one list. */
   header?: ReactNode;
   onOpenStudent: (studentUid: string) => void;
+  onImport: () => void;
 }) {
   const studentsState = useStudentsState(true);
-  const students = studentsState ?? NO_STUDENTS;
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<ReadonlySet<StudentFilter>>(() => new Set());
+  const narrowed = search.trim() !== '' || filters.size > 0;
+  const students = useMemo(
+    () => (studentsState ?? NO_STUDENTS).filter((s) => matchesName(s.displayName, search) && passesFilters(s, filters)),
+    [studentsState, search, filters],
+  );
   const active = students.filter((s) => s.status === 'active');
   const disabled = students.filter((s) => s.status === 'disabled');
   const deleted = students.filter((s) => s.status === 'deleted');
@@ -75,14 +87,27 @@ export function StudentsScreen({
          stays, because none of it creates an identity. */
       actions={
         CAN_CREATE_ACCOUNTS ? (
-          <AddAction testID="students-add" label="Add a student" title="Add a student">
-            <AddStudent isAdmin={isAdmin} uid={uid} onCreated={setCreated} />
-          </AddAction>
+          <>
+            <IconButton testID="students-import" icon="table-chart" label="Import students from a spreadsheet" onPress={onImport} />
+            <AddAction testID="students-add" label="Add a student" title="Add a student">
+              <AddStudent isAdmin={isAdmin} uid={uid} onCreated={setCreated} />
+            </AddAction>
+          </>
         ) : null
       }
     >
       {header}
       {created ? <Notice tone="success">{created}</Notice> : null}
+      <SearchField testID="students-search" label="Search students by name" value={search} onChangeText={setSearch} />
+      <FilterChips<StudentFilter>
+        on={filters}
+        testIdPrefix="students-filter"
+        options={[
+          { value: 'noClass', label: 'Not in any class' },
+          { value: 'neverSignedIn', label: 'Never signed in' },
+        ]}
+        onChange={setFilters}
+      />
 
       {/* The list is for finding someone; everything you can DO to them lives on
           their page. Per-row actions made every row three controls wide and
@@ -91,7 +116,7 @@ export function StudentsScreen({
       {studentsState === null ? (
         <Empty>Checking…</Empty>
       ) : active.length === 0 ? (
-        <Empty>No students yet.</Empty>
+        <Empty>{narrowed ? 'No active student matches.' : 'No students yet.'}</Empty>
       ) : (
         <Grid min={330} rows>
           {active.map((s) => (
@@ -99,7 +124,7 @@ export function StudentsScreen({
               key={s.uid}
               testID={`student-open-${s.email ?? s.uid}`}
               name={s.displayName}
-              detail={<EmailText email={s.email} />}
+              detail={<StudentLines student={s} />}
               onPress={() => onOpenStudent(s.uid)}
             />
           ))}
@@ -115,7 +140,7 @@ export function StudentsScreen({
                 key={s.uid}
                 testID={`student-open-${s.email ?? s.uid}`}
                 name={s.displayName}
-                detail={<EmailText email={s.email} />}
+                detail={<StudentLines student={s} />}
                 onPress={() => onOpenStudent(s.uid)}
               />
             ))}
@@ -138,29 +163,20 @@ export function StudentsScreen({
   );
 }
 
-interface CourseOption {
-  id: string;
-  name: string;
-  cohortName: string;
+/** Under a student's name in the list: their address, and where they are now. */
+function StudentLines({ student: s }: { student: StudentRow }) {
+  const classes = classNames(s);
+  return (
+    <>
+      <EmailText email={s.email} />
+      <Text style={styles.standing}>
+        {[classes.length ? classes.join(', ') : 'Not in any class', s.firstSignedInAt === undefined ? 'never signed in' : null]
+          .filter(Boolean)
+          .join(' · ')}
+      </Text>
+    </>
+  );
 }
-
-/**
- * The courses this staff member may enrol into.
- *
- * An admin sees every ACTIVE course in every cohort (not just the latest — a
- * course in an older semester was invisible before, and two courses that share
- * a name across semesters looked like one). A manager sees only their own —
- * which is also all the security rules would let them read. Each option carries
- * its cohort name so same-named courses are distinguishable. Both roles may
- * read cohorts.
- *
- * ARCHIVED COURSES ARE NOT OFFERED. A new student is being enrolled into
- * something that is running, and by the third term the archived courses
- * outnumbered the live ones in this list — "Hikam Foundations" three times
- * over, two of them finished. `effectiveActive` is the test, so a course
- * switched off by its cohort's archiving goes too. Enrolling into an archived
- * course is still possible, deliberately, from the course's own page.
- */
 
 /**
  * The create form, in the sheet the header action opens.
@@ -282,21 +298,8 @@ function AddStudent({
   );
 }
 
-function useCourseOptions(isAdmin: boolean, uid: string): CourseOption[] {
-  const cohorts = useCohorts(true);
-  const adminCourses = useAllCourses(isAdmin);
-  const myCourses = useMyCourses(isAdmin ? null : uid);
-  const courses = isAdmin ? adminCourses : myCourses;
-  const cohortName = (id: string) => cohorts.find((c) => c.id === id)?.name ?? '';
-  return courses
-    .filter((c) => c.effectiveActive)
-    .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId) }))
-    .sort(
-      (a, b) => a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name),
-    );
-}
-
 const styles = StyleSheet.create({
+  standing: { fontSize: 13, color: t.text.secondary },
   picker: { marginTop: spacing(3) },
   pickerLabel: { fontSize: 13, color: t.text.secondary, marginBottom: spacing(1) },
   pickRow: {

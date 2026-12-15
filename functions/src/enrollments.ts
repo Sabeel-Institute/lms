@@ -11,11 +11,20 @@ import {
   type EnrollmentDoc,
   type StudentDoc,
 } from '@sabeel/shared';
+import { noteInClass, noteOutOfClass } from './currentClasses';
 import { requireCourseScope } from './guards';
 import {
   deactivateStudentAssignmentsInCourse,
   reconcileCourseAssignments,
 } from './assignmentsFanout';
+
+function assertEnrollable(student: StudentDoc): void {
+  if (student.status === 'active') return;
+  throw new HttpsError(
+    'failed-precondition',
+    student.status === 'deleted' ? 'That student account has been deleted.' : 'That student account is disabled.',
+  );
+}
 
 export interface EnrollmentInput {
   studentUid: string;
@@ -49,17 +58,6 @@ export function validateEnrollment(data: unknown): EnrollmentInput {
 export async function createEnrollmentRecord(callerUid: string, input: EnrollmentInput) {
   const db = getFirestore();
 
-  const [courseSnap, studentSnap] = await Promise.all([
-    db.collection(COLLECTIONS.courses).doc(input.courseId).get(),
-    db.collection(COLLECTIONS.students).doc(input.studentUid).get(),
-  ]);
-  if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
-  if (!studentSnap.exists) throw new HttpsError('not-found', 'No such student.');
-  const status = (studentSnap.data() as StudentDoc).status;
-  if (status !== 'active') {
-    throw new HttpsError('failed-precondition', status === 'deleted' ? 'That student account has been deleted.' : 'That student account is disabled.');
-  }
-
   const id = enrollmentId(input.studentUid, input.courseId);
   const ref = db.collection(COLLECTIONS.enrollments).doc(id);
 
@@ -72,14 +70,25 @@ export async function createEnrollmentRecord(callerUid: string, input: Enrollmen
    * second call sees the first's write and is refused as already enrolled.
    */
   const { doc, reenrolled } = await db.runTransaction(async (tx) => {
-    const existing = await tx.get(ref);
+    // The class and the student in it too: a class deleted, or renamed, as a
+    // student joins is one or the other, never an enrolment in nothing or a
+    // name on the student that the class no longer has.
+    const [courseSnap, studentSnap, existing] = await tx.getAll(
+      db.collection(COLLECTIONS.courses).doc(input.courseId),
+      db.collection(COLLECTIONS.students).doc(input.studentUid),
+      ref,
+    );
+    if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
+    if (!studentSnap.exists) throw new HttpsError('not-found', 'No such student.');
+    assertEnrollable(studentSnap.data() as StudentDoc);
+    const course = courseSnap.data() as CourseDoc;
     if (existing.exists && (existing.data() as EnrollmentDoc).active) {
       throw new HttpsError('already-exists', 'That student is already in this course.');
     }
     const next: EnrollmentDoc = {
       studentUid: input.studentUid,
       courseId: input.courseId,
-      cohortId: (courseSnap.data() as CourseDoc).cohortId,
+      cohortId: course.cohortId,
       active: true,
       // A return adds a stretch to the ones before it: every time they were
       // in the class, and so every time they were out of it, stays known.
@@ -87,6 +96,7 @@ export async function createEnrollmentRecord(callerUid: string, input: Enrollmen
       enrolledBy: callerUid,
     };
     tx.set(ref, next);
+    noteInClass(tx, input.studentUid, input.courseId, course.name);
     return { doc: next, reenrolled: existing.exists };
   });
   /*
@@ -175,16 +185,6 @@ export async function applyEnrollmentActive(input: SetEnrollmentActiveInput) {
   const ref = db
     .collection(COLLECTIONS.enrollments)
     .doc(enrollmentId(input.studentUid, input.courseId));
-  // The same refusal `createEnrollmentRecord` makes: a disabled account is
-  // not put back into a class, and neither are its grants.
-  if (input.active) {
-    const student = (
-      await db.collection(COLLECTIONS.students).doc(input.studentUid).get()
-    ).data() as StudentDoc | undefined;
-    if (student && student.status !== 'active') {
-      throw new HttpsError('failed-precondition', student.status === 'deleted' ? 'That student account has been deleted.' : 'That student account is disabled.');
-    }
-  }
 
   /*
    * READ AND WRITE IN ONE TRANSACTION, like `createEnrollmentRecord`: two
@@ -203,8 +203,15 @@ export async function applyEnrollmentActive(input: SetEnrollmentActiveInput) {
    * audio they were removed from.
    */
   const changed = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const [snap, studentSnap, courseSnap] = await tx.getAll(
+      ref,
+      db.collection(COLLECTIONS.students).doc(input.studentUid),
+      db.collection(COLLECTIONS.courses).doc(input.courseId),
+    );
     if (!snap.exists) throw new HttpsError('not-found', 'No such enrolment.');
+    // The same refusal `createEnrollmentRecord` makes: a disabled account is
+    // not put back into a class, and neither are its grants.
+    if (input.active) assertEnrollable(studentSnap.data() as StudentDoc);
     const current = snap.data() as EnrollmentDoc;
     if (current.active === input.active) return false;
     const update: Pick<EnrollmentDoc, 'active' | 'stretches'> = {
@@ -212,6 +219,8 @@ export async function applyEnrollmentActive(input: SetEnrollmentActiveInput) {
       stretches: (input.active ? openStretch : closeStretch)(current.stretches, Date.now()),
     };
     tx.update(ref, update);
+    if (input.active) noteInClass(tx, input.studentUid, input.courseId, (courseSnap.data() as CourseDoc).name);
+    else noteOutOfClass(tx, input.studentUid, input.courseId);
     return true;
   });
 

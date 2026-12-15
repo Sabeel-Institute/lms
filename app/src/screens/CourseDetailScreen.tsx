@@ -20,14 +20,19 @@ import {
   SwitchRow,
   useGridCell,
 } from '../components/ui';
+import { ArchiveAction } from '../components/ArchiveAction';
+import { JoinClassSettings } from '../components/JoinClass';
 import { RenameAction } from '../components/RenameAction';
 import { Sheet } from '../components/Sheet';
 import { INSTITUTE_TIMEZONE, todayInZone } from '@sabeel/shared';
+import { useClassHandoutsState } from '../handouts';
 import { useCourseLedger } from '../ledger';
 import { useDecidedStaffState } from '../staff';
 import { useStudentsState, type StudentRow } from '../students';
 import {
   createEnrollment,
+  deleteCourse,
+  editCourse,
   setCourseManagers,
   setEnrollmentActive,
   sortByName,
@@ -59,6 +64,8 @@ export function CourseDetailScreen({
   uid,
   onOpenSessions,
   onOpenCoursework,
+  onOpenHandouts,
+  onDeleted,
   onOpenAttendance,
   onOpenStudent,
   onOpenAudit,
@@ -69,6 +76,9 @@ export function CourseDetailScreen({
   uid: string;
   onOpenSessions: () => void;
   onOpenCoursework: () => void;
+  onOpenHandouts: () => void;
+  /** The course is gone, deleted from here. */
+  onDeleted: () => void;
   onOpenAttendance: () => void;
   onOpenStudent: (studentUid: string) => void;
   onOpenAudit: () => void;
@@ -98,6 +108,7 @@ export function CourseDetailScreen({
   const today = todayInZone(INSTITUTE_TIMEZONE);
   const ledger = useCourseLedger(cls, today);
   const assignmentsCaption = useAssignmentsCaption(cls);
+  const handouts = useClassHandoutsState(cls.id);
   const { active: busy, run: once } = useOneAtATime();
   // The export changes nothing the other actions touch, so it has its own
   // slot: on the shared one, an Add pressed during an export was dropped
@@ -256,14 +267,12 @@ export function CourseDetailScreen({
       status={cls.effectiveActive ? 'active' : 'inactive'}
       width="list"
       actions={
-        isAdmin ? (
-          <RenameAction
-            name={cls.name}
-            label="Rename course"
-            testID="course-rename"
-            onSave={(name) => updateCourse({ courseId: cls.id, name })}
-          />
-        ) : undefined
+        <RenameAction
+          name={cls.name}
+          label="Rename course"
+          testID="course-rename"
+          onSave={(name) => editCourse({ courseId: cls.id, name })}
+        />
       }
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
@@ -274,6 +283,8 @@ export function CourseDetailScreen({
             : 'This course is archived and its recordings are closed.'}
         </Notice>
       ) : null}
+
+      <JoinClassSettings cls={cls} />
 
       {/* THE WAY IN to what a teacher comes here for, each row saying what is
           there. Archiving the course changes none of the figures: the grants
@@ -302,6 +313,12 @@ export function CourseDetailScreen({
           onPress={onOpenSessions}
         />
         <NavRow testID="nav-coursework" label="Assignments" caption={assignmentsCaption} onPress={onOpenCoursework} />
+        <NavRow
+          testID="nav-handouts"
+          label="Handouts"
+          caption={handouts === null ? 'Checking…' : handouts.length === 0 ? 'None posted' : `${handouts.length} posted`}
+          onPress={onOpenHandouts}
+        />
         <NavRow testID="nav-attendance" label="Attendance report" onPress={onOpenAttendance} />
         <NavRow testID="nav-audit" label="Audit history" onPress={onOpenAudit} />
       </RowList>
@@ -562,15 +579,17 @@ export function CourseDetailScreen({
                 void run('access', () => updateCourse({ courseId: cls.id, archivedAccess: next }))
               }
             />
-            <Button
+            <ArchiveAction
               testID="course-archive"
-              label={cls.archived ? 'Reactivate course' : 'Archive course'}
-              variant="secondary"
-              busy={busy === 'archive'}
-              onPress={() =>
-                void run('archive', () => updateCourse({ courseId: cls.id, archived: !cls.archived }))
-              }
+              what="course"
+              archived={cls.archived}
+              classes={[cls]}
+              onSetArchived={(archived) => updateCourse({ courseId: cls.id, archived })}
+              onDelete={() => deleteCourse({ courseId: cls.id }).then(onDeleted)}
             />
+            <Text style={styles.settingsHint}>
+              A course with no attendance, recordings, assignments or handouts can be deleted instead.
+            </Text>
           </Card>
         </>
       ) : null}
@@ -612,6 +631,7 @@ function ConfirmRow({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '600', color: t.text.primary },
   hint: { fontSize: 13, color: t.text.secondary },
+  settingsHint: { fontSize: 13, color: t.text.secondary, marginTop: spacing(2) },
   managerLede: { fontSize: 13, color: t.text.secondary, marginBottom: spacing(2), lineHeight: 19 },
   pickRowBusy: { opacity: 0.6 },
   pickRow: {

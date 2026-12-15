@@ -235,10 +235,16 @@ export function CourseworkEditScreen({
       {guard.element}
       <Card>
         <Field testID="coursework-title" label="Title" value={title} onChangeText={setTitle} autoCapitalize="words" />
-        <InstructionsEditor value={instructions} onChange={setInstructions} />
+        <InstructionsEditor
+          testID="coursework-instructions"
+          label="Instructions"
+          placeholder="What to do, and what to hand in"
+          value={instructions}
+          onChange={setInstructions}
+        />
         <Attachments
           target="coursework"
-          courseworkId={existing?.id ?? reservedId}
+          itemId={existing?.id ?? reservedId}
           courseId={cls.id}
           files={existing ? existing.files : heldFiles}
           onHeld={existing ? undefined : setHeldFiles}

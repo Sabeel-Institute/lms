@@ -11,6 +11,7 @@ const { getFirestore } = require('firebase-admin/firestore');
 import { putLocalObject } from './lib/media-store.mjs';
 import { AUDIO_FIXTURE, MEDIA_FIXTURES, ensureAudioFixture, ensureSlideVideo } from './lib/media-fixtures.mjs';
 import { namedAuditEntry } from './lib/audit-names.mjs';
+import { writeStudentClasses } from './lib/student-facts.mjs';
 import { FIRST_ADMIN_EMAIL, NEW_STAFF_ACCESS, RULES_VERSION, deriveDurationSec, mediaFromSingleAudio, mediaStorageKey } from '@sabeel/shared';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
@@ -53,7 +54,7 @@ for (const name of NAMES){
   let u; try { u=await auth.getUserByEmail(email); } catch { u=await auth.createUser({ email, displayName:name }); }
   await new Promise(r=>setTimeout(r,300));
   await auth.setCustomUserClaims(u.uid,{ role:'student', status });
-  await db.collection('students').doc(u.uid).set({ email, displayName:name, role:'student', status, createdAt:now-40*day, createdBy:ADMIN, ...ACCEPTED });
+  await db.collection('students').doc(u.uid).set({ email, displayName:name, role:'student', status, createdAt:now-40*day, createdBy:ADMIN, firstSignedInAt:ACCEPTED.rulesAcceptedAt, ...ACCEPTED });
   students.push({ uid:u.uid, name, email });
 }
 // Fatima gets a password so she can be shown signing in for the STUDENT screenshots.
@@ -302,4 +303,5 @@ await db.collection('staffUsers').doc('guide-disabled').set({
   role:'manager', status:'disabled', createdAt:now-60*day, approvedAt:now-59*day,
 });
 
+await writeStudentClasses(db);
 console.log(JSON.stringify({ studentEmail:students[0].email, studentPw:'HikamStudent1', hikamCourseId:courses.hikam.id, managerUidNeeded:true }, null, 0));

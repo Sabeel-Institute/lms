@@ -85,7 +85,7 @@ const STUDENT = 'stu';
 function world(n: number) {
   put('cohorts', 'c', { name: 'Every term', archived: false, createdAt: 1, createdBy: 'adm' });
   put('staffUsers', MANAGER, { displayName: 'Rukaiya Ahmed' });
-  put('students', STUDENT, { displayName: 'Fatima Ahmed', email: 'f@example.com', status: 'active', createdAt: 1, createdBy: 'adm' });
+  put('students', STUDENT, { displayName: 'Fatima Ahmed', email: 'f@example.com', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} });
   for (let i = 0; i < n; i += 1) {
     const course = `course-${String(i).padStart(2, '0')}`;
     put('courses', course, {
@@ -121,7 +121,7 @@ describe('a manager’s student workbook', () => {
     world(35);
     const { exportStudentWorkbook } = await import('./workbookData');
     await exportStudentWorkbook(
-      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm' },
+      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} },
       MANAGER,
       false,
     );

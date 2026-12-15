@@ -9,7 +9,9 @@
  */
 
 /**
- * The messages, and deliberately no more: six switches and ten messages.
+ * The messages. KEEP THE NUMBER OF SWITCHES SMALL: each is one more line a
+ * person reads to turn one thing off, so a message joins a switch that answers
+ * the same question before it gets its own.
  *
  *  - `recordingReady` — a recording was opened to a student: they were
  *    excused and it is published, or staff gave it to them. Without it a
@@ -31,6 +33,9 @@
  *  - `workReturned` — the work came back: returned, returned for another try,
  *    or a returned grade changed. Never the grade itself: a lock screen is not
  *    private.
+ *  - `handoutPosted` — a teacher posted a handout to the student's class. Its
+ *    own switch: it asks nothing of them, so someone may want the deadlines
+ *    without it.
  *  - `attendanceMissing` — staff, when a session's date has passed and
  *    attendance was never submitted. Load-bearing under this policy: no
  *    attendance means nobody is granted anything, so an un-taken sheet silently
@@ -44,6 +49,7 @@ export type NotificationKind =
   | 'assignmentPosted'
   | 'handInLastDay'
   | 'workReturned'
+  | 'handoutPosted'
   | 'attendanceMissing';
 
 export const NOTIFICATION_KINDS: NotificationKind[] = [
@@ -52,6 +58,7 @@ export const NOTIFICATION_KINDS: NotificationKind[] = [
   'assignmentPosted',
   'handInLastDay',
   'workReturned',
+  'handoutPosted',
   'attendanceMissing',
 ];
 
@@ -62,6 +69,7 @@ export const STUDENT_KINDS: NotificationKind[] = [
   'assignmentPosted',
   'handInLastDay',
   'workReturned',
+  'handoutPosted',
 ];
 export const STAFF_KINDS: NotificationKind[] = ['attendanceMissing'];
 
@@ -106,6 +114,7 @@ export interface NotificationPrefsDoc {
   assignmentPosted?: boolean;
   handInLastDay?: boolean;
   workReturned?: boolean;
+  handoutPosted?: boolean;
   attendanceMissing?: boolean;
   updatedAt?: number;
 }
@@ -180,6 +189,7 @@ export interface PushMessage {
  */
 export const pushPaths = {
   work: (courseworkId: string) => `work/${courseworkId}`,
+  handout: (handoutId: string) => `handouts/${handoutId}`,
   recording: (recordingId: string) => `play/${recordingId}`,
   session: (courseId: string, sessionId: string) => `courses/${courseId}/sessions/${sessionId}`,
 } as const;
@@ -191,6 +201,7 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   assignmentPosted: 'New assignments',
   handInLastDay: 'Last day to hand in',
   workReturned: 'Work returned',
+  handoutPosted: 'New handouts',
   attendanceMissing: 'Attendance still not taken',
 };
 
@@ -200,6 +211,7 @@ export const NOTIFICATION_DESCRIPTION: Record<NotificationKind, string> = {
   assignmentPosted: 'When a teacher posts an assignment for you, or moves its due date.',
   handInLastDay: 'On the morning an assignment is due, if you have not handed it in.',
   workReturned: 'When your teacher returns your work, asks for another try, or changes a returned grade.',
+  handoutPosted: 'When a teacher posts a handout to one of your classes.',
   attendanceMissing:
     'When a class meeting has passed and its attendance has not been submitted, so nobody can open the recording yet.',
 };
@@ -297,6 +309,11 @@ export function workReturnedMessage(courseName: string, title: string, coursewor
     body: `Your teacher returned ${title}.`,
     path: pushPaths.work(courseworkId),
   };
+}
+
+/** The title is the whole message: what it holds is read in the app. */
+export function newHandoutMessage(courseName: string, title: string, handoutId: string): PushMessage {
+  return { title: courseName, body: `New handout: ${title}`, path: pushPaths.handout(handoutId) };
 }
 
 export function attendanceMissingMessage(

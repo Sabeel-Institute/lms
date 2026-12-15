@@ -2,6 +2,7 @@ import { beforeUserCreated, beforeUserSignedIn, HttpsError } from 'firebase-func
 import { logger } from 'firebase-functions/v2';
 import { REGION, SIGN_IN_REFUSED, SIGN_UP_REFUSED, type TokenClaims } from '@sabeel/shared';
 import { refusedSignIn, refusedSignUp } from './provision';
+import { noteFirstSignIn } from './firstSignIn';
 
 /**
  * REFUSED BEFORE THE ACCOUNT EXISTS (Faisal's choice, 2026-10-14). The auth
@@ -50,10 +51,16 @@ export const beforeSignUp = beforeUserCreated({ region: REGION }, (event) => {
  * (`docs/DEPLOY.md`). It does not run for a sign-in with a custom token or
  * on a token refresh, so a session already open is ended by disabling the
  * account, as ever.
+ *
+ * A student let in has their FIRST sign-in recorded on the way
+ * (`noteFirstSignIn`), which is how staff see who has never signed in.
  */
-export const beforeSignIn = beforeUserSignedIn({ region: REGION }, (event) => {
-  const refused = refusedSignIn(event.additionalUserInfo?.providerId ?? null, event.data?.customClaims as TokenClaims | undefined);
-  if (!refused) return;
-  logger.warn('Refused sign-in', { reason: refused, uid: event.data?.uid ?? null });
-  throw new HttpsError('permission-denied', SIGN_IN_REFUSED);
+export const beforeSignIn = beforeUserSignedIn({ region: REGION }, async (event) => {
+  const claims = event.data?.customClaims as TokenClaims | undefined;
+  const refused = refusedSignIn(event.additionalUserInfo?.providerId ?? null, claims);
+  if (refused) {
+    logger.warn('Refused sign-in', { reason: refused, uid: event.data?.uid ?? null });
+    throw new HttpsError('permission-denied', SIGN_IN_REFUSED);
+  }
+  if (claims?.role === 'student' && event.data) await noteFirstSignIn(event.data.uid);
 });

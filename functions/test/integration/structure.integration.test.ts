@@ -24,6 +24,7 @@ import {
   createCourseRecord,
   validateCreateCourse,
   validateSetCourseManagers,
+  validateEditCourse,
   validateUpdateCourse,
 } from '../../src/courses';
 import {
@@ -449,15 +450,15 @@ describe('validators', () => {
     });
   });
 
-  it('class updates reject a blank rename', () => {
+  it('a class rename rejects a blank name', () => {
     // An empty name would leave a class with no label anywhere in the UI.
-    expect(() => validateUpdateCourse({ courseId: 'c', name: '   ' })).toThrow();
-    expect(validateUpdateCourse({ courseId: 'c', name: '  K  ' }).name).toBe('K');
+    expect(() => validateEditCourse({ courseId: 'c', name: '   ' })).toThrow();
+    expect(validateEditCourse({ courseId: 'c', name: '  K  ' }).name).toBe('K');
   });
 
   it('a rename is held to the length a new class may have', () => {
-    expect(() => validateUpdateCourse({ courseId: 'c', name: 'x'.repeat(121) })).toThrow(/too long/);
-    expect(validateUpdateCourse({ courseId: 'c', name: 'x'.repeat(120) }).name).toHaveLength(120);
+    expect(() => validateEditCourse({ courseId: 'c', name: 'x'.repeat(121) })).toThrow(/too long/);
+    expect(validateEditCourse({ courseId: 'c', name: 'x'.repeat(120) }).name).toHaveLength(120);
   });
 
   it('createCourse requires a cohort and a name', () => {

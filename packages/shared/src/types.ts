@@ -41,6 +41,16 @@ export interface StudentDoc extends RulesAcceptance {
   status: Extract<UserStatus, 'active' | 'disabled' | 'deleted'>;
   createdAt: number;
   createdBy: string;
+  /**
+   * THE CLASSES THEY ARE IN NOW, each id with the class's name: every staff
+   * member sees them, and a teacher may read neither the enrolments nor the
+   * class of a colleague. A copy of the active enrolments, written in the same
+   * transaction as every change to one, and by a class's rename or deletion
+   * (`functions/src/currentClasses.ts`).
+   */
+  classes: Record<string, string>;
+  /** When they first signed in, recorded by `beforeSignIn`; absent until they have. */
+  firstSignedInAt?: number;
 }
 
 export interface CohortDoc {
@@ -88,6 +98,13 @@ export interface CourseDoc {
    * where clause and cost a read per row.
    */
   managerUids: string[];
+  /**
+   * Where the class meets online: one `https://` link for the whole class,
+   * absent when it has none. Kept here and copied nowhere, because a meeting
+   * link carries its passcode: the class's students and staff read it, and
+   * nobody else.
+   */
+  joinUrl?: string;
   createdAt: number;
   createdBy: string;
 }

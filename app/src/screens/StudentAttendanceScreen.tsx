@@ -20,7 +20,10 @@ import {
   Segmented,
   useGridCell,
 } from "../components/ui";
+import { JoinClassButton } from "../components/JoinClass";
+import { useClassHandoutsState } from "../handouts";
 import { ClassAssignments, workTally } from "./ClassAssignments";
+import { HandoutList } from "./HandoutsScreen";
 import { useMySubmissions } from "../coursework";
 import { useMyAttendanceState, type AttendanceRecordRow } from "../attendance";
 
@@ -55,12 +58,17 @@ export function StudentAttendanceScreen({
   uid,
   cls,
   onOpenWork,
+  onOpenHandout,
 }: {
   uid: string;
   cls: CourseRow;
   onOpenWork: (courseworkId: string) => void;
+  onOpenHandout: (handoutId: string) => void;
 }) {
-  const [tab, setTab] = useState<"sessions" | "assignments">("sessions");
+  const [chosen, setTab] = useState<"sessions" | "assignments" | "handouts">("sessions");
+  // Closed while the class is archived, tab and all.
+  const handouts = useClassHandoutsState(cls.effectiveActive ? cls.id : null);
+  const tab = chosen === "handouts" && !cls.effectiveActive ? "sessions" : chosen;
   const allWork = useMySubmissions(uid);
   const work = useMemo(() => (allWork ?? []).filter((s) => s.courseId === cls.id), [allWork, cls.id]);
   const today = todayInZone(INSTITUTE_TIMEZONE);
@@ -131,6 +139,8 @@ export function StudentAttendanceScreen({
           not something the count says on its own. */}
       <Owed recordings={outstanding} assignments={workTally(work, cls, today).toDo} />
 
+      <JoinClassButton cls={cls} />
+
       <View style={styles.tabs}>
       <Segmented
         value={tab}
@@ -138,12 +148,17 @@ export function StudentAttendanceScreen({
         options={[
           { value: "sessions", label: `Sessions${marksState === null ? "" : ` (${marks.length})`}` },
           { value: "assignments", label: `Assignments (${work.length})` },
+          ...(cls.effectiveActive
+            ? [{ value: "handouts" as const, label: `Handouts${handouts === null ? "" : ` (${handouts.length})`}` }]
+            : []),
         ]}
         onChange={setTab}
       />
       </View>
 
-      {tab === "assignments" ? (
+      {tab === "handouts" ? (
+        <HandoutList handouts={handouts} empty="No handouts in this class yet." onOpen={onOpenHandout} />
+      ) : tab === "assignments" ? (
         allWork === null ? (
           <Empty>Checking your assignments…</Empty>
         ) : (

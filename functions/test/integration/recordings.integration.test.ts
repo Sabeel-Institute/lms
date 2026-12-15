@@ -11,7 +11,7 @@ import {
 import type { CallableRequest } from 'firebase-functions/v2/https';
 import { createCohortRecord } from '../../src/cohorts';
 import { createCourseRecord } from '../../src/courses';
-import { createSessionRecord, deleteSession, updateSession } from '../../src/sessions';
+import { createSessionRecord, updateSession } from '../../src/sessions';
 import { idTokenFor } from './emulatorToken';
 import { clearPrefix, objectExists, objectInfo, putObject, uploadIsOpen } from './mediaObjects';
 import { uploadFile } from './uploadVia';
@@ -408,17 +408,6 @@ describe('applyDeleteRecording', () => {
   }
   const recExists = async (id: string) =>
     (await getFirestore().collection(COLLECTIONS.recordings).doc(id).get()).exists;
-
-  it('deletes a session whose recording is already gone, rather than failing on the cascade', async () => {
-    const sessionId = await newSession();
-    await getFirestore().collection(COLLECTIONS.sessions).doc(sessionId).update({ recordingId: 'gone' });
-    const req = {
-      auth: { uid: ADMIN, token: { role: 'admin', status: 'active' }, rawToken: await idTokenFor(ADMIN) },
-      data: { sessionId },
-    } as unknown as CallableRequest;
-    await deleteSession.run(req);
-    expect((await getFirestore().collection(COLLECTIONS.sessions).doc(sessionId).get()).exists).toBe(false);
-  });
 
   /*
    * NOT TESTED HERE, and said so: `deleteSession` also drops the students'

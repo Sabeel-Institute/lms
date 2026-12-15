@@ -137,6 +137,7 @@ export async function createStudentAccount(callerUid: string, input: CreateStude
       status: 'active',
       createdAt: Date.now(),
       createdBy: callerUid,
+      classes: input.courseId && cls ? { [input.courseId]: (cls.data() as CourseDoc).name } : {},
     };
 
     // Student record and enrolment in one batch, so a course picked at creation

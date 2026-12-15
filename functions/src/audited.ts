@@ -51,6 +51,7 @@ const ID_KEYS = [
   'cohortId',
   'courseId',
   'courseworkId',
+  'handoutId',
   'uid',
 ] as const;
 
@@ -86,6 +87,29 @@ async function names(action: string, ids: AuditId[]): Promise<Record<string, str
 /** Append an audit entry. Used by the wrapper and directly by the auth trigger. */
 export async function writeAudit(entry: AuditEntryDoc): Promise<void> {
   await getFirestore().collection(COLLECTIONS.auditLog).add(entry);
+}
+
+/**
+ * One entry of its own, for a call that does several separate things: a
+ * student import makes an account, names it and enrols it, and each belongs
+ * in that student's history exactly as if it had been done alone. `known` is
+ * what was already looked up, for things the call has since deleted. Best
+ * effort, like the wrapper's: the change it records has been made.
+ */
+export async function recordAudit(
+  req: CallableRequest,
+  entry: Pick<AuditEntryDoc, 'action' | 'courseId' | 'targets' | 'detail'>,
+  known: Record<string, string> = {},
+): Promise<void> {
+  try {
+    const actor = { actorUid: req.auth?.uid ?? 'unknown', actorRole: ((req.auth?.token ?? {}) as { role?: Role }).role ?? ('system' as const) };
+    const ids = auditIds({ ...actor, ...entry });
+    const found = { ...(await names(entry.action, ids.filter((i) => !(i.id in known)))), ...known };
+    const named = Object.fromEntries(ids.flatMap((i) => (found[i.id] ? [[i.id, found[i.id]]] : [])));
+    await writeAudit({ at: Date.now(), ...actor, ...entry, ...(Object.keys(named).length ? { names: named } : {}) });
+  } catch (e) {
+    await reportError(e, { source: `audit:${entry.action}` });
+  }
 }
 
 /**

@@ -27,8 +27,8 @@ export interface StudentEvent {
  * student's history.
  *
  * `courseLabel` names a course (with its cohort, since the same course name
- * recurs term after term); it is asked for a course that may since have been
- * deleted, and answers with whatever it has.
+ * recurs term after term), or answers null for one the reader does not run or
+ * that has since been deleted: the name the entry was written with stands then.
  *
  * Every branch has a fallback for a row whose `detail` predates the field it
  * reads — `setEnrollmentActive` audited without its boolean until the history
@@ -38,9 +38,12 @@ export interface StudentEvent {
  */
 export function describeStudentEvent(
   e: AuditEntryDoc,
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
 ): string | null {
-  const course = () => courseLabel(e.courseId ?? '');
+  const course = () => {
+    const id = e.courseId ?? '';
+    return courseLabel(id) ?? e.names?.[id] ?? id;
+  };
   switch (e.action) {
     case 'createStudent':
       // The account itself is dated from the student document, which every
@@ -61,6 +64,10 @@ export function describeStudentEvent(
         : e.detail?.status === 'active'
           ? 'Account re-enabled'
           : 'Account access changed';
+    case 'renameStudent':
+      return `Name changed from ${String(e.detail?.previousName)} to ${String(e.detail?.name)}`;
+    case 'firstSignIn':
+      return 'First signed in';
     case 'deleteAccount':
       return 'Account deleted';
     case 'sendPasswordLink':
@@ -97,7 +104,7 @@ const SAME_TAP_MS = 60_000;
  */
 export function studentHistory(
   entries: readonly (AuditEntryDoc & { id: string })[],
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
 ): StudentEvent[] {
   const rows: StudentEvent[] = [];
   for (const e of entries) {
@@ -145,7 +152,7 @@ export function mergeNewestFirst<R extends { at: number }>(parts: readonly (read
  */
 export function workbookHistory(
   entries: readonly AuditEntryDoc[],
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
   created: { at: number; by: string },
 ): StudentHistoryRow[] {
   const rows = oneRowPerTap(entries.flatMap((e) => describeHistoryRow(e, courseLabel) ?? []));
@@ -163,7 +170,7 @@ export function workbookHistory(
  */
 function describeHistoryRow(
   e: AuditEntryDoc,
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
 ): StudentHistoryRow | null {
   const standing = describeStudentEvent(e, courseLabel);
   const reason = typeof e.detail?.reason === 'string' ? e.detail.reason : '';

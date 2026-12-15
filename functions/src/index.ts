@@ -12,11 +12,12 @@ export { onUserCreate } from './authTrigger';
 export { beforeSignUp, beforeSignIn } from './signUpGate';
 export { setStaffAccess } from './staff';
 export { createStudent, setStudentAccess } from './students';
+export { checkStudentImport, importStudents } from './studentImport';
 export { deleteAccount } from './deleteAccount';
 export { createCohort, setCohortArchived, renameCohort } from './cohorts';
-export { createCourse, updateCourse, setCourseManagers } from './courses';
+export { createCourse, updateCourse, editCourse, deleteCourse, setCourseManagers } from './courses';
 export { createEnrollment, setEnrollmentActive } from './enrollments';
-export { createSession, updateSession, submitAttendance, deleteSession } from './sessions';
+export { createSession, updateSession, submitAttendance, clearAttendance, deleteSession } from './sessions';
 export {
   createRecording,
   setRecordingStatus,
@@ -38,6 +39,7 @@ export {
   giveMoreTime,
   setNotRequired,
 } from './coursework';
+export { createHandout, updateHandout, deleteHandout } from './handouts';
 export { startAttachmentUpload, finalizeAttachment, removeAttachment, getAttachmentUrl } from './attachments';
 export {
   startRecordingUpload,

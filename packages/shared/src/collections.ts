@@ -44,6 +44,9 @@ export const COLLECTIONS = {
   /** Grades as staff write them. Never student-readable; a grade reaches the
    *  student only as `submissions.returned`. */
   grades: 'grades',
+  /** Text and files a teacher posts to a class, outside any session or
+   *  assignment. The class's staff and, while it runs, its students. */
+  handouts: 'handouts',
   /** Attachments on their way in, keyed by file id: where the finished file
    *  goes and who sent it. Server-only; gone once finished or swept. */
   attachmentUploads: 'attachmentUploads',

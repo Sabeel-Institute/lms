@@ -301,7 +301,7 @@ const browser = await chromium.launch();
 const world = await seedWorld({ db, auth });
 const {
   STUDENT, DISABLED_STUDENT, DELETED_STUDENT, STUDENT_PASSWORD, missed, dueSoon, blocking, archived, LONG_COURSE_NAME, UNENROLLED,
-  HISTORY_ROW, HISTORY_ROW_MANAGED, PENDING_DATE, TO_GRADE, RULES_UNSEEN,
+  HISTORY_ROW, PENDING_DATE, TO_GRADE, RULES_UNSEEN,
 } = world;
 
 /**
@@ -1181,7 +1181,7 @@ const READ_ONLY_SCREENS = new Set([
   'notifications-none',
 ]);
 
-const STAFF_SCREENS = 63;
+const STAFF_SCREENS = 72;
 
 /**
  * A RECORDING GIVEN TO STUDENTS, as staff meet it: Progress with Given to
@@ -1292,6 +1292,35 @@ async function tourStaff(page, tag) {
   }, 'staff-deleted-sw-deleted');
   // The create sheet OPEN — a form that exists in no other state, and the one
   // affordance that is absent entirely on a native build.
+  // The import, at each of its steps: the file, the rows it was read into (a
+  // shouted name, a missing one, an address twice), and what will happen, with
+  // a name to settle and the courses to choose.
+  const openImport = async () => {
+    await tap(byId(page, 'tab-people'));
+    await tap(byId(page, 'students-import'));
+  };
+  const importPreview = async () => {
+    await openImport();
+    const chooser = page.waitForEvent('filechooser');
+    await tap(byId(page, 'import-choose'));
+    await (await chooser).setFiles({
+      name: 'Autumn sign-ups.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'Order,Billing email,Student name,Student email\n' +
+          '1,payer@example.com,ZAYNAB BINT MUHAMMAD AL-QURASHI,zaynab.alqurashi@example.com\n' +
+          `2,payer@example.com,Another Name,${STUDENT.email}\n` +
+          '3,payer@example.com,,noname@example.com\n' +
+          '4,payer@example.com,Zaynab Again,zaynab.alqurashi@example.com\n',
+      ),
+    });
+  };
+  await visit('students-import', openImport, 'import-choose');
+  await visit('students-import-preview', importPreview, 'import-problem-5');
+  await visit('students-import-review', async () => {
+    await importPreview();
+    await tap(byId(page, 'import-check'));
+  }, `import-rename-${STUDENT.email}`);
   await visit('students-add', async () => {
     await tap(byId(page, 'tab-people'));
     await tap(byId(page, 'students-add'));
@@ -1376,6 +1405,35 @@ async function tourStaff(page, tag) {
     await openCourse();
     await tap(byId(page, 'course-rename-open'));
   }, 'course-rename-save');
+  // The join link's sheet, and what Archive asks first.
+  await visit('course-join-link', async () => {
+    await openCourse();
+    await tap(byId(page, 'join-link-edit'));
+  }, 'join-link-save');
+  await visit('course-archive', async () => {
+    await openCourse();
+    await tap(byId(page, 'course-archive'));
+    await byId(page, 'archive-still-open').first().waitFor({ timeout: 20000 });
+  }, 'course-archive-confirm');
+  // Handouts: the list, one to read, changing it, and a new one.
+  const openHandouts = async () => {
+    await openCourse();
+    await tap(byId(page, 'nav-handouts'));
+  };
+  await visit('handouts', openHandouts, 'handout-Week 1 notes');
+  await visit('handout', async () => {
+    await openHandouts();
+    await tap(byId(page, 'handout-Week 1 notes'));
+  }, 'attachment-open-Week 1 notes.pdf');
+  await visit('handout-editing', async () => {
+    await openHandouts();
+    await tap(byId(page, 'handout-Week 1 notes'));
+    await tap(byId(page, 'handout-edit'));
+  }, 'handout-body');
+  await visit('handout-new', async () => {
+    await openHandouts();
+    await tap(byId(page, 'handout-new'));
+  }, 'handout-body');
   // The roster's picker, OPEN: the students who can be added, each a row — on
   // the long-named course, whose roster leaves some out.
   await visit('course-add-student', async () => {
@@ -1715,13 +1773,15 @@ async function tourManager(page, tag) {
   // shows "Courses you manage" where an admin sees every enrolment. None of
   // that renders in an admin's run, so none of it was ever photographed.
   await visit('people', () => tap(byId(page, 'tab-people')), 'students-add');
-  // Anchored on a history row in THEIR course: a manager's history is read
-  // through the `in`-pinned arm of the audit rule, which is the one that can
-  // fail closed — and a denial there is an empty card, not an error.
+  // Anchored on a history row in a course that is NOT theirs: every colleague
+  // sees a student's whole account history, and a denial is an empty card, not
+  // an error.
   await visit('student', async () => {
     await tap(byId(page, 'tab-people'));
     await tap(byId(page, `student-open-${STUDENT.email}`));
-  }, `student-history-${HISTORY_ROW_MANAGED}`);
+  }, `student-history-${HISTORY_ROW}`);
+  check(`${tag} names the student's courses the manager does not run`,
+    (await byId(page, 'student-other-courses').innerText().catch(() => '')).includes(LONG_COURSE_NAME));
   // The ledger, which a manager reads through a DIFFERENT rule arm than an
   // admin: theirs resolves a course lookup from the row, so it is the only one
   // that can fail closed — and it did, silently, as an empty roster. A denial
@@ -1754,7 +1814,7 @@ async function tourManager(page, tag) {
     `${counter.seen}/${MANAGER_SCREENS}`);
 }
 
-const STUDENT_SCREENS = 19;
+const STUDENT_SCREENS = 21;
 
 async function tourStudent(page, tag) {
   const counter = { seen: 0 };
@@ -1848,6 +1908,17 @@ async function tourStudent(page, tag) {
     await tap(byId(page, 'myclass-Hikam Foundations'));
     await tap(byId(page, 'class-tab-assignments'));
   }, 'class-work-Memorize the first hikma');
+  await visit('class-handouts', async () => {
+    await tap(byId(page, 'tab-classes'));
+    await tap(byId(page, 'myclass-Hikam Foundations'));
+    await tap(byId(page, 'class-tab-handouts'));
+  }, 'handout-Week 1 notes');
+  await visit('class-handout', async () => {
+    await tap(byId(page, 'tab-classes'));
+    await tap(byId(page, 'myclass-Hikam Foundations'));
+    await tap(byId(page, 'class-tab-handouts'));
+    await tap(byId(page, 'handout-Week 1 notes'));
+  }, 'attachment-open-Week 1 notes.pdf');
   // A student's More is a different sheet: no audit row, and a password reset
   // staff do not get.
   await visit('more', () => tap(byId(page, 'tab-more')), 'more-password');

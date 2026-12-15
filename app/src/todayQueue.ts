@@ -15,6 +15,7 @@ import {
   type CourseworkTally,
   type RecordingDoc,
   type SessionDoc,
+  registerMissing,
 } from '@sabeel/shared';
 
 export type TodayKind = 'attendance' | 'recording' | 'publish' | 'closing' | 'grading';
@@ -250,7 +251,7 @@ export function buildTodayQueue({
       date: s.date,
     };
 
-    if (s.attendanceSubmittedAt === null && met >= 0) {
+    if (registerMissing(s, today)) {
       out.push({
         ...base,
         key: `att-${s.id}`,

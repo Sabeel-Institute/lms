@@ -14,6 +14,7 @@ import {
   SectionTitle,
   useAddAction,
 } from '../components/ui';
+import { ArchiveAction } from '../components/ArchiveAction';
 import { RenameAction } from '../components/RenameAction';
 import {
   createCourse,
@@ -96,8 +97,6 @@ export function CoursesScreen({
   const cohort = cohortState.value;
   const coursesState = useCoursesInCohortState(cohortId);
   const courses = coursesState ?? NO_COURSES;
-  const { active: busy, run: once } = useOneAtATime();
-  const [error, setError] = useState<string | null>(null);
   const archived = cohort?.archived ?? false;
   /*
    * Archived courses at the bottom, closed — finished classes are history,
@@ -107,16 +106,6 @@ export function CoursesScreen({
    */
   const current = archived ? courses : courses.filter((c) => c.effectiveActive);
   const past = archived ? [] : courses.filter((c) => !c.effectiveActive);
-
-  const run = (key: string, fn: () => Promise<void>) =>
-    once(key, async () => {
-      setError(null);
-      try {
-        await fn();
-      } catch (e) {
-        setError(errorText(e));
-      }
-    });
 
   // A URL can name a cohort that does not exist. Say so rather than rendering a
   // settings card and an add-a-course form for nothing — the server would
@@ -152,7 +141,6 @@ export function CoursesScreen({
         </>
       }
     >
-      {error ? <Notice tone="error">{error}</Notice> : null}
       {archived ? (
         <Notice tone="info">
           This cohort is archived, so every course in it is inactive regardless of its own
@@ -188,9 +176,6 @@ export function CoursesScreen({
       {/* Below the list: the courses are what this page is opened for. */}
       <SectionTitle>Settings</SectionTitle>
       <Card>
-        {/* State the blast radius rather than gating it behind a confirm:
-            archiving is the SAFE action in this product, and obstructing the
-            safe action is how people learn to click through warnings. */}
         {/* Only on the way IN: the notice above already explains the archived
             state, and saying it twice reads as a stutter. */}
         {/* The blast radius only when there IS one — "also turns off 0 courses"
@@ -206,15 +191,15 @@ export function CoursesScreen({
               : `Archiving also turns off ${courseLabel(courses.length)} in this cohort. It is reversible.`}
           </Text>
         )}
-        <Button
-          testID="cohort-archive"
-          label={archived ? 'Reactivate cohort' : 'Archive cohort'}
-          variant="secondary"
-          busy={busy === 'archive'}
-          onPress={() =>
-            void run('archive', () => setCohortArchived({ cohortId, archived: !archived }))
-          }
-        />
+        {coursesState === null ? null : (
+          <ArchiveAction
+            testID="cohort-archive"
+            what="cohort"
+            archived={archived}
+            classes={courses}
+            onSetArchived={(next) => setCohortArchived({ cohortId, archived: next })}
+          />
+        )}
       </Card>
     </Screen>
   );

@@ -219,6 +219,29 @@ the day everyone moves.
 
 ## Decision log
 
+- 2026-12-15 — **Join links, handouts, People, the import, empty deletions and
+  archive confirmations, in one batch** (issues #136 to #141; Faisal: all in
+  one go). Where the issues left a choice:
+  - The import's sheet never says the class; staff choose the courses in the
+    app, for everyone on the list (Faisal, 2026-12-15, replacing #137's first
+    text). Each request carries a few students, so a file of 500 outlives no
+    timeout and a run cut short carries on; a student is created, emailed and
+    enrolled by the same code as the single form.
+  - What every teacher sees of a student (classes now, first sign-in) is kept
+    on `students/{uid}` by the server, because the rules cannot show a teacher
+    half of another class's enrolment.
+  - Nobody deletes a class or session with anything in it, admins included:
+    the cascade an admin's session deletion ran is gone. An import or a
+    register made by mistake is undone first, then the empty thing deleted.
+  - An archived class's handouts close to students even where its recordings
+    stay open: the setting is about recordings students still owe.
+
+  **To release, in this order:** `firestore.indexes.json`, the rules and the
+  Functions; `node scripts/backfill-student-facts.mjs --yes`;
+  `npm run check:documents`; then the web app and the phones. The People screens
+  read `classes` on every student, so the web app must not go first. Phones not
+  yet updated cannot rename a class in between.
+
 - 2026-11-26 — **The audit history names things; it never shows an id**
   (Faisal, 2026-11-26: "make some good decisions and let me know"). Each entry
   keeps what every id it touched was called when the change was made

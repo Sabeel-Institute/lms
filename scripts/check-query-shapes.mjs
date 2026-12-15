@@ -180,11 +180,22 @@ const shapes = [
     () =>
       db.collection('auditLog').where('actorUid', '==', ID).orderBy('at', 'desc').limit(AUDIT_PAGE),
   ],
-  // A student's history, on their page. The admin reads it by the student
-  // alone; a manager's read is pinned to the courses they run, because the
+  // A student's history, on their page: the actions on their account, the same
+  // read for every staff member. Then their workbook's, which an admin reads by
+  // the student alone and a manager pinned to the courses they run, because the
   // manager arm of the audit rule resolves a course lookup from each row.
   [
-    "auditLog — one student's history (admin)",
+    "auditLog — one student's account history",
+    () =>
+      db
+        .collection('auditLog')
+        .where('targets.studentUid', '==', ID)
+        .where('action', 'in', ['createStudent', 'createEnrollment'])
+        .orderBy('at', 'desc')
+        .limit(AUDIT_PAGE),
+  ],
+  [
+    "auditLog — one student's history (admin's workbook)",
     () =>
       db
         .collection('auditLog')

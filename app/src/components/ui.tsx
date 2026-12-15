@@ -1137,6 +1137,74 @@ export function Chips<T extends string>({
 }
 
 /**
+ * Filters that work together: each chip is on or off by itself, and a list
+ * shows what passes every one that is on. `Chips` is one choice of several.
+ */
+export function FilterChips<T extends string>({
+  on,
+  options,
+  testIdPrefix,
+  onChange,
+}: {
+  on: ReadonlySet<T>;
+  options: { value: T; label: string }[];
+  testIdPrefix: string;
+  onChange: (on: ReadonlySet<T>) => void;
+}) {
+  return (
+    <View style={styles.chips}>
+      {options.map((o) => {
+        const isOn = on.has(o.value);
+        return (
+          <Pressable
+            key={o.value}
+            testID={`${testIdPrefix}-${o.value}`}
+            accessibilityRole="checkbox"
+            aria-checked={isOn}
+            accessibilityLabel={o.label}
+            onPress={() => {
+              const next = new Set(on);
+              if (!next.delete(o.value)) next.add(o.value);
+              onChange(next);
+            }}
+            style={[styles.chip, isOn ? styles.chipOn : null]}
+          >
+            <Text style={[styles.chipText, isOn ? styles.chipTextOn : null]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A list's search: it narrows as you type, so its label is inside it and there is no button. */
+export function SearchField({
+  label,
+  value,
+  onChangeText,
+  testID,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (v: string) => void;
+  testID?: string;
+}) {
+  return (
+    <TextInput
+      testID={testID}
+      accessibilityLabel={label}
+      placeholder={label}
+      placeholderTextColor={t.text.muted}
+      value={value}
+      onChangeText={onChangeText}
+      autoCapitalize="none"
+      autoCorrect={false}
+      style={[inputLook.box, styles.search]}
+    />
+  );
+}
+
+/**
  * A two-or-three way switch between views of the same subject.
  *
  * Not navigation: every segment is the same screen showing a different slice,
@@ -1460,6 +1528,7 @@ export function SwitchRow({
 }
 
 const styles = StyleSheet.create({
+  search: { marginTop: spacing(3), marginBottom: spacing(2) },
   canvas: { flex: 1, backgroundColor: t.bg.canvas },
   content: {
     padding: spacing(5),

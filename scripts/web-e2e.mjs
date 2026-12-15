@@ -2309,6 +2309,84 @@ await tap(admin, 'session-delete-confirm');
 const gGone = await until(() => readCollection('sessions'), (docs) => !docs.some((d) => d.fields.title?.stringValue === 'Session G'), 30000);
 check('Session G and its recording are removed again', !gGone.some((d) => d.fields.title?.stringValue === 'Session G'));
 
+// ------------------------------------------ a class's link and its handouts --
+console.log('\nJoin link, handouts and an import');
+const JOIN = 'https://us02web.zoom.us/j/81234567890?pwd=e2e';
+await openHikam(mgr);
+await tap(mgr, 'join-link-add');
+await mgr.getByTestId('join-link').fill(JOIN);
+await tap(mgr, 'join-link-save');
+await mgr.getByTestId('join-link-copy').waitFor({ timeout: 20000 });
+await goHome(student);
+await tap(student, 'tab-classes');
+await tap(student, 'myclass-Hikam Foundations');
+await student.getByTestId('join-class').waitFor({ timeout: 20000 });
+// What opens is what the teacher typed: the page a student would land on.
+await student.evaluate(() => { window.open = (url) => { window.openedUrl = String(url); return null; }; });
+await tap(student, 'join-class');
+check('a student’s Join class opens the link their teacher added', (await student.evaluate(() => window.openedUrl)) === JOIN);
+
+await tap(mgr, 'nav-handouts');
+await tap(mgr, 'handout-new');
+await mgr.getByTestId('handout-title').fill('Week 1 notes');
+const handoutFile = mgr.waitForEvent('filechooser');
+await tap(mgr, 'attachments-add-handout');
+await (await handoutFile).setFiles({ name: 'Notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF') });
+await mgr.getByText('Notes.pdf').first().waitFor({ timeout: 30000 });
+await tap(mgr, 'handout-save');
+await until(() => readCollection('handouts'), (docs) => docs.length === 1, 30000);
+await tap(student, 'class-tab-handouts');
+await tap(student, 'handout-Week 1 notes');
+await student.getByTestId('attachment-open-Notes.pdf').waitFor({ timeout: 20000 });
+check('a student opens the handout their teacher posted, and finds its file', (await screenTitle(student)) === 'Week 1 notes');
+
+// An import, by the teacher: a billing address beside the student's, a name in
+// capitals, an address twice, a row with no address, and an account that is
+// already there under another name.
+const IMPORTED = 'maryam.import@example.com';
+await goHome(mgr, 0);
+await tap(mgr, 'tab-people');
+await tap(mgr, 'students-import');
+const sheetChooser = mgr.waitForEvent('filechooser');
+await tap(mgr, 'import-choose');
+await (await sheetChooser).setFiles({
+  name: 'sign-ups.csv',
+  mimeType: 'text/csv',
+  buffer: Buffer.from(
+    'Order,Billing email,Full name,Student email\n' +
+      `1,payer@example.com,MARYAM IMPORT,${IMPORTED}\n` +
+      '2,payer@example.com,Fatima Renamed,fatima@example.com\n' +
+      `3,payer@example.com,Maryam Import,${IMPORTED}\n` +
+      '4,payer@example.com,No Address,\n',
+  ),
+});
+await mgr.getByTestId('import-row-2').waitFor({ timeout: 20000 });
+check('the import takes the student’s address, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
+check('a row with no address says so', await shows(mgr, 'import-problem-5'));
+await mgr.getByTestId('import-name-2').fill('Maryam Import');
+await tap(mgr, 'import-check');
+await mgr.getByTestId('import-rename-fatima@example.com').waitFor({ timeout: 20000 });
+const beforeImport = await readCollection('students');
+check('checking creates nobody', !beforeImport.some((d) => d.fields.email?.stringValue === IMPORTED));
+await tap(mgr, 'import-keep-fatima@example.com');
+await tap(mgr, 'import-course-Hikam Foundations');
+await tap(mgr, 'import-start');
+await mgr.getByTestId('import-created').waitFor({ timeout: 60000 });
+const imported = (await readCollection('students')).filter((d) => d.fields.email?.stringValue === IMPORTED);
+check('the import makes one account, under the name as it was corrected',
+  imported.length === 1 && imported[0].fields.displayName.stringValue === 'Maryam Import');
+check('…keeps the name they were told to keep',
+  (await readCollection('students')).some((d) => d.fields.email?.stringValue === 'fatima@example.com' && d.fields.displayName.stringValue !== 'Fatima Renamed'));
+const importedUid = imported[0]?.name.split('/').pop();
+check('…and enrols the new student in the course chosen',
+  (await readCollection('enrollments')).some((d) => d.fields.studentUid?.stringValue === importedUid && d.fields.active?.booleanValue));
+await shot(mgr, '15b-import-done');
+// Out of the class again, so the rosters counted below are the ones they name.
+await openHikam(admin);
+await tap(admin, `roster-remove-${IMPORTED}`);
+await tap(admin, `roster-remove-confirm-${IMPORTED}`);
+await admin.getByTestId(`roster-remove-${IMPORTED}`).waitFor({ state: 'detached', timeout: 20000 });
+
 // ------------------------------------------------------- attendance report --
 console.log('\nAttendance report');
 await openHikam(admin);
@@ -3308,6 +3386,10 @@ const courseState = async () =>
 
 await openHikam(admin);
 await tap(admin, 'course-archive');
+// Asked first: a tap on Archive alone changes nothing.
+await admin.getByTestId('course-archive-confirm').waitFor({ timeout: 10000 });
+check('Archive asks before it closes a course', (await courseState())['Hikam Foundations'].eff === true);
+await tap(admin, 'course-archive-confirm');
 await admin.waitForTimeout(2500);
 let s = await courseState();
 check(
@@ -3347,6 +3429,7 @@ await goHome(admin, 0);
 await tap(admin, 'tab-courses');
 await tap(admin, 'cohort-open-Autumn 2026');
 await tap(admin, 'cohort-archive');
+await tap(admin, 'cohort-archive-confirm');
 await admin.waitForTimeout(3000);
 s = await courseState();
 check(
@@ -3365,6 +3448,7 @@ await shot(admin, '19-cohort-archived');
 // button has already flipped to Reactivate without a reload. Tapping the same
 // testID twice is the assertion that it did.
 await tap(admin, 'cohort-archive');
+await tap(admin, 'cohort-archive-confirm');
 await admin.waitForTimeout(3000);
 s = await courseState();
 check(
@@ -3772,6 +3856,7 @@ console.log('\nThe deadline');
 // the student and the audio.
 await openHikam(admin);
 await tap(admin, 'course-archive');
+await tap(admin, 'course-archive-confirm');
 await admin.waitForTimeout(2500);
 
 /*

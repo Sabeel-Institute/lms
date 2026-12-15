@@ -354,8 +354,9 @@ Tap **Classes** in the navigation to see the classes you're enrolled in — each
 one shows your attendance and your assignments at a glance. Classes that have
 finished wait in a closed **Finished** section at the bottom; tap it to open it.
 
-Tap a class to open its page. A line at the top says what you owe in it, and it
-has two tabs:
+Tap a class to open its page. Where the class meets online, **Join class** at
+the top opens the meeting: the same link every week. A line below says what you
+owe in the class, and it has three tabs:
 
 - **Sessions** — **your own attendance**. At the top, one line counts the
   meetings you were **present** for, **absent** from, and **excused** from.
@@ -365,6 +366,9 @@ has two tabs:
 - **Assignments** — every assignment in the class and where it stands: to do,
   handed in, returned with its grade, or missed, under a line counting what you
   handed in and what you missed.
+- **Handouts** — what your teacher gave the class to keep: notes, readings,
+  files, newest first. Tap one to read it and open its files. They're there
+  for as long as the class runs and you're in it.
 
 Two things this page is not: it isn't where you play a recording (that's
 **To do**), and it never shows anyone else's attendance or work.
@@ -396,7 +400,7 @@ added.
 
 ## 1.9 Notifications
 
-The app can send you five kinds of message, and no more. Tap **More**, then
+The app can send you six kinds of message, and no more. Tap **More**, then
 **Notifications**, to turn any of them off:
 
 - **A recording is ready for me** — when a recording is opened to you, because
@@ -411,10 +415,11 @@ The app can send you five kinds of message, and no more. Tap **More**, then
   handed it in.
 - **Work returned** — when your teacher returns your work, asks for another
   try, or changes a grade they returned.
+- **New handouts** — when your teacher posts a handout to your class.
 
 All of them start switched on. There's deliberately no message *after*
 something closes: by then there'd be nothing you could do about it. **Tapping a
-message opens what it's about** — the recording or the assignment. On the
+message opens what it's about** — the recording, the assignment or the handout. On the
 website, the tap brings forward the tab you already have open and goes there, or
 opens a new tab if none is. On an
 Android phone the app's messages are listed as **Class alerts and deadlines** in
@@ -522,10 +527,9 @@ Open a cohort to see **its courses**, and open a course to work with it.
 Archived courses wait in a closed **Archived** section at the bottom; tap the
 heading to open it. The same goes for **Your courses**, a manager's list.
 Shaping the structure is for **admins only**: the **pencil** beside the cohort's
-name renames it, and **Settings**, under the courses, archives it — the same
-way a course is renamed and archived from the course page. Archiving a cohort
-turns off every course in it; reactivating puts each course back to the setting
-it had.
+name renames it, and **Settings**, under the courses, archives it. Archiving a
+cohort turns off every course in it; reactivating puts each course back to the
+setting it had.
 
 <div class="pair">
 <figure class="ph"><img src="manual/img/14-courses-phone.png" alt="Courses in a cohort on a phone"><figcaption>On a phone</figcaption></figure>
@@ -539,11 +543,18 @@ The **course page** is your dashboard for that course:
 <figure class="wd"><img src="manual/img/15-course-detail-desktop.png" alt="Course detail on a computer"><figcaption>On a computer</figcaption></figure>
 </div>
 
-- **Sessions**, **Assignments**, **Attendance report** and **Audit history**
-  are rows at the top, each opening that part of the course: the meetings,
-  where attendance and recordings live (Section 2.4); the assignments, written
-  and posted (Section 2.14), graded and returned (Section 2.15); attendance and
-  catch-up across the whole course (Section 2.9); and the course's history.
+- The **pencil** beside the course's name renames it, everywhere it is shown.
+- **Join class** opens the course's online meeting, for you and for its
+  students alike. **Add a Join class link** puts it there: paste the link your
+  meeting keeps from week to week, which must start with `https://`. The
+  **pencil** beside it changes or removes it, and the icon before that copies
+  it. An archived course shows none.
+- **Sessions**, **Assignments**, **Handouts**, **Attendance report** and
+  **Audit history** are rows, each opening that part of the course: the
+  meetings, where attendance and recordings live (Section 2.4); the
+  assignments, written and posted (Section 2.14), graded and returned
+  (Section 2.15); what you give the class to keep (Section 2.16); attendance
+  and catch-up across the whole course (Section 2.9); and the course's history.
   **Sessions** carries the course's listening at a glance — *N required · not
   complete · missed* — and **Assignments** counts what is posted, waiting to be
   graded, past due and missed.
@@ -564,12 +575,14 @@ The **course page** is your dashboard for that course:
   *disabled*, until you untick them.
 - **Settings** (admins), at the bottom: **Keep recordings open when archived**
   decides whether an archived course's recordings stay open to the students they
-  were required of, and **Archive course** ends the term. A recording whose due
+  were required of, and **Archive course** ends the term. It asks first, and
+  says what is still open: recordings students can play now, assignments still
+  taking work, registers not taken. A course with nothing in it yet offers
+  **Delete instead** there (Section 3.4). A recording whose due
   date came while the course was archived with its recordings closed reads
   *Closed* in every ledger and workbook, never *Missed*, even after the course
-  is opened again: its students could not play it. The **pencil** beside
-  the course's name renames it. A manager's own course page has neither
-  Managers nor Settings.
+  is opened again: its students could not play it. A manager's own course page
+  has neither Managers nor Settings.
 
 ## 2.4 Sessions, attendance, and adding a recording
 
@@ -592,6 +605,13 @@ gone); change it to whatever suits. You can't *move* it into the past, and you
 can move it forward later to reopen a session for someone who needs longer.
 Everything else about a closed session stays editable — fix a title or a date on
 a session whose due date has passed and the date simply stays as it is.
+
+**A session made by mistake** can be deleted while it is empty: open it, tap the
+**pencil**, then **Delete session**. Once its attendance is taken or it has a
+recording it can't be. If the attendance itself was the mistake, **Clear
+attendance**, under the register, takes it back: the session returns to
+*Attendance not taken*, the marks come off the students' own pages, and the
+history keeps what they were. It is offered until the session has a recording.
 
 The **course name under the heading is a link** — on the sessions list, on a
 session, and on the attendance report. Tap it to go straight back to the course.
@@ -977,10 +997,15 @@ something is narrowing the list and puts everything back.
 **People** holds both populations. Admins get a **Students / Staff** switch above
 the list; managers see the student directory and no switch, because approving
 staff isn't theirs to do. The directory is the whole institute for every staff
-member — a manager can look someone up before enrolling them, which they could
-not do if the list were cut to the courses they already run. What a manager
-cannot see is anyone's *progress* outside their own courses: open a student and
-the page shows only the courses that manager runs.
+member, and each row names the courses the student is in now, whoever runs
+them. What a manager cannot see is anyone's *progress* outside their own
+courses.
+
+**Search** by any part of a name. Two filters sit under it: **Not in any class**,
+for students enrolled in nothing now, and **Never signed in**, for students who
+have not used their account yet, who may need their password link again. Both
+narrow the **Disabled** and **Deleted** sections too. The staff list has the
+same search.
 
 To add a student, tap the **+**, enter their **full name** and **email**,
 optionally **enrol them in a course** right away, and tap **Create account**. The
@@ -995,8 +1020,39 @@ Android app it is simply absent. This is a store
 requirement rather than a limitation we chose, and it only affects *creating* —
 changing roles, disabling an account and enrolling someone all work everywhere.
 
-The list itself is just for finding someone. **Tap a student to open their
-page**, where everything about them lives. Students you've disabled move out of
+### Import students from a spreadsheet
+
+To add many at once, tap the **table** icon beside the **+**, on the website, and
+choose an Excel (`.xlsx`) or `.csv` file. The sheet needs two things, each
+student's **name** and **email**; other columns are ignored.
+
+1. **Check the list.** The app reads the headings and picks the name and email
+   columns. If it picked wrongly (a payer's billing address beside the
+   student's, say), choose the right one above the list. A name in two columns,
+   first and last, can be joined. Below is every student it read: correct a
+   name or an address where it stands, **×** leaves a row out, and
+   **Fix the capitals** tidies names typed all in capitals. A row with no name, no
+   address, or an address that isn't one says so. An address there twice is
+   kept once, and two people may share a name: the address is what tells
+   students apart.
+2. **Check what will happen.** Nothing is created yet. The app says how many
+   accounts are new and who already has one. Where an account's name differs
+   from the sheet's, choose for each: **keep** the name it has, **update** it
+   to the sheet's, or type another. Two buttons answer for all of them at once.
+   An address that belongs to staff or to a disabled student is left out, with
+   the reason.
+3. **Choose their courses**, one, several or none, and start. New students get
+   an account and the email to set their password; everyone on the list is
+   enrolled in each course you ticked. The page says what was done, and for
+   anyone it could not finish, why. Running the same sheet again creates nothing
+   twice.
+
+A manager can import into the courses they manage. One file holds up to 500
+students.
+
+### Finding someone
+
+**Tap a student to open their page**, where everything about them lives. Students you've disabled move out of
 the main list into a **Disabled** section at the bottom — tap the heading to
 open it.
 
@@ -1024,17 +1080,18 @@ Below that are **the courses they're in**. Tap one to open that student's
 progress for it.
 
 If you're a **manager**, this lists the courses *you* manage — it's headed
-**Courses you manage** to say so. You aren't shown classes you don't run, so
-treat it as your view of the student rather than their whole record. An admin
-sees every course.
+**Courses you manage** to say so — and one line under it names the others they
+are in, without their progress there. An admin sees every course.
+
+A student who has never signed in has a line saying so.
 
 **History**, at the bottom, is the student's record from the day the account
-was created: when it was made and by whom, then every enrolment, removal and
-return, and every time the account was disabled or re-enabled — each with who
-did it and when, in the institute's time. It is read from the same audit
-history admins see (Section 3.3), so nothing here is a second record. A manager's
-list covers the courses they manage; account changes are admin-only, and an
-admin sees everything.
+was created: when it was made and by whom, their first sign-in, then every
+enrolment, removal and return, every password link sent, every change of name,
+and every time the account was disabled or re-enabled — each with who did it
+and when, in the institute's time. It is read from the same audit history admins
+see (Section 3.3), so nothing here is a second record. Every member of staff
+sees all of it; what happened *inside* a course stays with the people who run it.
 
 ---
 
@@ -1280,6 +1337,21 @@ grade can be changed but not removed; **Undo** puts back what they have.
 
 ---
 
+## 2.16 Handouts
+
+A **handout** is something for the class to keep: notes, a reading list, a
+worksheet with nothing to hand in. Open the course, then **Handouts**, and tap
+**+**. Give it a title, then some text, up to ten files, or both, and tap
+**Post**. Everyone in the class finds it under **Handouts** on their class's
+page, newest first, and gets one message, unless they switched those off.
+
+The **pencil** on a handout changes it, and **Delete** at the bottom of that page
+removes it and its files. Changing one sends no message. A student who joins
+later sees every handout; one who leaves sees none. When the course is archived
+its handouts close to students, and stay readable to you.
+
+---
+
 # Part 3 — For admins
 
 ## 3.1 Approving staff
@@ -1375,8 +1447,20 @@ The app is built around **reversible** actions:
 - **Stop taking work** on an assignment rather than deleting it; a teacher can
   delete one only while no student has started it.
 
-Permanent deletion exists, but it's deliberately admin-only, asks for strong
-confirmation, and is audited. Reach for disable, unpublish, or archive first.
+Archiving a course or a cohort asks first and says what in it is still open;
+reactivating asks in one line.
+
+Permanent deletion of anything with a record behind it is deliberately
+admin-only, asks for strong confirmation, and is audited. Reach for disable,
+unpublish, or archive first.
+
+**Something made by mistake can be deleted while it is empty.** A course is empty
+while no attendance was taken in it and it has no recording, assignment or
+handout: **Archive course** then offers **Delete instead**, which removes the
+course, its sessions and its enrolments. The students' accounts stay, and their
+history says they left it. A session is empty while it has neither attendance
+nor a recording, and its teacher can delete it (Section 2.4). Once there is
+something in it, archive it.
 
 **Deleting an account** is for a request to delete someone's data (the privacy
 policy's "Deleting your account"). On the website, an admin first **disables**
@@ -1401,10 +1485,15 @@ where their record can still be opened and exported. It cannot be undone.
 | **Slow down or speed up** | Choose the speed beside the times on the player. |
 | **Mark something done** | Press play once, then **Mark complete** at the bottom of the player. |
 | **See my attendance for a class** | **Classes** → tap the class. |
+| **Join a class online** | **Classes** → tap the class → **Join class**. |
+| **Find the notes my teacher shared** | **Classes** → tap the class → **Handouts**. |
 | **Set my student password** | Open the emailed link, or tap **Email me a password link** on sign-in. |
 | **Hand in an assignment** | **To do** → the assignment → write your answer and/or add files with the paperclip → **Hand in**. |
 | **Change what I handed in** | Open it → **Take back** (until the due date, and before it is returned) → change it → **Hand in**. |
 | **See my grade** | It appears on the assignment once your teacher returns it. |
+| **Add the class's Zoom link** *(staff)* | Course → **Add a Join class link** → paste it → **Save**. |
+| **Give the class notes or files** *(staff)* | Course → **Handouts** → **+** → title, text or files → **Post**. |
+| **Undo a register taken by mistake** *(staff)* | Session → **Clear attendance** (before it has a recording). |
 | **Add a session** *(staff)* | Course → **Sessions** → **+** → title + date → **Create session**. |
 | **Take attendance** *(staff)* | Session → mark Present / Absent / Excused → **Submit attendance**. |
 | **Add a recording** *(staff)* | Open the session → **Import from Zoom** → tick files or a quick pick → **Import**. Or **Upload files…** → choose → **Upload N files**. |
@@ -1428,6 +1517,8 @@ where their record can still be opened and exported. It cannot be undone.
 | **Approve a new teacher** *(admin)* | **People** → **Staff** → **Approve as manager / admin**. |
 | **Give a manager a course** *(admin)* | Course page → **Managers** → add them. |
 | **Create a student** *(staff)* | On the website: **People** → **+** → name + email → **Create account**. |
+| **Create many students at once** *(staff)* | On the website: **People** → the **table** icon → choose the spreadsheet. |
+| **Find who has not signed in yet** *(staff)* | **People** → **Never signed in**. |
 | **See who changed what** *(admin)* | **More** → **Audit history**. |
 
 ## Troubleshooting
@@ -1478,6 +1569,24 @@ publishing again; the card on the session says so.
 
 The changes you would notice, newest release first. Fixes for things that
 looked or behaved wrong are listed too, so you know a problem you met is gone.
+
+## 1.5.0 — December 2026
+
+- **Join class.** A course can hold the link to its online meeting, and
+  students open it from the top of the class's page.
+- **Handouts.** Teachers give a class notes and files to keep; students find
+  them in a new tab on the class's page, with a message when one is posted.
+- **Import students from a spreadsheet**, on the website: check the list, settle
+  the names that differ, choose their courses, and they are created and
+  enrolled together.
+- **People** can be searched by name and narrowed to students in no class or who
+  have never signed in, and each row names the courses a student is in.
+- **A student's page** shows every teacher all the courses they are in now, when
+  they first signed in, and the whole history of their account.
+- **Teachers can rename their own courses.**
+- **Archiving asks first**, and says what is still open.
+- **A course or session made by mistake can be deleted** while nothing is in it,
+  and a register taken by mistake can be cleared until there is a recording.
 
 ## 1.4.0 — December 2026
 

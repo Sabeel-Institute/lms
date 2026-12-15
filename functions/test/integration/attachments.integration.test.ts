@@ -361,7 +361,7 @@ describe('a teacher’s files on an assignment not yet saved', () => {
     const save = (data: Record<string, unknown>) =>
       as(TEACHER, 'manager', { courseId, ...fields(), ...data }).then((req) => createCoursework.run(req));
     await expect(save({ id: reserved() })).rejects.toThrow(/held must list/);
-    await expect(save({ id: 'courses/x', held: [] })).rejects.toThrow(/not an assignment id/);
+    await expect(save({ id: 'courses/x', held: [] })).rejects.toThrow(/not one a form can reserve/);
     await expect(save({ id: reserved(), held: ['../uploads'] })).rejects.toThrow(/held must list/);
     await expect(save({ id: reserved(), held: Array.from({ length: 11 }, reserved) })).rejects.toThrow(/held must list/);
     expect((await db().collection(COLLECTIONS.coursework).get()).size).toBe(1);

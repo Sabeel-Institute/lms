@@ -62,7 +62,7 @@ async function account(email: string, role: Role, status: UserStatus = 'active',
   await getAuth().setCustomUserClaims(user.uid, { role, status });
   if (role === 'student') {
     await db().collection(COLLECTIONS.students).doc(user.uid).set({
-      displayName: email.split('@')[0], email, role, status, createdAt: 1, createdBy: ADMIN,
+      displayName: email.split('@')[0], email, role, status, createdAt: 1, createdBy: ADMIN, classes: {},
     });
   } else {
     await db().collection(COLLECTIONS.staffUsers).doc(user.uid).set({
@@ -261,7 +261,7 @@ describe('sendPasswordLink, from a student’s page', () => {
   it('never sends one to staff, or to a disabled student', async () => {
     const teacher = await account('teacher@oursabeel.com', 'manager');
     await db().collection(COLLECTIONS.students).doc(teacher).set({
-      displayName: 'x', email: 'teacher@oursabeel.com', role: 'student', status: 'active', createdAt: 1, createdBy: ADMIN,
+      displayName: 'x', email: 'teacher@oursabeel.com', role: 'student', status: 'active', createdAt: 1, createdBy: ADMIN, classes: {},
     });
     expect(await refusal(sendPasswordLink.run(await as(ADMIN, 'admin', { uid: teacher })))).toMatch(/Staff sign in with Google/);
     const gone = await account('gone@pl.example', 'student', 'disabled');

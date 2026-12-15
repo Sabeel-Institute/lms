@@ -8,7 +8,10 @@ import { idTokenFor } from './emulatorToken';
 import { createEnrollment, setEnrollmentActive } from '../../src/enrollments';
 import { clearCompletionOverride, overrideCompletion } from '../../src/overrides';
 import { giveRecording, takeBackRecording } from '../../src/given';
-import { createSession, deleteSession, submitAttendance, updateSession } from '../../src/sessions';
+import { editCourse } from '../../src/courses';
+import { createHandout, deleteHandout, updateHandout } from '../../src/handouts';
+import { importStudents } from '../../src/studentImport';
+import { clearAttendance, createSession, deleteSession, submitAttendance, updateSession } from '../../src/sessions';
 import {
   editRecordingMedia,
   removeRecordingMedia,
@@ -77,6 +80,7 @@ const SESSION = 'session-theirs';
 const RECORDING = 'recording-theirs';
 const STUDENT = 'student-theirs';
 const COURSEWORK = 'coursework-theirs';
+const HANDOUT = 'handout-theirs';
 
 const req = async (uid: string, role: 'manager' | 'admin', data: unknown): Promise<CallableRequest> =>
   ({
@@ -152,6 +156,16 @@ async function seed() {
       updatedAt: Date.now(),
       editedAt: null,
     }),
+    d.collection(COLLECTIONS.handouts).doc(HANDOUT).set({
+      courseId: THEIRS,
+      cohortId: 'cohort1',
+      title: 'Notes',
+      body: 'Read this',
+      files: {},
+      createdAt: 1,
+      createdBy: OWNER,
+      updatedAt: 1,
+    }),
     d.collection(COLLECTIONS.submissions).doc(`${STUDENT}_${COURSEWORK}`).set({
       studentUid: STUDENT,
       courseworkId: COURSEWORK,
@@ -214,7 +228,7 @@ const SCOPED: Array<{
   data: unknown;
   /**
    * Who the legitimate caller is. A manager of the class for everything except
-   * `deleteSession`, which layers `requireAdmin` on top — so no manager passes
+   * `deleteCoursework` on work a student has started, which layers `requireAdmin` on top — so no manager passes
    * it, and the scope check there is the floor under an admin-only action rather
    * than the gate. The manager denial for that row is over-determined and the
    * row is kept anyway: it is a call site, and a reader counting them will look.
@@ -230,7 +244,13 @@ const SCOPED: Array<{
   { name: 'createSession', call: (r) => createSession.run(r), data: { courseId: THEIRS, date: '2099-03-01', title: 'New', dueDate: '2099-04-01' } },
   { name: 'updateSession', call: (r) => updateSession.run(r), data: { sessionId: SESSION, title: 'Renamed' } },
   { name: 'submitAttendance', call: (r) => submitAttendance.run(r), data: { sessionId: SESSION, attendance: { [STUDENT]: 'present' } } },
-  { name: 'deleteSession', call: (r) => deleteSession.run(r), data: { sessionId: SESSION }, owner: 'admin' },
+  { name: 'deleteSession', call: (r) => deleteSession.run(r), data: { sessionId: SESSION } },
+  { name: 'clearAttendance', call: (r) => clearAttendance.run(r), data: { sessionId: SESSION, submittedAt: 1 } },
+  { name: 'editCourse', call: (r) => editCourse.run(r), data: { courseId: THEIRS, name: 'Renamed' } },
+  { name: 'importStudents', call: (r) => importStudents.run(r), data: { students: [{ email: `import-${Date.now()}@example.com`, name: 'New Student', renameFrom: null }], courseIds: [THEIRS] } },
+  { name: 'createHandout', call: (r) => createHandout.run(r), data: { courseId: THEIRS, title: 'New', body: 'Read this' } },
+  { name: 'updateHandout', call: (r) => updateHandout.run(r), data: { handoutId: HANDOUT, title: 'New', body: 'Read that', ifUnchanged: { title: 'Notes', body: 'Read this' } } },
+  { name: 'deleteHandout', call: (r) => deleteHandout.run(r), data: { handoutId: HANDOUT } },
   { name: 'createRecording', call: (r) => createRecording.run(r), data: { sessionId: SESSION } },
   { name: 'startRecordingUpload', call: (r) => startRecordingUpload.run(r), data: { recordingId: RECORDING, contentType: 'audio/mp4', sizeBytes: 1000, placement: { as: 'part' } } },
   { name: 'signRecordingUploadParts', call: (r) => signRecordingUploadParts.run(r), data: { recordingId: RECORDING, itemId: 'item1', partNumbers: [1] } },
@@ -255,6 +275,7 @@ const SCOPED: Array<{
   { name: 'finalizeAttachment', call: (r) => finalizeAttachment.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
   { name: 'removeAttachment', call: (r) => removeAttachment.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
   { name: 'getAttachmentUrl', call: (r) => getAttachmentUrl.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
+  { name: 'getAttachmentUrl, on a handout', call: (r) => getAttachmentUrl.run(r), data: { handoutId: HANDOUT, fileId: 'file1' } },
   { name: 'removeAttachment, a held file', call: (r) => removeAttachment.run(r), data: { courseworkId: 'reservedcw0000000000', fileId: 'held1' } },
   { name: 'importZoomFiles', call: (r) => importZoomFiles.run(r), data: { sessionId: SESSION, files: [{ meetingUuid: 'uuid', fileId: 'file' }] } },
   { name: 'retryZoomImport', call: (r) => retryZoomImport.run(r), data: { recordingId: RECORDING } },
@@ -318,6 +339,7 @@ describe('the table covers every call site', () => {
       'createCohort',
       'createCourse',
       'deleteAccount',
+      'deleteCourse',
       'renameCohort',
       'setCohortArchived',
       'setCourseManagers',

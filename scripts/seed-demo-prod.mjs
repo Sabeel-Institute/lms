@@ -29,6 +29,7 @@
  *    consistent with the real engine rather than a parallel invention of it.
  */
 import { createRequire } from 'node:module';
+import { writeStudentClasses } from './lib/student-facts.mjs';
 import { FIREBASE_PROJECT_ID, mediaFromSingleAudio, mediaStorageKey } from '@sabeel/shared';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -204,7 +205,7 @@ await auth.updateUser(students[0].uid, { password: DEMO_STUDENT_PW, emailVerifie
 await commitAll([
   ...students.map((s) => (b) => b.set(db.collection('students').doc(s.uid), {
     email: s.email, displayName: s.displayName, role: 'student', status: 'active',
-    createdAt: now - 200 * day, createdBy: 'demo-seed', ...DEMO })),
+    createdAt: now - 200 * day, createdBy: 'demo-seed', classes: {}, ...DEMO })),
   ...staff.map((s) => (b) => b.set(db.collection('staffUsers').doc(s.uid), {
     email: s.email, displayName: s.displayName, photoUrl: null,
     role: 'manager', status: 'active', createdAt: now - 200 * day,
@@ -417,6 +418,8 @@ for (const c of courses.slice(0, 6)) {
   }
 }
 await commitAll(audit);
+
+await writeStudentClasses(db);
 
 const counts = {};
 for (const c of ['cohorts','courses','sessions','recordings','students','enrollments',

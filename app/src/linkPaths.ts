@@ -41,6 +41,7 @@ const SHARED_PATHS = {
 export const STAFF_PATHS = {
   ...SHARED_PATHS,
   Students: 'students',
+  ImportStudents: 'students/import',
   StudentDetail: 'students/:studentUid',
   Cohorts: 'cohorts',
   Courses: 'cohorts/:cohortId',
@@ -52,6 +53,9 @@ export const STAFF_PATHS = {
   Coursework: 'courses/:courseId/assignments',
   CourseworkEdit: 'courses/:courseId/assignments/edit/:courseworkId?',
   CourseworkDetail: 'courses/:courseId/assignments/:courseworkId',
+  Handouts: 'courses/:courseId/handouts',
+  HandoutEdit: 'courses/:courseId/handouts/edit/:handoutId?',
+  HandoutDetail: 'courses/:courseId/handouts/:handoutId',
   Grade: 'courses/:courseId/assignments/:courseworkId/grade/:studentUid',
   RecordingLedger: 'recordings/:recordingId/progress',
   ZoomImport: 'sessions/:sessionId/import',
@@ -69,5 +73,6 @@ export const STUDENT_PATHS = {
   MyClasses: 'my-classes',
   MyClassRecord: 'my-classes/:courseId',
   Work: 'work/:courseworkId',
+  Handout: 'handouts/:handoutId',
 } as const;
 

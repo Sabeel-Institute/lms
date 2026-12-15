@@ -36,7 +36,7 @@ import { attempt } from './notifyJobs';
 /** Sends at a time: a class gets its message in a second or two, FCM unhurried. */
 const AT_ONCE = 8;
 
-async function sendAll(
+export async function sendAll(
   jobs: { uid: string; what: string; send: () => Promise<boolean> }[],
 ): Promise<number> {
   let sent = 0;

@@ -30,7 +30,7 @@ const REPO = resolve(import.meta.dirname, '../../..');
 /**
  * What the server writes into `auditLog.action`.
  *
- * Three shapes, and all are real: `auditedCall('name', …)` wraps a callable;
+ * Several shapes, and all are real: `auditedCall('name', …)` wraps a callable;
  * the auth trigger — which has no callable to wrap — hands `writeAudit` an
  * entry carrying its own `action`; and it counts rejected sign-ups in one row
  * a day, written to the log by id. The last two are matched against their
@@ -44,6 +44,9 @@ function serverActions(): Set<string> {
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
     const src = readFileSync(resolve(dir, file), 'utf8');
     for (const m of src.matchAll(/auditedCall\(\s*'([A-Za-z]+)'/g)) out.add(m[1]);
+    // One entry of its own inside a larger call (`recordAudit`), and one written
+    // in the transaction that makes the change (`firstSignIn`).
+    for (const m of src.matchAll(/(?:recordAudit\(\s*req,\s*|: AuditEntryDoc = )\{[\s\S]*?action:\s*'([A-Za-z]+)'/g)) out.add(m[1]);
     for (const m of src.matchAll(/writeAudit\(\{[\s\S]*?action:\s*'([A-Za-z]+)'/g)) out.add(m[1]);
     for (const m of src.matchAll(/collection\(COLLECTIONS\.auditLog\)\s*\.doc\([^)]*\)\s*\.set\(\s*\{[\s\S]*?action:\s*'([A-Za-z]+)'/g)) {
       out.add(m[1]);

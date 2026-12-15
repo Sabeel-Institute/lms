@@ -208,7 +208,7 @@ export async function exportStudentWorkbook(
   const audit = mergeNewestFirst(parts, AUDIT_PAGE);
   const courseLabel = (id: string) => {
     const d = data.find((x) => x.course.id === id);
-    return d ? `${d.course.name} (${d.cohortName})` : id;
+    return d ? `${d.course.name} (${d.cohortName})` : null;
   };
   const history = workbookHistory(audit.rows, courseLabel, { at: student.createdAt, by: student.createdBy });
   const ctx = context(dir, byUid, isAdmin ? undefined : 'the courses you manage');

@@ -64,6 +64,7 @@ async function seedStudent(uid: string) {
     status: 'active',
     createdAt: 1,
     createdBy: ADMIN,
+    classes: {},
   };
   await db().collection(COLLECTIONS.students).doc(uid).set(doc);
 }

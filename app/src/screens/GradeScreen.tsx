@@ -224,7 +224,7 @@ export function GradeScreen({
           </View>
         ) : null}
         {Object.keys(sub.files).length ? (
-          <Attachments target="work" courseworkId={cw.id} files={sub.files} editable={false} studentUid={studentUid} />
+          <Attachments target="work" itemId={cw.id} files={sub.files} editable={false} studentUid={studentUid} />
         ) : null}
         {!sub.note && !Object.keys(sub.files).length ? (
           <Text style={styles.quiet}>
@@ -264,7 +264,7 @@ export function GradeScreen({
                   <RichText markdown={a.note} />
                 </View>
               ) : null}
-              <Attachments target="work" courseworkId={cw.id} files={a.files} editable={false} studentUid={studentUid} />
+              <Attachments target="work" itemId={cw.id} files={a.files} editable={false} studentUid={studentUid} />
             </Card>
           ))}
         </>

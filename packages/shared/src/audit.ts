@@ -55,8 +55,13 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   renameCohort: 'Renamed cohort',
   createCourse: 'Created course',
   updateCourse: 'Updated course',
+  editCourse: 'Changed a class’s name or join link',
+  deleteCourse: 'Deleted an empty class',
   setCourseManagers: 'Set course managers',
   createStudent: 'Created student',
+  importStudents: 'Imported students',
+  renameStudent: 'Changed a student’s name',
+  firstSignIn: 'Signed in for the first time',
   setStudentAccess: 'Changed student access',
   createEnrollment: 'Enrolled student',
   setEnrollmentActive: 'Changed enrollment',
@@ -64,6 +69,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   updateSession: 'Edited session',
   deleteSession: 'Deleted session',
   submitAttendance: 'Submitted attendance',
+  clearAttendance: 'Cleared attendance',
   createRecording: 'Created recording',
   deleteRecording: 'Deleted recording',
   finalizeRecordingUpload: 'Uploaded a file',
@@ -78,12 +84,15 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   closeCoursework: 'Stopped taking work',
   reopenCoursework: 'Took work again',
   deleteCoursework: 'Deleted assignment',
+  createHandout: 'Posted a handout',
+  updateHandout: 'Edited a handout',
+  deleteHandout: 'Deleted a handout',
   saveGrade: 'Changed a returned grade',
   returnWork: 'Returned work',
   giveMoreTime: 'Gave a student more time',
   setNotRequired: 'Marked/unmarked not required',
   finalizeAttachment: 'Attached a file',
-  removeAttachment: 'Removed a file from an assignment',
+  removeAttachment: 'Removed an attached file',
   setStaffAccess: 'Changed staff access',
   overrideCompletion: 'Overrode completion',
   clearCompletionOverride: 'Removed override',
@@ -94,3 +103,22 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   deleteAccount: 'Deleted an account',
   sendPasswordLink: 'Sent a password link',
 };
+
+/**
+ * THE ACCOUNT-LEVEL ACTIONS: what has happened to a student's account, not
+ * inside a class. Every staff member may read these of every student (the
+ * student's history on their page), whoever's class an enrolment was in;
+ * everything else in the log stays with its class and the admins.
+ * `firestore.rules` states the same list, and
+ * `functions/test/unit/accountActions.test.ts` holds the two together.
+ */
+export const ACCOUNT_ACTIONS: readonly string[] = [
+  'createStudent',
+  'createEnrollment',
+  'setEnrollmentActive',
+  'setStudentAccess',
+  'renameStudent',
+  'firstSignIn',
+  'sendPasswordLink',
+  'deleteAccount',
+];

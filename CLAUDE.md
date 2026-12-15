@@ -136,6 +136,16 @@ Do not silently change any of these.
   to drift. Enforced **at minting**, precisely: a URL issued late on the last day
   works for its full twelve hours and nothing revokes it — inside the threat
   model, and written down at `SIGNED_URL_TTL_MS`.
+- **What every staff member sees of every student is their name, address,
+  classes now, first sign-in and account history**, never their progress
+  outside the reader's own classes. The first four are on `students/{uid}`:
+  `classes` is kept in the same transaction as each enrolment
+  (`functions/src/currentClasses.ts`) and by a class's rename, so anything that
+  writes an enrolment or a class's name goes through them. The history is
+  `ACCOUNT_ACTIONS` in `@sabeel/shared`, the list the audit rule restates.
+- **A handout is open while the student is enrolled and the class runs**, text
+  and files alike, and a class's join link is written to no history: it can hold
+  a passcode.
 - **Students never read a session.** The attendance map holds the whole roster and
   Firestore has no field-level security, so each student's own mark is projected
   server-side onto `attendanceRecords/{uid}_{sessionId}`. The session stays
@@ -185,15 +195,20 @@ Do not silently change any of these.
   `docs/STORE-RELEASE.md`.
 - **Disable, archive, unpublish — don't delete.** Permanent deletion of anything
   carrying **listening history** is admin-only, needs strong confirmation, and is
-  audited. Four deletions are deliberately a manager's: removing a completion
-  override they set; removing a file from an unpublished draft so a bad one can
-  be replaced; deleting an assignment no student has started (once any
-  student has a draft, a hand-in, a grade or a teacher's mark on it, only an
-  admin may); and taking back a recording given to one student, which is a
-  permission, not history (the listening stays). A published recording's playable files are hidden, never removed;
-  a file no student ever saw (still arriving, or failed) can be removed from any
-  recording. None destroys history, all are audited, and all are ordinary
-  corrections to their own class — see `docs/PRODUCT_BRIEF.md`.
+  audited. **A class or a session is deleted only while it is empty**,
+  whoever asks: a class (no attendance, recording, assignment,
+  handout or given recording) by an admin, a session (no attendance, no
+  recording) by its teacher. `clearAttendance` takes back a register submitted
+  by mistake while the session has no recording. Five more deletions are
+  deliberately a manager's: removing a completion override they set; removing a
+  file from an unpublished draft so a bad one can be replaced; deleting an
+  assignment no student has started (once any student has a draft, a hand-in, a
+  grade or a teacher's mark on it, only an admin may); taking back a recording
+  given to one student, which is a permission, not history (the listening
+  stays); and deleting a handout. A published recording's playable files are
+  hidden, never removed; a file no student ever saw (still arriving, or failed)
+  can be removed from any recording. None destroys history, all are audited, and
+  all are ordinary corrections to their own class — see `docs/PRODUCT_BRIEF.md`.
 - **The institute's rules come before the app, and reports go by email.**
   An account that has not accepted the current `RULES_VERSION` sees
   `RulesScreen` in place of the whole navigator, after the pending and

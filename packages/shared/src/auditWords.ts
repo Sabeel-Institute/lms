@@ -1,6 +1,7 @@
 import type { AuditEntryDoc } from './audit';
 import { COLLECTIONS } from './collections';
 import type { CourseworkDoc } from './coursework';
+import type { HandoutDoc } from './handouts';
 import { VERSION_LABELS, itemLabel, type MediaItem, type MediaVersion } from './media';
 import type { RecordingDoc } from './recordings';
 import type { CohortDoc, CourseDoc, SessionDoc, StaffUserDoc, StudentDoc } from './types';
@@ -26,7 +27,7 @@ import type { CohortDoc, CourseDoc, SessionDoc, StaffUserDoc, StudentDoc } from 
  */
 
 /** What an id in an audit entry names. */
-export type AuditNameKind = 'class' | 'session' | 'recording' | 'cohort' | 'assignment' | 'person' | 'file';
+export type AuditNameKind = 'class' | 'session' | 'recording' | 'cohort' | 'assignment' | 'handout' | 'person' | 'file';
 
 /** The target keys the server writes, what each names, and the word the screen puts before it, in screen order. */
 export const AUDIT_TARGETS: Readonly<Record<string, { kind: AuditNameKind; word: string }>> = {
@@ -35,6 +36,7 @@ export const AUDIT_TARGETS: Readonly<Record<string, { kind: AuditNameKind; word:
   sessionId: { kind: 'session', word: 'Session' },
   recordingId: { kind: 'recording', word: 'Recording' },
   courseworkId: { kind: 'assignment', word: 'Assignment' },
+  handoutId: { kind: 'handout', word: 'Handout' },
   studentUid: { kind: 'person', word: 'Student' },
   uid: { kind: 'person', word: 'Account' },
 };
@@ -45,6 +47,9 @@ const DETAIL_IDS: Readonly<Record<string, AuditNameKind>> = {
   added: 'person',
   removed: 'person',
   returned: 'person',
+  wasPresent: 'person',
+  wasAbsent: 'person',
+  wasExcused: 'person',
 };
 
 /** What is said for an id no name can be found for. */
@@ -54,6 +59,7 @@ const GONE: Readonly<Record<AuditNameKind, string>> = {
   recording: 'a recording no longer in the app',
   cohort: 'a cohort no longer in the app',
   assignment: 'an assignment no longer in the app',
+  handout: 'a handout no longer in the app',
   person: 'an account no longer in the app',
   file: 'a file no longer in the app',
 };
@@ -137,9 +143,15 @@ const GIVE_OUTCOMES: Readonly<Record<string, string>> = {
   moved: 'Date moved',
   reopened: 'Given again',
 };
+const JOIN_LINK_WORDS: Readonly<Record<string, string>> = {
+  set: 'Join link added',
+  changed: 'Join link changed',
+  removed: 'Join link removed',
+};
 const CHANGED_FIELDS: Readonly<Record<string, string>> = {
   title: 'title',
   instructions: 'instructions',
+  body: 'text',
   dueDate: 'due date',
   lateUntil: 'late work date',
   grading: 'grading',
@@ -158,7 +170,7 @@ type Words = (v: unknown, e: AuditEntryDoc, name: (kind: AuditNameKind, id: stri
  */
 export const AUDIT_DETAIL_WORDS: Readonly<Record<string, Words>> = {
   title: (v) => `Title: ${String(v)}`,
-  name: (v, e) => `${e.action === 'renameCohort' ? 'New name' : 'Name'}: ${String(v)}`,
+  name: (v, e) => `${e.action === 'renameCohort' || e.action === 'renameStudent' ? 'New name' : 'Name'}: ${String(v)}`,
   status: (v) => `Status: ${capital(String(v))}`,
   role: (v) => `Role: ${capital(String(v))}`,
   email: (v) => `Email: ${String(v)}`,
@@ -199,6 +211,16 @@ export const AUDIT_DETAIL_WORDS: Readonly<Record<string, Words>> = {
   added: (v, _e, name) => `Added: ${(v as string[]).map((u) => name('person', u)).join(', ')}`,
   removed: (v, _e, name) => `Removed: ${(v as string[]).map((u) => name('person', u)).join(', ')}`,
   returned: (v, _e, name) => `Returned to: ${(v as string[]).map((u) => name('person', u)).join(', ')}`,
+  wasPresent: (v, _e, name) => `Were present: ${(v as string[]).map((u) => name('person', u)).join(', ')}`,
+  wasAbsent: (v, _e, name) => `Were absent: ${(v as string[]).map((u) => name('person', u)).join(', ')}`,
+  wasExcused: (v, _e, name) => `Were excused: ${(v as string[]).map((u) => name('person', u)).join(', ')}`,
+  // Never the link: it carries the meeting's passcode, and the log outlives it.
+  joinLink: (v) => JOIN_LINK_WORDS[String(v)] ?? null,
+  previousName: (v) => `Was: ${String(v)}`,
+  created: (v) => `${count(v, 'account', 'accounts')} created`,
+  renamed: (v) => `${count(v, 'name', 'names')} changed`,
+  enrolled: (v) => `${count(v, 'enrolment', 'enrolments')} made`,
+  refused: (v) => `${count(v, 'row', 'rows')} not imported`,
   kind: (v) => (v === 'reset' ? 'A password reset link' : 'A set-password link'),
   mail: (v) => (v === 'sent' ? 'Email sent' : v === 'failed' ? 'The email failed' : 'No email sent'),
 };
@@ -272,6 +294,8 @@ export async function resolveAuditNames(ids: AuditId[], read: ReadDocs): Promise
         return [`${COLLECTIONS.cohorts}/${id}`];
       case 'assignment':
         return [`${COLLECTIONS.coursework}/${id}`];
+      case 'handout':
+        return [`${COLLECTIONS.handouts}/${id}`];
       case 'file':
         return recordingId ? [`${COLLECTIONS.recordings}/${recordingId}`] : [];
       case 'person':
@@ -300,6 +324,7 @@ export async function resolveAuditNames(ids: AuditId[], read: ReadDocs): Promise
     } else if (kind === 'recording') name = of<RecordingDoc>(COLLECTIONS.recordings, id)?.title;
     else if (kind === 'cohort') name = of<CohortDoc>(COLLECTIONS.cohorts, id)?.name;
     else if (kind === 'assignment') name = of<CourseworkDoc>(COLLECTIONS.coursework, id)?.title;
+    else if (kind === 'handout') name = of<HandoutDoc>(COLLECTIONS.handouts, id)?.title;
     else if (kind === 'file' && recordingId) {
       const item = of<RecordingDoc>(COLLECTIONS.recordings, recordingId)?.media[id];
       if (item) name = auditFileName(item);
