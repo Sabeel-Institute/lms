@@ -1041,11 +1041,12 @@ student's **name** and **email**; other columns are ignored.
    to the sheet's, or type another. Two buttons answer for all of them at once.
    An address that belongs to staff or to a disabled student is left out, with
    the reason.
-3. **Choose their courses**, one, several or none, and start. New students get
-   an account and the email to set their password; everyone on the list is
-   enrolled in each course you ticked. The page says what was done, and for
-   anyone it could not finish, why. Running the same sheet again creates nothing
-   twice.
+3. **Choose their courses**: pick a cohort, then one of its courses, and it joins
+   the ones they'll be enrolled in. Add as many as you need, from any cohort, or
+   none. Then start. New students get an account and the email to set their
+   password, and everyone is enrolled in every course you added. The page says
+   what was done, and for anyone it could not finish, why. Running the same
+   sheet again creates nothing twice.
 
 A manager can import into the courses they manage. One file holds up to 500
 students.

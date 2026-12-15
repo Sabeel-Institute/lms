@@ -461,6 +461,12 @@ export async function seedWorld({ db, auth }) {
     managerUids: [managerUid, 'sw-disabled'], joinUrl: 'https://us02web.zoom.us/j/81234567890?pwd=sweep',
   });
   await course(LONG_COURSE, COHORT, LONG_COURSE_NAME);
+  /** A second running cohort teaching a course of the SAME NAME, as terms do:
+   *  wherever courses are chosen, the two must be told apart by cohort. */
+  await db.collection('cohorts').doc('sw-winter').set({
+    name: 'Winter 2027', archived: false, createdAt: now - 3 * DAY, createdBy: adminUid,
+  });
+  await course('sw-hikam-winter', 'sw-winter', 'Hikam Foundations');
   // Its cohort archived five days ago, recordings closed since.
   await course('sw-past-course', 'sw-past', 'Seerah Survey', { effectiveActive: false, recordingsClosed: [{ from: now - 5 * DAY, to: null }] });
 

@@ -49,6 +49,16 @@ name: Staff work through the day
       TARGET: "People"
       EXPECT: "STUDENTS[\\s\\S]*"
       SECONDS: 30
+# NO PHONE MAKES AN ACCOUNT: neither a student one at a time nor an import,
+# the two actions the website has beside this heading. The control is the
+# search field, there once the list has drawn.
+- assertVisible:
+    id: "students-search"
+- assertNotVisible:
+    id: "students-add"
+- assertNotVisible:
+    id: "students-import"
+- takeScreenshot: 02b-people
 - runFlow:
     file: ci-tools/tap-until.yaml
     env:

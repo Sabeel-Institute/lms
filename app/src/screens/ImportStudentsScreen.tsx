@@ -17,7 +17,7 @@ import {
 import { Button, Card, Empty, IconButton, Notice, Row, Screen, SectionTitle, inputLook } from '../components/ui';
 import { Select } from '../components/Select';
 import { useLeaveGuard } from '../components/LeaveGuard';
-import { useCourseOptions } from '../courseOptions';
+import { useCourseOptions, type CourseOption } from '../courseOptions';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
 import { pickSheet } from '../sheetFile';
@@ -122,7 +122,10 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
           results={results}
           total={sending}
           running={active === 'import'}
-          courseName={(id) => courseOptions.find((c) => c.id === id)?.name ?? id}
+          courseName={(id) => {
+            const c = courseOptions.find((x) => x.id === id);
+            return c ? `${c.name} (${c.cohortName})` : id;
+          }}
         />
       ) : file === null ? (
         <Card>
@@ -203,40 +206,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
           ) : null}
 
           <SectionTitle>Enrol them in</SectionTitle>
-          <Card>
-            {courseOptions.length === 0 ? <Empty>No course is running that you can enrol into.</Empty> : null}
-            {courseOptions.map((c) => {
-              const on = courseIds.has(c.id);
-              return (
-                <Pressable
-                  key={c.id}
-                  testID={`import-course-${c.name}`}
-                  accessibilityRole="checkbox"
-                  aria-checked={on}
-                  accessibilityLabel={`${c.name} in ${c.cohortName}`}
-                  onPress={() =>
-                    setCourseIds((was) => {
-                      const next = new Set(was);
-                      if (!next.delete(c.id)) next.add(c.id);
-                      return next;
-                    })
-                  }
-                  style={styles.course}
-                >
-                  <View style={[styles.tick, on ? styles.tickOn : null]}>{on ? <Text style={styles.tickMark}>✓</Text> : null}</View>
-                  <View style={styles.grow}>
-                    <Text style={styles.name}>{c.name}</Text>
-                    <Text style={styles.meta}>{c.cohortName}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-            <Text style={styles.meta}>
-              {courseIds.size === 0
-                ? 'None chosen: they get accounts and no course.'
-                : `All of them join ${courseIds.size === 1 ? 'this course' : `these ${courseIds.size} courses`}. Anyone already in one stays in it.`}
-            </Text>
-          </Card>
+          <CoursesToJoin options={courseOptions} chosen={courseIds} onChange={setCourseIds} />
 
           {toSend === null ? <Text style={styles.meta}>Answer each name above first.</Text> : null}
           <Row>
@@ -456,6 +426,80 @@ function Renames({
   );
 }
 
+/**
+ * The courses everyone on the list joins, each added by its cohort and then its
+ * name: two cohorts often teach a course of the same name, so a flat list of
+ * them all would offer the same words twice. What is chosen stays listed, with
+ * its cohort, whichever cohort is being looked through.
+ */
+function CoursesToJoin({
+  options,
+  chosen,
+  onChange,
+}: {
+  options: CourseOption[];
+  chosen: ReadonlySet<string>;
+  onChange: (chosen: ReadonlySet<string>) => void;
+}) {
+  const [picked, setPicked] = useState('');
+  const cohorts = [...new Map(options.map((c) => [c.cohortId, c.cohortName]))].map(([value, label]) => ({ value, label }));
+  const cohortId = cohorts.length === 1 ? cohorts[0].value : picked;
+  const joining = options.filter((c) => chosen.has(c.id));
+  const left = options.filter((c) => c.cohortId === cohortId && !chosen.has(c.id));
+  if (options.length === 0) {
+    return (
+      <Card>
+        <Empty>No course is running that you can enrol into.</Empty>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      {joining.map((c) => (
+        <View key={c.id} testID={`import-joining-${c.name}`} style={styles.course}>
+          <View style={styles.grow}>
+            <Text style={styles.name}>{c.name}</Text>
+            <Text style={styles.meta}>{c.cohortName}</Text>
+          </View>
+          <IconButton
+            testID={`import-not-joining-${c.name}`}
+            icon="close"
+            bare
+            label={`Do not enrol them in ${c.name}, ${c.cohortName}`}
+            onPress={() => onChange(new Set([...chosen].filter((id) => id !== c.id)))}
+          />
+        </View>
+      ))}
+      <Text style={styles.meta}>
+        {joining.length === 0
+          ? 'None chosen: they get accounts and no course.'
+          : `All of them join ${joining.length === 1 ? 'this course' : `these ${joining.length} courses`}. Anyone already in one stays in it.`}
+      </Text>
+      <Text style={inputLook.label}>Cohort</Text>
+      <Select
+        testID="import-cohort"
+        label="Cohort"
+        value={cohortId}
+        options={cohorts.length === 1 ? cohorts : [{ value: '', label: 'Choose a cohort' }, ...cohorts]}
+        onChange={setPicked}
+      />
+      <Text style={inputLook.label}>{joining.length === 0 ? 'Course' : 'Add another course'}</Text>
+      <Select
+        testID="import-add-course"
+        label="Course"
+        // Choosing one adds it to the list above, and this is ready for the next.
+        value=""
+        disabled={left.length === 0}
+        options={[
+          { value: '', label: !cohortId ? 'Choose a cohort first' : left.length === 0 ? 'Every course in it is chosen' : 'Choose a course' },
+          ...left.map((c) => ({ value: c.id, label: c.name })),
+        ]}
+        onChange={(id) => id && onChange(new Set([...chosen, id]))}
+      />
+    </Card>
+  );
+}
+
 function Choice({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
   return (
     <Pressable testID={testID} accessibilityRole="radio" aria-checked={on} accessibilityLabel={label} onPress={onPress} style={styles.course}>
@@ -534,5 +578,4 @@ const styles = StyleSheet.create({
   },
   round: { borderRadius: 11 },
   tickOn: { backgroundColor: t.accent.base, borderColor: t.accent.base },
-  tickMark: { fontSize: 14, fontWeight: '700', color: t.accent.onAccent, lineHeight: 16 },
 });

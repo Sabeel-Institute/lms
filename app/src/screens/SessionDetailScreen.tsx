@@ -227,7 +227,7 @@ function SessionEditor({ session, onDeleted, onClose }: { session: SessionRow; o
           />
           {/* Quiet, like a sheet's dismiss. Filled, it was the loudest control
               in an editor whose Save is the reason the editor is open. */}
-          <Button label="Cancel" variant="quiet" onPress={onClose} />
+          <Button testID="session-cancel" label="Cancel" variant="quiet" onPress={onClose} />
         </Row>
       </ConfirmDanger>
     </Card>

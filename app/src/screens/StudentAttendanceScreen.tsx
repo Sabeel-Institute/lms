@@ -149,7 +149,7 @@ export function StudentAttendanceScreen({
           { value: "sessions", label: `Sessions${marksState === null ? "" : ` (${marks.length})`}` },
           { value: "assignments", label: `Assignments (${work.length})` },
           ...(cls.effectiveActive
-            ? [{ value: "handouts" as const, label: `Handouts${handouts === null ? "" : ` (${handouts.length})`}` }]
+            ? [{ value: "handouts" as const, label: "Handouts" }]
             : []),
         ]}
         onChange={setTab}

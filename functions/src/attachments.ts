@@ -412,13 +412,13 @@ export const finalizeAttachment = auditedCall(
   'finalizeAttachment',
   async (req, audit) => {
     const input = validateFinalizeAttachment(req.data);
-    const courseId = await courseOfAttachment(input.item, input.fileId);
+    const { courseId, saved } = await courseOfAttachment(input.item, input.fileId);
     const uid = isStudentCaller(req)
       ? requireStudent(req)
       : await requireCourseScope(req, courseId);
     const res = await finalizeAttachmentRecord(input, uid);
     audit.courseId = courseId;
-    audit.targets = { [ITEM_KINDS[input.item.kind].field]: input.item.id };
+    audit.targets = aboutItem(input.item, courseId, saved);
     audit.noop = res.target === 'work';
     audit.detail = { file: res.file.name };
     return { file: res.file };
@@ -427,12 +427,21 @@ export const finalizeAttachment = auditedCall(
 );
 
 /** The class a file is for: its item's, or — for one not saved yet — the class its upload was started for. */
-async function courseOfAttachment(item: Item, fileId: string): Promise<string> {
+async function courseOfAttachment(item: Item, fileId: string): Promise<{ courseId: string; saved: boolean }> {
   const snap = await itemRef(item).get();
-  if (snap.exists) return (snap.data() as ItemDoc).courseId;
+  if (snap.exists) return { courseId: (snap.data() as ItemDoc).courseId, saved: true };
   const up = (await uploadRef(fileId).get()).data() as AttachmentUploadDoc | undefined;
   if (!up?.reserved || !isFor(up, item)) throw new HttpsError('not-found', `No such ${ITEM_KINDS[item.kind].word}.`);
-  return up.courseId;
+  return { courseId: up.courseId, saved: false };
+}
+
+/**
+ * What a change to a file was about. A form's file can be added before the
+ * item is SAVED, and an entry naming an item that does not exist yet would
+ * read, for good, as one "no longer in the app": until then it is the class's.
+ */
+function aboutItem(item: Item, courseId: string, saved: boolean): Record<string, string> {
+  return saved ? { [ITEM_KINDS[item.kind].field]: item.id } : { courseId };
 }
 
 /** A file held for an item not saved yet, for a teacher of its class. */
@@ -466,11 +475,11 @@ export const removeAttachment = auditedCall(
     const cwId = item.id;
     const fileId = idOf(d.fileId, 'fileId');
     const snap = await itemRef(item).get();
-    audit.targets = { [ITEM_KINDS[item.kind].field]: item.id };
     if (!snap.exists) {
       // Held for an item not saved yet: it goes, bytes and all.
       const up = await heldFile(req, item, fileId);
       audit.courseId = up.courseId;
+      audit.targets = aboutItem(item, up.courseId, false);
       audit.detail = { file: up.held.name };
       await deleteObject(up.storageKey);
       await uploadRef(fileId).delete();
@@ -478,6 +487,7 @@ export const removeAttachment = auditedCall(
     }
     const doc = snap.data() as ItemDoc;
     audit.courseId = doc.courseId;
+    audit.targets = aboutItem(item, doc.courseId, true);
     let removed: AttachmentFile | undefined;
     if (isStudentCaller(req) && item.kind === 'coursework') {
       const uid = requireStudent(req);

@@ -1320,7 +1320,15 @@ async function tourStaff(page, tag) {
   await visit('students-import-review', async () => {
     await importPreview();
     await tap(byId(page, 'import-check'));
+    for (const [cohort, course] of [['Autumn 2026', LONG_COURSE_NAME], ['Autumn 2026', 'Hikam Foundations'], ['Winter 2027', 'Hikam Foundations']]) {
+      await byId(page, 'import-cohort').selectOption({ label: cohort });
+      await byId(page, 'import-add-course').selectOption({ label: course });
+    }
+    await byId(page, 'import-joining-Hikam Foundations').first().waitFor({ timeout: 10000 });
   }, `import-rename-${STUDENT.email}`);
+  const joining = await page.locator('[data-testid="import-joining-Hikam Foundations"]').allInnerTexts();
+  check(`${tag} two courses of one name are both added, each told by its cohort`,
+    joining.length === 2 && joining[0].includes('Autumn 2026') && joining[1].includes('Winter 2027'), JSON.stringify(joining));
   await visit('students-add', async () => {
     await tap(byId(page, 'tab-people'));
     await tap(byId(page, 'students-add'));

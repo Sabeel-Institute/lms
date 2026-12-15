@@ -49,6 +49,7 @@ import {
   RULES_VERSION,
   SIGN_UP_REFUSED,
   addDays,
+  buildXlsx,
   helpVideoKey,
   pushPaths,
   readXlsx,
@@ -432,6 +433,33 @@ mkdirSync(SHOTS, { recursive: true });
 ensureAudioFixture();
 ensureVideoFixture();
 ensureHevcFixture();
+
+/**
+ * The sign-in functions started once, by an account nobody uses, before the
+ * first sign-in a check depends on. With every worker cold, `onUserCreate`
+ * writes the account's record in the same instant the page begins to listen
+ * for it, and the Firestore EMULATOR then never reports that write, to the
+ * listener or to the reads that share its target: the page waits for ever on
+ * "Setting up your account" (once in three cold starts, never in twelve warm
+ * sign-ins; 2026-12-15).
+ */
+async function warmSignIn() {
+  const email = 'warm-up@oursabeel.com';
+  const idToken = JSON.stringify({ sub: email, email, email_verified: true, name: 'Warm up' });
+  const res = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=any`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      postBody: `id_token=${encodeURIComponent(idToken)}&providerId=google.com`,
+      requestUri: 'http://localhost',
+      returnSecureToken: true,
+    }),
+  });
+  if (!res.ok) throw new Error(`the warm-up sign-in was refused: ${res.status} ${await res.text()}`);
+  await until(() => readCollection('staffUsers'), (docs) => docs.length > 0, 60000);
+}
+await reset();
+await warmSignIn();
 await reset();
 
 // ---------------------------------------------------------------- identity --
@@ -2303,6 +2331,14 @@ await tap(admin, 'recording-actions');
 await tap(admin, 'recording-delete');
 await tap(admin, 'recording-delete-confirm');
 await until(() => readCollection('recordings'), (docs) => !docs.some((d) => d.name.endsWith(`/${gRecId}`)), 30000);
+// It had attendance, so it is not empty yet: the register is cleared first.
+await tap(admin, 'session-edit');
+await admin.getByTestId('session-save').waitFor({ timeout: 10000 });
+check('a session with attendance offers no Delete', !(await shows(admin, 'session-delete')));
+await tap(admin, 'session-cancel');
+await tap(admin, 'att-clear');
+await tap(admin, 'att-clear-confirm');
+await until(() => readCollection('sessions'), (docs) => docs.some((d) => d.fields.title?.stringValue === 'Session G' && 'nullValue' in (d.fields.attendanceSubmittedAt ?? {})), 30000);
 await tap(admin, 'session-edit');
 await tap(admin, 'session-delete');
 await tap(admin, 'session-delete-confirm');
@@ -2312,7 +2348,9 @@ check('Session G and its recording are removed again', !gGone.some((d) => d.fiel
 // ------------------------------------------ a class's link and its handouts --
 console.log('\nJoin link, handouts and an import');
 const JOIN = 'https://us02web.zoom.us/j/81234567890?pwd=e2e';
-await openHikam(mgr);
+await goHome(mgr, 0);
+await tap(mgr, 'tab-courses');
+await tap(mgr, 'course-open-Hikam Foundations');
 await tap(mgr, 'join-link-add');
 await mgr.getByTestId('join-link').fill(JOIN);
 await tap(mgr, 'join-link-save');
@@ -2350,14 +2388,23 @@ await tap(mgr, 'students-import');
 const sheetChooser = mgr.waitForEvent('filechooser');
 await tap(mgr, 'import-choose');
 await (await sheetChooser).setFiles({
-  name: 'sign-ups.csv',
-  mimeType: 'text/csv',
+  name: 'sign-ups.xlsx',
+  mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   buffer: Buffer.from(
-    'Order,Billing email,Full name,Student email\n' +
-      `1,payer@example.com,MARYAM IMPORT,${IMPORTED}\n` +
-      '2,payer@example.com,Fatima Renamed,fatima@example.com\n' +
-      `3,payer@example.com,Maryam Import,${IMPORTED}\n` +
-      '4,payer@example.com,No Address,\n',
+    buildXlsx({
+      sheets: [
+        {
+          name: 'Sign-ups',
+          rows: [
+            ['Order', 'Billing email', 'Full name', 'Student email'],
+            [1, 'payer@example.com', 'MARYAM IMPORT', IMPORTED],
+            [2, 'payer@example.com', 'Fatima Renamed', 'fatima@example.com'],
+            [3, 'payer@example.com', 'Maryam Import', IMPORTED],
+            [4, 'payer@example.com', 'No Address', ''],
+          ].map((row) => row.map((v) => ({ v }))),
+        },
+      ],
+    }),
   ),
 });
 await mgr.getByTestId('import-row-2').waitFor({ timeout: 20000 });
@@ -2369,9 +2416,11 @@ await mgr.getByTestId('import-rename-fatima@example.com').waitFor({ timeout: 200
 const beforeImport = await readCollection('students');
 check('checking creates nobody', !beforeImport.some((d) => d.fields.email?.stringValue === IMPORTED));
 await tap(mgr, 'import-keep-fatima@example.com');
-await tap(mgr, 'import-course-Hikam Foundations');
+// By its cohort, then its name. A manager of one cohort has it chosen already.
+await mgr.getByTestId('import-add-course').selectOption({ label: 'Hikam Foundations' });
+await mgr.getByTestId('import-joining-Hikam Foundations').waitFor({ timeout: 10000 });
 await tap(mgr, 'import-start');
-await mgr.getByTestId('import-created').waitFor({ timeout: 60000 });
+await mgr.getByTestId('import-done').waitFor({ timeout: 60000 });
 const imported = (await readCollection('students')).filter((d) => d.fields.email?.stringValue === IMPORTED);
 check('the import makes one account, under the name as it was corrected',
   imported.length === 1 && imported[0].fields.displayName.stringValue === 'Maryam Import');
@@ -4681,9 +4730,8 @@ check(
   /Fatima Ahmed/.test(viaLedger) && /Account created/.test(viaLedger),
 );
 
-// A manager reads the same page pinned to their own courses: Fatima's creation
-// into Hikam Foundations is in their course, so it shows; a course-less row
-// never can, and the lede says what the list is.
+// A manager reads the same history: what happened to a student's account is
+// every colleague's to see, whoever's class it was.
 await goHome(mgr, 0);
 await tap(mgr, 'tab-people');
 await tap(mgr, 'student-open-fatima@example.com');
@@ -4691,9 +4739,8 @@ await mgr.getByTestId('student-history').waitFor({ timeout: 20000 });
 await mgr.waitForTimeout(2500);
 const mgrHistory = await bodyText(mgr);
 check(
-  'a manager sees the history in the courses they manage, and is told that is what it is',
-  mgrHistory.includes('Enrolment changes in the courses you manage') &&
-    mgrHistory.includes('Account created') &&
+  'a manager sees the whole of a student’s account history, as an admin does',
+  mgrHistory.includes('Account created') &&
     mgrHistory.includes('Enrolled in Hikam Foundations · Autumn 2026'),
 );
 check('…without a single refused read', !mgrHistory.includes('Live data error'));

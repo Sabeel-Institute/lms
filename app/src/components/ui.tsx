@@ -1239,6 +1239,7 @@ export function Segmented<T extends string>({
             onPress={() => onChange(o.value)}
             style={({ pressed }) => [
               styles.segment,
+              options.length > 2 ? styles.segmentOfMany : null,
               on ? styles.segmentOn : null,
               pressed ? styles.segmentPressed : null,
             ]}
@@ -1577,6 +1578,9 @@ const styles = StyleSheet.create({
   segmented: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
+    // Labels that do not fit on one line take another, each whole.
+    maxWidth: '100%',
+    flexWrap: 'wrap',
     gap: 2,
     padding: 3,
     borderRadius: 9,
@@ -1592,13 +1596,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: 'center',
   },
+  segmentOfMany: { paddingHorizontal: spacing(2) },
   // A RAISED THUMB, and one you can see. The surface fill alone differs from the
   // inset track by a shade, so which half was on came down to reading two
   // near-identical creams; the accent on the label is what makes it legible
   // without turning a view switch into the brand's loudest control.
   segmentOn: { backgroundColor: t.bg.surface, borderWidth: 1, borderColor: t.border.strong },
   segmentPressed: { opacity: 0.7 },
-  segmentText: { fontSize: 14, fontWeight: '600', color: t.text.secondary },
+  segmentText: { fontSize: 14, fontWeight: '600', color: t.text.secondary, textAlign: 'center' },
   segmentTextOn: { color: t.text.accent, fontWeight: '700' },
   /*
    * `minWidth: 0` IS LOAD-BEARING. A flex item's automatic minimum size is its

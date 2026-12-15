@@ -241,6 +241,13 @@ describe('a handout', () => {
     expect((await open(BILAL, fileId)).url).toBeTruthy();
   });
 
+  it('was never lost: a file added before posting is not recorded against a handout “no longer in the app”', async () => {
+    await postWithFile();
+    const log = (await db().collection(COLLECTIONS.auditLog).get()).docs.map((d) => describeAuditEntry(d.data() as AuditEntryDoc, () => undefined));
+    expect(JSON.stringify(log)).toContain('Notes.pdf');
+    expect(JSON.stringify(log)).not.toContain('a handout no longer in the app');
+  });
+
   it('is never left with neither text nor a file', async () => {
     const fileId = await postWithFile();
     await expect(removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId }))).rejects.toThrow(/all the handout has/);
