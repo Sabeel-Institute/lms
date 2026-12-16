@@ -146,9 +146,14 @@ const ASIDE_WORDS = new Set([
 ]);
 function nameHeadingWords(h: string): string[] {
   const all = headingWords(h);
-  const match = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(h.trim());
-  if (!match) return all;
-  const aside = headingWords(match[2]);
+  const trimmed = h.trim();
+  if (!trimmed.endsWith(')')) return all;
+  const open = trimmed.lastIndexOf('(');
+  // A trailing aside: nothing closes it before the last character, and there is
+  // a heading before it. Scanned with plain string operations so no regex runs
+  // over untrusted heading text.
+  if (open <= 0 || trimmed.indexOf(')', open) !== trimmed.length - 1) return all;
+  const aside = headingWords(trimmed.slice(open + 1, -1));
   const part = new Set([...FIRST_WORDS, ...LAST_WORDS, 'middle', 'initial', 'initials', 'name', 'names', 'fullname', 'fullnames']);
   if (
     aside.length === 0 ||
@@ -157,7 +162,7 @@ function nameHeadingWords(h: string): string[] {
   ) {
     return all;
   }
-  const base = headingWords(match[1]);
+  const base = headingWords(trimmed.slice(0, open));
   const baseAsks =
     base.length > 0 &&
     base.every((w) => NAME_WORDS.has(w)) &&
