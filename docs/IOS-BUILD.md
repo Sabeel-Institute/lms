@@ -255,8 +255,8 @@ Store `.ipa` to `build/ios/export` with no Xcode UI, and never uploads.
 GitHub runs it for every build ("Builds on GitHub"), and TestFlight takes
 only the iOS workflow's build of the release tag; on a Mac it runs by hand,
 to check a release builds there. On Linux, `npx sabeel-ci iphone-linux build`
-(or `native-build ios`) builds the unsigned debug simulator app only; it is
-not a release build.
+(or `npx sabeel-ci native-build ios <dir>`) builds the unsigned debug simulator
+app only; it is not a release build.
 
 ```bash
 npm run build:ios -- --check        # every gate, builds nothing, two seconds
