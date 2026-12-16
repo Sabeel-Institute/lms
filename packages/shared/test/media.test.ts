@@ -181,6 +181,7 @@ describe('what staff may upload', () => {
     expect(uploadContentType('whiteboard.mp4')).toBe('video/mp4');
     // An iPhone video, raw AAC (no length without reading the whole file), and no extension at all.
     for (const name of ['IMG_0001.MOV', 'class.aac', 'notes.pdf', 'class']) expect(uploadContentType(name)).toBeNull();
+    for (const name of ['class.constructor', 'class.tostring', 'class.valueof']) expect(uploadContentType(name)).toBeNull();
   });
 
   it('caps audio at 300 MB and video at 8 GB', () => {

@@ -170,6 +170,8 @@ describe('attachments', () => {
     expect(attachmentContentType('page.jpg')).toBe('image/jpeg');
     expect(attachmentContentType('WhatsApp voice note.opus')).toBe('audio/ogg');
     for (const name of ['clip.mp4', 'clip.mov', 'setup.exe', 'work.zip']) expect(attachmentContentType(name)).toBeNull();
+    // A name ending in an inherited-object key is not an extension this app takes.
+    for (const name of ['sheet.constructor', 'sheet.tostring', 'sheet.valueof']) expect(attachmentContentType(name)).toBeNull();
   });
 
   it('say why a file is refused', () => {

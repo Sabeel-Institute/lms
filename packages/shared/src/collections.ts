@@ -98,8 +98,9 @@ export const COLLECTIONS = {
   /** When password links were asked for, per address (keyed by a hash of it,
    *  never the address) and in all: the limits on asking. Server-only. */
   passwordLinkLimits: 'passwordLinkLimits',
-  /** Work the server still has to finish after a delete committed, retried by
-   *  the daily sweep. Server-only. */
+  /** Work the server still has to finish after a write committed — a delete's
+   *  dependents or a large class's chunked writes — retried by the daily
+   *  sweep. Server-only. */
   cleanupTasks: 'cleanupTasks',
 } as const;
 

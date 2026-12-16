@@ -299,6 +299,23 @@ describe('a title above the table that fills two cells', () => {
       [4, 'Bilal Ali', 'b@example.com'],
     ]);
   });
+
+  it('is passed over above a header that also has columns the app does not read', () => {
+    expect(
+      read([
+        ['Autumn 2026', 'Class list'],
+        ['Order ID', 'Full name', 'Email', 'Amount'],
+        ['1', 'Aminah Khan', 'aminah@example.com', '100'],
+      ]),
+    ).toEqual([[3, 'Aminah Khan', 'aminah@example.com']]);
+    expect(
+      read([
+        ['Autumn 2026', 'Class list'],
+        ['Full name', 'Billing email'],
+        ['Aminah Khan', 'aminah@example.com'],
+      ]),
+    ).toEqual([[3, 'Aminah Khan', 'aminah@example.com']]);
+  });
 });
 
 describe('what is a heading row and what is data', () => {
