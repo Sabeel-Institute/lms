@@ -104,6 +104,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 import { onReactFault } from './lib/react-faults.mjs';
+import { captureFailure, installFailureHook, watchPage } from './lib/failure.mjs';
 import { backButton, byId, byName, resetEmulators, seedWorld, tap } from './lib/seed-world.mjs';
 // The built workspace package — `e2e-stack.sh` builds it before this runs.
 import { PUSH_DEVICE_MESSAGE, addDays } from '@sabeel/shared';
@@ -298,6 +299,7 @@ const auth = getAuth();
  * content is chosen to break.
  */
 await resetEmulators();
+installFailureHook('screens-e2e');
 const browser = await chromium.launch();
 const world = await seedWorld({ db, auth });
 const {
@@ -2041,6 +2043,7 @@ async function runTour([tag, contextOptions, width], [who, signIn, tour]) {
   // tables were split for.
   const ctx = await browser.newContext(contextOptions);
   const page = await ctx.newPage();
+  watchPage(page, `${tag}-${who}`);
   onReactFault(page, (fault) => check(`${tag}/${who} React fault`, false, fault));
   page.on('pageerror', (e) => check(`${tag}/${who} page error`, false, String(e).slice(0, 110)));
   await signIn(page);
@@ -2065,6 +2068,9 @@ try {
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     while (queue.length) await runTour(...queue.shift());
   }));
+} catch (e) {
+  await captureFailure(e);
+  throw e;
 } finally {
   await browser.close();
 }
