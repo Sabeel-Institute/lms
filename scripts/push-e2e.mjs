@@ -38,8 +38,10 @@ import {
   lastDayMessage,
   lastRequiredDayMessage,
   newAssignmentMessage,
+  newHandoutMessage,
   recordingGivenMessage,
   recordingReadyMessage,
+  pushPaths,
   recordingRequiredMessage,
   workReturnedMessage,
 } from '@sabeel/shared';
@@ -123,6 +125,12 @@ const onWork = (cw, anchor) => async (page) =>
   (await visible(byId(page, anchor)))
   && (await screenTitle(page)) === cw.title
   && new URL(page.url()).pathname === `/work/${cw.id}`;
+const handout = { id: 'sw-handout1', title: 'Week 1 notes' };
+/** A student lands on the handout: its file to open, its title, its address. */
+const onHandout = async (page) =>
+  (await visible(byId(page, 'attachment-open-Week 1 notes.pdf')))
+  && (await screenTitle(page)) === handout.title
+  && new URL(page.url()).pathname === `/${pushPaths.handout(handout.id)}`;
 /** Staff land on the session, with its register open to be submitted. */
 const onSession = async (page) =>
   (await visible(byId(page, 'att-submit')))
@@ -140,6 +148,7 @@ const STUDENT_CASES = [
   { kind: 'assignmentPosted (due date moved)', message: dueDateMovedMessage(courseName, pastDue.title, DUE, pastDue.id), landed: onWork(pastDue, 'work-hand-in') },
   { kind: 'handInLastDay', message: handInLastDayMessage(courseName, toDo.title, DUE, toDo.id), landed: onWork(toDo, 'work-hand-in') },
   { kind: 'workReturned', message: workReturnedMessage(courseName, returned.title, returned.id), landed: onWork(returned, 'work-returned') },
+  { kind: 'handoutPosted', message: newHandoutMessage(courseName, handout.title, handout.id), landed: onHandout },
 ];
 const STAFF_CASES = [
   { kind: 'attendanceMissing', message: attendanceMissingMessage(courseName, blocking.title, session.date, session.courseId, blocking.id), landed: onSession },

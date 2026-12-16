@@ -25,9 +25,14 @@
  *   - auditLog           — `getPlaybackUrl` and every staff callable audits itself
  *   - enrollments        — a demo student enrolled by hand, in a demo course or
  *     a real one, is an app-written row with no flag
- *   - submissions / grades / submissionEvents / drafts / attachmentUploads —
- *     written by the callables when anyone hands in, grades or attaches a file
- *     on a demo assignment; a saved grade replaces its document, flag and all
+ *   - submissions / grades / submissionEvents / drafts / attachmentUploads /
+ *     courseworkTallies — written by the callables and triggers when anyone
+ *     hands in, grades or attaches a file on a demo assignment; a saved grade
+ *     replaces its document, flag and all, and a tally is keyed by its
+ *     assignment id
+ *   - cleanupTasks — a delete's unfinished cleanup, keyed by its recording id;
+ *     left only if a delete's cleanup failed, and the daily sweep would clear
+ *     it, but the wipe must not leave it behind
  *   - notifications/{uid} and its devices/sent subtrees — written the moment a
  *     demo account turns notifications on, and Firestore never cascades a
  *     subcollection delete, so removing the parent alone leaves them behind
@@ -103,7 +108,7 @@ const FLAGGED = ['cohorts','courses','sessions','recordings','students','enrollm
   'coursework','submissions','grades','submissionEvents'];
 const BY_REFERENCE = ['sessions','recordings','enrollments','attendanceRecords','assignments','givenRecordings',
   'completions','completionEvents','listeningProgress','bookmarks','completionOverrides','auditLog',
-  'submissions','grades','submissionEvents','drafts','attachmentUploads'];
+  'submissions','grades','submissionEvents','drafts','attachmentUploads','cleanupTasks','courseworkTallies'];
 
 /** The fields the app joins on. A document pointing at demo data through any of
  *  them is orphaned the moment that data goes. */
@@ -128,7 +133,7 @@ for (const coll of FLAGGED) {
 for (const coll of BY_REFERENCE) {
   const snap = await db.collection(coll).get();
   const docs = snap.docs.filter(
-    (d) => !seen.has(d.ref.path) && d.data().demoSeed !== true && isDemoRef(d),
+    (d) => !seen.has(d.ref.path) && d.data().demoSeed !== true && (isDemoRef(d) || isDemoId(d.id)),
   );
   docs.forEach((d) => seen.add(d.ref.path));
   if (coll === 'sessions' || coll === 'recordings') {

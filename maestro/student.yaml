@@ -257,6 +257,37 @@ name: Student signs in, listens, and changes the password
       TARGET: "Classes"
       EXPECT: "Your classes"
       SECONDS: 30
+# The class's page: Join class, its three tabs, and a handout opened from the
+# last of them. The tabs are the widest row here, and only a phone's own layout
+# says whether the third one is still on the screen to be tapped.
+- tapOn:
+    id: "myclass-Hikam Foundations"
+- extendedWaitUntil:
+    visible:
+      id: "join-class"
+    timeout: 30000
+- runFlow:
+    file: ci-tools/tap-until.yaml
+    env:
+      TARGET: "Handouts"
+      EXPECT: "[\\s\\S]*Week 1 notes[\\s\\S]*"
+      SECONDS: 30
+- takeScreenshot: 03c-handouts
+- tapOn:
+    id: "handout-Week 1 notes"
+- extendedWaitUntil:
+    visible:
+      id: "attachment-open-Week 1 notes.pdf"
+    timeout: 30000
+- takeScreenshot: 03d-handout
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "[\\s\\S]*Week 1 notes\\.pdf[\\s\\S]*"
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "Join class"
 - runFlow:
     file: ci-tools/tap-until.yaml
     env:

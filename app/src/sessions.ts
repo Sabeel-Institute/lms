@@ -30,6 +30,9 @@ export const submitAttendance = call<
   { sessionId: string; marked: number }
 >('submitAttendance');
 
+/** Take the register back to "not taken". `submittedAt` is the submission on screen; a later one is refused. */
+export const clearAttendance = call<{ sessionId: string; submittedAt: number }, { sessionId: string }>('clearAttendance');
+
 export const deleteSession = call<{ sessionId: string }, { sessionId: string }>('deleteSession');
 
 /** A course's sessions, newest meeting first. Staff-only (rules).

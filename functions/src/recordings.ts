@@ -9,8 +9,10 @@ import {
   hasLedger,
   isDiscardable,
   isPlayable,
+  itemLabel,
   publishBlockers,
   todayInZone,
+  type AttachmentFile,
   type MediaEdit,
   type MediaMap,
   type MediaVersion,
@@ -23,6 +25,8 @@ import { isAdminCaller, requireAdmin, requireCourseScope } from './guards';
 import { MEDIA_WRITE_SECRETS, deleteObject } from './mediaStore';
 import { abortUpload } from './uploads';
 import { writeItem } from './mediaWrite';
+import { reportError } from './sentry';
+import { letGo } from './attachments';
 
 // ---------------------------------------------------------------- create --
 
@@ -452,7 +456,44 @@ export async function requireDeleteRights(
  * students mid-term. Cascades so no assignment/completion/progress/override doc
  * is left pointing at a recording that no longer exists.
  */
-export async function applyDeleteRecording(recordingId: string) {
+/** Every row pointing at a recording, cleared in batches; returns how many. */
+async function clearRecordingDependents(recordingId: string): Promise<number> {
+  const db = getFirestore();
+  let cleared = 0;
+  for (const coll of [...RECORDING_DEPENDENTS, COLLECTIONS.givenRecordings]) {
+    const q = await db.collection(coll).where('recordingId', '==', recordingId).get();
+    for (let i = 0; i < q.docs.length; i += 400) {
+      const batch = db.batch();
+      for (const doc of q.docs.slice(i, i + 400)) batch.delete(doc.ref);
+      await batch.commit();
+    }
+    cleared += q.docs.length;
+  }
+  return cleared;
+}
+
+/** Retry the work a committed delete could not finish; daily sweep. */
+export async function sweepCleanupTasks(): Promise<number> {
+  const db = getFirestore();
+  const tasks = await db.collection(COLLECTIONS.cleanupTasks).get();
+  let done = 0;
+  for (const doc of tasks.docs) {
+    const task = doc.data() as { recordingId?: unknown };
+    try {
+      if (typeof task.recordingId === 'string' && task.recordingId) await clearRecordingDependents(task.recordingId);
+      await doc.ref.delete();
+      done += 1;
+    } catch (e) {
+      await reportError(e, { source: 'sweepCleanupTasks' });
+    }
+  }
+  return done;
+}
+
+export async function applyDeleteRecording(
+  recordingId: string,
+  { ifEmpty = false, requireHistoryFree = false }: { ifEmpty?: boolean; requireHistoryFree?: boolean } = {},
+): Promise<{ recordingId: string; courseId: string; deleted: boolean }> {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.recordings).doc(recordingId);
   const snap = await ref.get();
@@ -465,54 +506,73 @@ export async function applyDeleteRecording(recordingId: string) {
     );
   }
 
-  // 1. Dependent docs, chunked under the 500-writes/batch cap (a roster is far
-  //    smaller, but a recording old enough to delete could have accumulated a
-  //    doc per student across several collections).
-  //    The recording's given recordings go too: permissions rather than
-  //    history, so `hasRecordingHistory` does not count them, but a record
-  //    left pointing at a recording that no longer exists would still sit on
-  //    its student's To do as something to open.
-  const commits: Promise<unknown>[] = [];
-  for (const coll of [...RECORDING_DEPENDENTS, COLLECTIONS.givenRecordings]) {
-    const q = await db.collection(coll).where('recordingId', '==', recordingId).get();
-    for (let i = 0; i < q.docs.length; i += 400) {
-      const batch = db.batch();
-      for (const doc of q.docs.slice(i, i + 400)) batch.delete(doc.ref);
-      commits.push(batch.commit());
-    }
-  }
-  await Promise.all(commits);
-
-  // 2. Every item's object, whatever state it is in — an `uploading` item
-  //    whose bytes landed but were never confirmed is still bytes in the
-  //    bucket, and they are the one thing here that costs money — and every
-  //    Zoom file's claim, so the file can be imported again. An upload still
-  //    in flight is aborted first, or its parts would sit in the bucket until
-  //    its own one-day rule.
-  const items = Object.values(rec.media);
-  await Promise.all(items.map((i) => abortUpload(i.id)));
-  await Promise.all(items.map((i) => deleteObject(i.storageKey)));
-  await Promise.all(
-    items
-      .filter((i) => i.zoom)
-      .map((i) => db.collection(COLLECTIONS.zoomImports).doc((i.zoom as { fileId: string }).fileId).delete()),
-  );
-
-  // 3. The recording itself, and the session's pointer, IN ONE TRANSACTION:
-  //    written one after the other, a failure between them left a session
-  //    pointing at a document that was gone — refused a new draft as "already
-  //    has a recording", and undeletable, since its cascade began with "No
-  //    such recording". The session may itself be mid-delete, or point at a
-  //    later recording by now; only a pointer to THIS one is cleared.
   const sessionRef = db.collection(COLLECTIONS.sessions).doc(rec.sessionId);
-  await db.runTransaction(async (tx) => {
-    const sessionSnap = await tx.get(sessionRef);
+  const cleanupTask = db.collection(COLLECTIONS.cleanupTasks).doc();
+  const plan = await db.runTransaction(async (tx) => {
+    const [sessionSnap, recSnap] = await tx.getAll(sessionRef, ref);
+    if (!recSnap.exists) throw new HttpsError('not-found', 'No such recording.');
+    const current = recSnap.data() as RecordingDoc;
+    if (current.status === 'published') {
+      throw new HttpsError(
+        'failed-precondition',
+        'Unpublish or archive a live recording before deleting it permanently.',
+      );
+    }
+    if (ifEmpty || requireHistoryFree) {
+      let history = false;
+      for (const coll of RECORDING_DEPENDENTS) {
+        const q = await tx.get(db.collection(coll).where('recordingId', '==', recordingId).limit(1));
+        if (!q.empty) {
+          history = true;
+          break;
+        }
+      }
+      const stillEmpty = isDiscardable(current) && !history;
+      if (!stillEmpty && ifEmpty) return { deleted: false as const, courseId: current.courseId };
+      if (!stillEmpty && requireHistoryFree) throw new HttpsError('permission-denied', 'Admin required.');
+    }
+    const items = Object.values(current.media);
+    const files: AttachmentFile[] = items.map((i) => ({
+      id: i.id,
+      name: itemLabel(i),
+      contentType: i.contentType as AttachmentFile['contentType'],
+      sizeBytes: i.sizeBytes ?? 0,
+      durationSec: i.durationSec,
+      storageKey: i.storageKey,
+      addedAt: i.addedAt,
+    }));
+    tx.set(cleanupTask, { recordingId });
+    for (const i of items) {
+      if (i.zoom) tx.delete(db.collection(COLLECTIONS.zoomImports).doc((i.zoom as { fileId: string }).fileId));
+    }
     tx.delete(ref);
     if (sessionSnap.exists && (sessionSnap.data() as SessionDoc).recordingId === recordingId) {
       tx.update(sessionRef, { recordingId: null, updatedAt: Date.now() });
     }
+    const clear = letGo(tx, current.courseId, files);
+    return { deleted: true as const, courseId: current.courseId, items, clear };
   });
-  return { recordingId, courseId: rec.courseId };
+
+  if (!plan.deleted) return { recordingId, courseId: plan.courseId, deleted: false };
+  // Every upload still in flight is stopped now, including one added while the
+  // delete was on its way; its media record is gone with the transaction.
+  for (const item of plan.items) {
+    try {
+      await abortUpload(item.id);
+    } catch (e) {
+      await reportError(e, { source: 'deleteRecording:abortUpload' });
+    }
+  }
+  await plan.clear();
+  // Dependents go now, and the task stays until they have: a failure part-way
+  // is finished by the daily sweep, never left orphaned for ever.
+  try {
+    await clearRecordingDependents(recordingId);
+    await cleanupTask.delete();
+  } catch (e) {
+    await reportError(e, { source: 'deleteRecording:dependents' });
+  }
+  return { recordingId, courseId: plan.courseId, deleted: true };
 }
 
 /**
@@ -546,7 +606,7 @@ export async function applyRecordingDelete(
     }
   }
   await requireDeleteRights(req, rec, recordingId);
-  return { ...(await applyDeleteRecording(recordingId)), deleted: true };
+  return applyDeleteRecording(recordingId, { ifEmpty, requireHistoryFree: !isAdminCaller(req) });
 }
 
 export const deleteRecording = auditedCall('deleteRecording', async (req, audit) => {

@@ -1,5 +1,5 @@
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type Transaction } from 'firebase-admin/firestore';
 import { fileTypeFromTokenizer } from 'file-type';
 import {
   COLLECTIONS,
@@ -12,6 +12,8 @@ import {
   attachmentProblem,
   canHandIn,
   courseworkFileKey,
+  enrollmentId,
+  handoutFileKey,
   submissionId,
   todayInZone,
   workFileKey,
@@ -22,18 +24,23 @@ import {
   type CourseDoc,
   type CourseworkDoc,
   type DraftDoc,
+  type EnrollmentDoc,
+  type HandoutDoc,
   type SubmissionDoc,
   type TokenClaims,
 } from '@sabeel/shared';
 import { auditedCall } from './audited';
 import { reportedCall } from './reported';
 import { requireCourseScope, requireStudent } from './guards';
+import { reportError } from './sentry';
 import { MEDIA_READ_SECRETS, MEDIA_WRITE_SECRETS, deleteObject, head, signGet, signPut } from './mediaStore';
 import { UnreadableMedia, judgeProbe, objectTokenizer, probeObject } from './mediaProbe';
 
 /**
- * Files on assignments: a teacher's on the assignment itself, a student's on
- * their work (docs/plans/ASSIGNMENTS.md, step A3).
+ * Files a teacher puts on an assignment or a handout, and a student's on their
+ * work (docs/plans/ASSIGNMENTS.md, step A3). An assignment and a handout take
+ * files by one path, `Item`: added while it is written or after, held until it
+ * is saved, ten at most, judged by their bytes.
  *
  * Every upload URL is signed by a callable that has already checked who may
  * add the file there, that the work is still open and that the ten-file cap
@@ -44,7 +51,7 @@ import { UnreadableMedia, judgeProbe, objectTokenizer, probeObject } from './med
  *
  *   start    → an `attachmentUploads` record, and a write-once PUT URL
  *   finalize → size, then the bytes judged against the declared kind, then
- *              the file joins the assignment or the student's draft
+ *              the file joins the assignment, the handout or the student's draft
  */
 
 const db = () => getFirestore();
@@ -52,17 +59,34 @@ const UPLOAD_URL_TTL_MS = 30 * 60 * 1000;
 /** Read links last an hour: long enough to read a worksheet, short enough not to travel. */
 const READ_URL_TTL_MS = 60 * 60 * 1000;
 const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
-/** How long a file held for an assignment not saved yet waits for its form. */
+/** How long a file held for an item not saved yet waits for its form. */
 const HELD_FOR_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_NAME = 200;
 
-/** Where a file goes: the assignment (a teacher's), or a student's own work on it. */
-export type AttachmentTarget = 'coursework' | 'work';
+/** What a teacher's files sit on: an assignment or a handout. */
+interface Item {
+  kind: 'coursework' | 'handout';
+  id: string;
+}
+
+/** What the two have in common, which is all a file needs of them. */
+type ItemDoc = Pick<CourseworkDoc, 'courseId' | 'files'>;
+
+/** Each kind's place, the field that names it on the wire and on an upload's record, and its word. */
+const ITEM_KINDS = {
+  coursework: { collection: COLLECTIONS.coursework, field: 'courseworkId', word: 'assignment', key: courseworkFileKey },
+  handout: { collection: COLLECTIONS.handouts, field: 'handoutId', word: 'handout', key: handoutFileKey },
+} as const;
+
+/** Where a file goes: an item (a teacher's), or a student's own work on an assignment. */
+export type AttachmentTarget = Item['kind'] | 'work';
 
 /** Server-only record of an attachment on its way in (`attachmentUploads/{fileId}`). */
 export interface AttachmentUploadDoc {
   target: AttachmentTarget;
-  courseworkId: string;
+  /** The assignment it is on, or whose work it is in; a handout's has `handoutId`. */
+  courseworkId?: string;
+  handoutId?: string;
   courseId: string;
   /** The student whose work it joins; null for a teacher's file. */
   studentUid: string | null;
@@ -73,17 +97,18 @@ export interface AttachmentUploadDoc {
   storageKey: string;
   startedAt: number;
   /**
-   * Started for an assignment not saved yet. A new assignment's form reserves
-   * its id so files can be added while it is written (Faisal, 2026-10-13); such
-   * a file is held rather than refused until the assignment is saved there.
+   * Started for an item not saved yet. A new assignment's or handout's form
+   * reserves its id so files can be added while it is written (Faisal,
+   * 2026-10-13); such a file is held rather than refused until it is saved there.
    */
   reserved: boolean;
-  /** The file, confirmed and waiting for its assignment (`createCourseworkRecord` adopts it). */
+  /** The file, confirmed and waiting for its item (`adoptHeldFiles`). */
   held: AttachmentFile | null;
 }
 
 const uploadRef = (fileId: string) => db().collection(COLLECTIONS.attachmentUploads).doc(fileId);
 const cwRef = (id: string) => db().collection(COLLECTIONS.coursework).doc(id);
+const itemRef = (item: Item) => db().collection(ITEM_KINDS[item.kind].collection).doc(item.id);
 const subRef = (uid: string, cwId: string) => db().collection(COLLECTIONS.submissions).doc(submissionId(uid, cwId));
 const draftRef = (uid: string, cwId: string) => db().collection(COLLECTIONS.drafts).doc(submissionId(uid, cwId));
 
@@ -98,6 +123,65 @@ async function readCoursework(id: string): Promise<CourseworkDoc> {
   return snap.data() as CourseworkDoc;
 }
 
+/**
+ * A teacher's files leaving the item that holds them, in the transaction that
+ * takes them off it. Each is named by a record the daily sweep clears, so
+ * whatever happens next its bytes are never left with nothing naming them.
+ * Call what this returns once the transaction is through: it deletes them now.
+ *
+ * The record names no item, so it counts against no item's ten, and nobody
+ * uploaded it, so no late confirmation can put the file back.
+ */
+export function queuedDeletionRecord(courseId: string, f: Pick<AttachmentFile, 'name' | 'contentType' | 'sizeBytes' | 'storageKey'>): AttachmentUploadDoc {
+  return {
+    target: 'coursework',
+    courseId,
+    studentUid: null,
+    uploadedBy: '',
+    name: f.name,
+    contentType: f.contentType,
+    sizeBytes: f.sizeBytes,
+    storageKey: f.storageKey,
+    startedAt: 0,
+    reserved: false,
+    held: null,
+  };
+}
+
+/** Delete bytes whose records are already gone; a failure is reported and left for the daily sweep. */
+export async function clearQueuedFiles(files: readonly Pick<AttachmentFile, 'id' | 'storageKey'>[]): Promise<void> {
+  for (const f of files) {
+    try {
+      await deleteObject(f.storageKey);
+      await uploadRef(f.id).delete();
+    } catch (e) {
+      // The sweep's, then: the file has left its item either way.
+      await reportError(e, { source: 'letGo' });
+    }
+  }
+}
+
+export function letGo(tx: Transaction, courseId: string, files: readonly AttachmentFile[]): () => Promise<void> {
+  for (const f of files) tx.set(uploadRef(f.id), queuedDeletionRecord(courseId, f));
+  return () => clearQueuedFiles(files);
+}
+
+/** The item a request names: `handoutId` for a handout's file, `courseworkId` for any other. */
+function itemOf(d: Record<string, unknown>): Item {
+  return typeof d.handoutId === 'string'
+    ? { kind: 'handout', id: idOf(d.handoutId, 'handoutId') }
+    : { kind: 'coursework', id: idOf(d.courseworkId, 'courseworkId') };
+}
+
+/** Whether an upload was started for this item. */
+const isFor = (up: AttachmentUploadDoc, item: Item) => up[ITEM_KINDS[item.kind].field] === item.id;
+
+/** What an item's record takes with a change to its files: a posted assignment says it was edited. */
+const touched = (item: Item, doc: ItemDoc, now: number) => ({
+  updatedAt: now,
+  ...(item.kind === 'coursework' && (doc as CourseworkDoc).status === 'posted' ? { editedAt: now } : {}),
+});
+
 /** A student's open work, which is the only work files can be added to. */
 async function openWork(studentUid: string, cwId: string): Promise<SubmissionDoc> {
   const sub = (await subRef(studentUid, cwId).get()).data() as SubmissionDoc | undefined;
@@ -109,15 +193,13 @@ async function openWork(studentUid: string, cwId: string): Promise<SubmissionDoc
   return sub;
 }
 
-/** How many files a target already has, counting those still on their way in. */
-async function fileCount(target: AttachmentTarget, cwId: string, studentUid: string | null): Promise<number> {
-  const stored =
-    target === 'coursework'
-      ? Object.keys(((await cwRef(cwId).get()).data() as CourseworkDoc | undefined)?.files ?? {}).length
-      : Object.keys(((await draftRef(studentUid as string, cwId).get()).data() as DraftDoc | undefined)?.files ?? {}).length;
+/** How many files the item, or the student's work on it, already has, counting those still on their way in. */
+async function fileCount(item: Item, studentUid: string | null): Promise<number> {
+  const holder = studentUid === null ? itemRef(item) : draftRef(studentUid, item.id);
+  const stored = Object.keys(((await holder.get()).data() as Pick<ItemDoc, 'files'> | undefined)?.files ?? {}).length;
   const pending = await db()
     .collection(COLLECTIONS.attachmentUploads)
-    .where('courseworkId', '==', cwId)
+    .where(ITEM_KINDS[item.kind].field, '==', item.id)
     .where('studentUid', '==', studentUid)
     .get();
   return stored + pending.size;
@@ -127,8 +209,8 @@ async function fileCount(target: AttachmentTarget, cwId: string, studentUid: str
 
 interface StartInput {
   target: AttachmentTarget;
-  courseworkId: string;
-  /** The class, which only an assignment not saved yet needs to be told. */
+  item: Item;
+  /** The class, which only an item not saved yet needs to be told. */
   courseId: string | null;
   name: string;
   sizeBytes: number;
@@ -136,8 +218,9 @@ interface StartInput {
 
 function validateStartAttachment(data: unknown): StartInput {
   const d = (data ?? {}) as Record<string, unknown>;
-  if (d.target !== 'coursework' && d.target !== 'work') {
-    throw new HttpsError('invalid-argument', 'target is the assignment or your work.');
+  const item = itemOf(d);
+  if (d.target !== item.kind && !(d.target === 'work' && item.kind === 'coursework')) {
+    throw new HttpsError('invalid-argument', 'target is the assignment, the handout or your work.');
   }
   const name = typeof d.name === 'string' ? d.name.trim().slice(0, MAX_NAME) : '';
   if (!name) throw new HttpsError('invalid-argument', 'A file name is required.');
@@ -147,7 +230,7 @@ function validateStartAttachment(data: unknown): StartInput {
   const problem = attachmentProblem(name, d.sizeBytes);
   if (problem) throw new HttpsError('invalid-argument', problem);
   const courseId = d.courseId === undefined || d.courseId === null ? null : idOf(d.courseId, 'courseId');
-  return { target: d.target, courseworkId: idOf(d.courseworkId, 'courseworkId'), courseId, name, sizeBytes: d.sizeBytes };
+  return { target: d.target as AttachmentTarget, item, courseId, name, sizeBytes: d.sizeBytes };
 }
 
 async function beginAttachment(
@@ -157,18 +240,18 @@ async function beginAttachment(
   courseId: string,
   reserved: boolean,
 ) {
-  if ((await fileCount(input.target, input.courseworkId, studentUid)) >= MAX_ATTACHMENTS) {
+  if ((await fileCount(input.item, studentUid)) >= MAX_ATTACHMENTS) {
     throw new HttpsError('failed-precondition', `There can be ${MAX_ATTACHMENTS} files at most.`);
   }
   const fileId = db().collection(COLLECTIONS.attachmentUploads).doc().id;
   const contentType = attachmentContentType(input.name) as AttachmentContentType;
   const storageKey =
-    input.target === 'coursework'
-      ? courseworkFileKey(input.courseworkId, fileId)
-      : workFileKey(studentUid as string, input.courseworkId, fileId);
+    studentUid === null
+      ? ITEM_KINDS[input.item.kind].key(input.item.id, fileId)
+      : workFileKey(studentUid, input.item.id, fileId);
   const doc: AttachmentUploadDoc = {
     target: input.target,
-    courseworkId: input.courseworkId,
+    [ITEM_KINDS[input.item.kind].field]: input.item.id,
     courseId,
     studentUid,
     uploadedBy: uploaderUid,
@@ -191,18 +274,20 @@ async function beginAttachment(
  */
 export const startAttachmentUpload = reportedCall(async (req) => {
   const input = validateStartAttachment(req.data);
-  if (input.target === 'coursework') {
-    // An assignment not saved yet has no record to name its class, so its
-    // form names it — and the caller must teach that class all the same.
-    const snap = await cwRef(input.courseworkId).get();
-    const courseId = snap.exists ? (snap.data() as CourseworkDoc).courseId : input.courseId;
-    if (!courseId) throw new HttpsError('not-found', 'No such assignment.');
+  if (input.target !== 'work') {
+    // An item not saved yet has no record to name its class, so its form
+    // names it — and the caller must teach that class all the same.
+    const snap = await itemRef(input.item).get();
+    const courseId = snap.exists ? (snap.data() as ItemDoc).courseId : input.courseId;
+    if (!courseId) throw new HttpsError('not-found', `No such ${ITEM_KINDS[input.item.kind].word}.`);
     const uid = await requireCourseScope(req, courseId);
+    // Nothing is posted to an archived class, a file on an old handout included.
+    if (input.item.kind === 'handout') await assertClassRuns(courseId);
     return beginAttachment(input, uid, null, courseId, !snap.exists);
   }
-  const cw = await readCoursework(input.courseworkId);
+  const cw = await readCoursework(input.item.id);
   const uid = requireStudent(req);
-  await openWork(uid, input.courseworkId);
+  await openWork(uid, input.item.id);
   return beginAttachment(input, uid, uid, cw.courseId, false);
 }, MEDIA_WRITE_SECRETS);
 
@@ -234,10 +319,10 @@ async function judgeAttachment(
       // The upload probe's wording names M4A and MP3; attachments take more.
       return { ok: false, reason: /picture/.test(verdict.reason) ? 'Video cannot be attached. Attach the audio alone.' : 'This audio could not be read. Save it as M4A or MP3 and attach that.' };
     }
-    if (up.target === 'coursework' && verdict.durationSec > MAX_TEACHER_AUDIO_SEC) {
+    if (up.target !== 'work' && verdict.durationSec > MAX_TEACHER_AUDIO_SEC) {
       return {
         ok: false,
-        reason: 'Audio on an assignment can be 15 minutes at most. Class recordings reach students through the register, never as attachments.',
+        reason: 'Audio you attach can be 15 minutes at most. Class recordings reach students through the register, never as attachments.',
       };
     }
     return { ok: true, durationSec: verdict.durationSec };
@@ -260,13 +345,13 @@ async function judgeAttachment(
 }
 
 interface FinalizeInput {
-  courseworkId: string;
+  item: Item;
   fileId: string;
 }
 
 function validateFinalizeAttachment(data: unknown): FinalizeInput {
   const d = (data ?? {}) as Record<string, unknown>;
-  return { courseworkId: idOf(d.courseworkId, 'courseworkId'), fileId: idOf(d.fileId, 'fileId') };
+  return { item: itemOf(d), fileId: idOf(d.fileId, 'fileId') };
 }
 
 /** Throw a file away with the reason the person is told. */
@@ -284,7 +369,7 @@ async function discard(fileId: string, up: AttachmentUploadDoc, reason: string):
 async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string) {
   const snap = await uploadRef(input.fileId).get();
   const up = snap.data() as AttachmentUploadDoc | undefined;
-  if (!up || up.courseworkId !== input.courseworkId || up.uploadedBy !== callerUid) {
+  if (!up || !isFor(up, input.item) || up.uploadedBy !== callerUid) {
     throw new HttpsError('failed-precondition', 'That file is not on its way in. Add it again.');
   }
   const object = await head(up.storageKey);
@@ -310,13 +395,20 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
       // bytes the first call had just attached.
       const mine = (await tx.get(uploadRef(input.fileId))).data() as AttachmentUploadDoc | undefined;
       if (mine?.held) return;
-      if (up.target === 'coursework') {
-        const cw = (await tx.get(cwRef(up.courseworkId))).data() as CourseworkDoc | undefined;
-        if (cw?.files[input.fileId]) return;
-        if (!cw && up.reserved) {
-          // HELD for the assignment its form will save at this id, counted
-          // against the ten with the others held for it.
-          const held = (await tx.get(db().collection(COLLECTIONS.attachmentUploads).where('courseworkId', '==', up.courseworkId)))
+      if (up.target !== 'work') {
+        const doc = (await tx.get(itemRef(input.item))).data() as ItemDoc | undefined;
+        if (doc?.files[input.fileId]) return;
+        if (input.item.kind === 'handout') {
+          const courseId = doc?.courseId ?? up.courseId;
+          const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(courseId))).data() as CourseDoc | undefined;
+          if (!course?.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+        }
+        if (!doc && up.reserved) {
+          // HELD for the item its form will save at this id, counted against
+          // the ten with the others held for it.
+          const held = (
+            await tx.get(db().collection(COLLECTIONS.attachmentUploads).where(ITEM_KINDS[input.item.kind].field, '==', input.item.id))
+          )
             .docs.filter((d) => (d.data() as AttachmentUploadDoc).held).length;
           if (held >= MAX_ATTACHMENTS) {
             throw new HttpsError('failed-precondition', `There can be ${MAX_ATTACHMENTS} files at most.`);
@@ -324,36 +416,33 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
           tx.update(uploadRef(input.fileId), { held: file });
           return;
         }
-        if (!cw) throw new HttpsError('not-found', 'That assignment was deleted.');
-        if (Object.keys(cw.files).length >= MAX_ATTACHMENTS) {
+        if (!doc) throw new HttpsError('not-found', `That ${ITEM_KINDS[input.item.kind].word} was deleted.`);
+        if (Object.keys(doc.files).length >= MAX_ATTACHMENTS) {
           throw new HttpsError('failed-precondition', `There can be ${MAX_ATTACHMENTS} files at most.`);
         }
-        tx.update(cwRef(up.courseworkId), {
-          [`files.${input.fileId}`]: file,
-          updatedAt: Date.now(),
-          ...(cw.status === 'posted' ? { editedAt: Date.now() } : {}),
-        });
+        tx.update(itemRef(input.item), { [`files.${input.fileId}`]: file, ...touched(input.item, doc, Date.now()) });
       } else {
         const uid = up.studentUid as string;
-        const draft = (await tx.get(draftRef(uid, up.courseworkId))).data() as DraftDoc | undefined;
+        const cwId = input.item.id;
+        const draft = (await tx.get(draftRef(uid, cwId))).data() as DraftDoc | undefined;
         if (draft?.files[input.fileId]) return;
-        const sub = (await tx.get(subRef(uid, up.courseworkId))).data() as SubmissionDoc | undefined;
+        const sub = (await tx.get(subRef(uid, cwId))).data() as SubmissionDoc | undefined;
         if (sub?.state !== 'open' || !sub.active) throw new HttpsError('failed-precondition', 'This work is not open for changes.');
         if (Object.keys(draft?.files ?? {}).length >= MAX_ATTACHMENTS) {
           throw new HttpsError('failed-precondition', `There can be ${MAX_ATTACHMENTS} files at most.`);
         }
         if (draft) {
-          tx.update(draftRef(uid, up.courseworkId), { [`files.${input.fileId}`]: file, updatedAt: Date.now() });
+          tx.update(draftRef(uid, cwId), { [`files.${input.fileId}`]: file, updatedAt: Date.now() });
         } else {
           const fresh: DraftDoc = {
             studentUid: uid,
-            courseworkId: up.courseworkId,
+            courseworkId: cwId,
             courseId: up.courseId,
             note: '',
             files: { [input.fileId]: file },
             updatedAt: Date.now(),
           };
-          tx.set(draftRef(uid, up.courseworkId), fresh);
+          tx.set(draftRef(uid, cwId), fresh);
         }
       }
       tx.delete(uploadRef(input.fileId));
@@ -367,18 +456,18 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
   return { file, target: up.target };
 }
 
-/** A teacher's file on the assignment is in the audit history; a student's work is not. */
+/** A teacher's file is in the audit history; a student's work is not. */
 export const finalizeAttachment = auditedCall(
   'finalizeAttachment',
   async (req, audit) => {
     const input = validateFinalizeAttachment(req.data);
-    const courseId = await courseOfAttachment(input.courseworkId, input.fileId);
+    const { courseId, saved } = await courseOfAttachment(input.item, input.fileId);
     const uid = isStudentCaller(req)
       ? requireStudent(req)
       : await requireCourseScope(req, courseId);
     const res = await finalizeAttachmentRecord(input, uid);
     audit.courseId = courseId;
-    audit.targets = { courseworkId: input.courseworkId };
+    audit.targets = aboutItem(input.item, courseId, saved);
     audit.noop = res.target === 'work';
     audit.detail = { file: res.file.name };
     return { file: res.file };
@@ -386,19 +475,28 @@ export const finalizeAttachment = auditedCall(
   MEDIA_WRITE_SECRETS,
 );
 
-/** The class a file is for: its assignment's, or — for one not saved yet — the class its upload was started for. */
-async function courseOfAttachment(courseworkId: string, fileId: string): Promise<string> {
-  const snap = await cwRef(courseworkId).get();
-  if (snap.exists) return (snap.data() as CourseworkDoc).courseId;
+/** The class a file is for: its item's, or — for one not saved yet — the class its upload was started for. */
+async function courseOfAttachment(item: Item, fileId: string): Promise<{ courseId: string; saved: boolean }> {
+  const snap = await itemRef(item).get();
+  if (snap.exists) return { courseId: (snap.data() as ItemDoc).courseId, saved: true };
   const up = (await uploadRef(fileId).get()).data() as AttachmentUploadDoc | undefined;
-  if (!up?.reserved || up.courseworkId !== courseworkId) throw new HttpsError('not-found', 'No such assignment.');
-  return up.courseId;
+  if (!up?.reserved || !isFor(up, item)) throw new HttpsError('not-found', `No such ${ITEM_KINDS[item.kind].word}.`);
+  return { courseId: up.courseId, saved: false };
 }
 
-/** A file held for an assignment not saved yet, for a teacher of its class. */
-async function heldFile(req: CallableRequest, courseworkId: string, fileId: string): Promise<AttachmentUploadDoc & { held: AttachmentFile }> {
+/**
+ * What a change to a file was about. A form's file can be added before the
+ * item is SAVED, and an entry naming an item that does not exist yet would
+ * read, for good, as one "no longer in the app": until then it is the class's.
+ */
+function aboutItem(item: Item, courseId: string, saved: boolean): Record<string, string> {
+  return saved ? { [ITEM_KINDS[item.kind].field]: item.id } : { courseId };
+}
+
+/** A file held for an item not saved yet, for a teacher of its class. */
+async function heldFile(req: CallableRequest, item: Item, fileId: string): Promise<AttachmentUploadDoc & { held: AttachmentFile }> {
   const up = (await uploadRef(fileId).get()).data() as AttachmentUploadDoc | undefined;
-  if (isStudentCaller(req) || !up?.held || up.courseworkId !== courseworkId) {
+  if (isStudentCaller(req) || !up?.held || !isFor(up, item)) {
     throw new HttpsError('not-found', 'That file is not available.');
   }
   await requireCourseScope(req, up.courseId);
@@ -412,7 +510,11 @@ function isStudentCaller(req: CallableRequest): boolean {
 // ---------------------------------------------------------------- remove --
 
 /**
- * Take a file off. A teacher's from the assignment, at any time. A student's
+ * Take a file off. A teacher's from the assignment or the handout, at any
+ * time — but not the last file of a handout with no text, which would leave
+ * students an empty page. `held: true` is a form giving back what it never
+ * saved: an item that turns out to be saved, by a save whose answer was lost,
+ * keeps its files. A student's
  * only from their draft — work handed in is the teacher's to see, and comes
  * back to the draft only by taking it back.
  */
@@ -420,46 +522,67 @@ export const removeAttachment = auditedCall(
   'removeAttachment',
   async (req, audit) => {
     const d = (req.data ?? {}) as Record<string, unknown>;
-    const cwId = idOf(d.courseworkId, 'courseworkId');
+    const item = itemOf(d);
+    const cwId = item.id;
     const fileId = idOf(d.fileId, 'fileId');
-    const snap = await cwRef(cwId).get();
+    const snap = await itemRef(item).get();
     if (!snap.exists) {
-      // Held for a new assignment not saved yet: it goes, bytes and all.
-      const up = await heldFile(req, cwId, fileId);
+      // Held for an item not saved yet: it goes, bytes and all.
+      const up = await heldFile(req, item, fileId);
       audit.courseId = up.courseId;
-      audit.targets = { courseworkId: cwId };
+      audit.targets = aboutItem(item, up.courseId, false);
       audit.detail = { file: up.held.name };
       await deleteObject(up.storageKey);
       await uploadRef(fileId).delete();
       return { removed: fileId };
     }
-    const cw = snap.data() as CourseworkDoc;
-    audit.courseId = cw.courseId;
-    audit.targets = { courseworkId: cwId };
-    let removed: AttachmentFile | undefined;
-    if (isStudentCaller(req)) {
+    if (d.held === true) throw new HttpsError('failed-precondition', `That ${ITEM_KINDS[item.kind].word} is saved, with its files.`);
+    const doc = snap.data() as ItemDoc;
+    audit.courseId = doc.courseId;
+    audit.targets = aboutItem(item, doc.courseId, true);
+    if (isStudentCaller(req) && item.kind === 'coursework') {
       const uid = requireStudent(req);
-      await openWork(uid, cwId);
-      const draft = (await draftRef(uid, cwId).get()).data() as DraftDoc | undefined;
-      removed = draft?.files[fileId];
-      if (!removed) throw new HttpsError('not-found', 'No such file on your work.');
-      // THE BYTES FIRST: refused by the store, nothing has changed, and trying
-      // again is the whole of the recovery. Taken off the page first, a store
-      // failure left the file gone from it with no record of the removal.
-      await deleteObject(removed.storageKey);
-      await draftRef(uid, cwId).update({ [`files.${fileId}`]: FieldValue.delete(), updatedAt: Date.now() });
+      // TAKEN OFF THE DRAFT IN THE TRANSACTION THAT CHECKS IT IS STILL OPEN:
+      // a hand-in commits or it does not, so the file is either handed in
+      // (and this refuses) or still in the draft (and only then are its bytes
+      // queued to go). Deleting the bytes after a plain read could remove a
+      // file a concurrent hand-in had just copied into the submission.
+      const taken = await db().runTransaction(async (tx) => {
+        const sub = (await tx.get(subRef(uid, cwId))).data() as SubmissionDoc | undefined;
+        if (!sub?.active) throw new HttpsError('permission-denied', 'That assignment is not yours.');
+        const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(sub.courseId))).data() as CourseDoc | undefined;
+        if (!canHandIn(workState(sub, todayInZone(INSTITUTE_TIMEZONE), course?.effectiveActive ?? false))) {
+          throw new HttpsError('failed-precondition', 'This work is not open for changes.');
+        }
+        const draft = (await tx.get(draftRef(uid, cwId))).data() as DraftDoc | undefined;
+        const file = draft?.files[fileId];
+        if (!draft || !file) throw new HttpsError('not-found', 'No such file on your work.');
+        tx.update(draftRef(uid, cwId), { [`files.${fileId}`]: FieldValue.delete(), updatedAt: Date.now() });
+        return { clear: letGo(tx, draft.courseId, [file]) };
+      });
+      await taken.clear();
       audit.noop = true;
     } else {
-      await requireCourseScope(req, cw.courseId);
-      removed = cw.files[fileId];
-      if (!removed) throw new HttpsError('not-found', 'No such file on the assignment.');
-      await deleteObject(removed.storageKey);
-      await cwRef(cwId).update({
-        [`files.${fileId}`]: FieldValue.delete(),
-        updatedAt: Date.now(),
-        ...(cw.status === 'posted' ? { editedAt: Date.now() } : {}),
+      await requireCourseScope(req, doc.courseId);
+      // What the item holds is read in the transaction that changes it: two
+      // files taken off together each saw the other still there, and a handout
+      // was left with nothing.
+      const taken = await db().runTransaction(async (tx) => {
+        const now = (await tx.get(itemRef(item))).data() as ItemDoc | undefined;
+        const file = now?.files[fileId];
+        if (!now || !file) throw new HttpsError('not-found', `No such file on the ${ITEM_KINDS[item.kind].word}.`);
+        if (item.kind === 'handout') {
+          const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(now.courseId))).data() as CourseDoc | undefined;
+          if (!course?.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+        }
+        if (item.kind === 'handout' && !(now as HandoutDoc).body && Object.keys(now.files).length === 1) {
+          throw new HttpsError('failed-precondition', 'This is all the handout has. Add text or another file first, or delete the handout.');
+        }
+        tx.update(itemRef(item), { [`files.${fileId}`]: FieldValue.delete(), ...touched(item, now, Date.now()) });
+        return { file, clear: letGo(tx, now.courseId, [file]) };
       });
-      audit.detail = { file: removed.name };
+      await taken.clear();
+      audit.detail = { file: taken.file.name };
     }
     return { removed: fileId };
   },
@@ -478,22 +601,32 @@ function findWorkFile(sub: SubmissionDoc | undefined, draft: DraftDoc | undefine
  * A link that opens one file for an hour, for someone allowed to see it: a
  * teacher's file for the class's teachers and the students it was given to;
  * a student's file for that student and the class's teachers — but a draft
- * for the student alone, since nobody sees work before it is handed in.
+ * for the student alone, since nobody sees work before it is handed in. A
+ * handout's file opens for its class's students while the class runs.
  */
 export const getAttachmentUrl = reportedCall(async (req) => {
   const d = (req.data ?? {}) as Record<string, unknown>;
-  const cwId = idOf(d.courseworkId, 'courseworkId');
+  const item = itemOf(d);
+  const cwId = item.id;
   const fileId = idOf(d.fileId, 'fileId');
   const studentUid = d.studentUid === undefined || d.studentUid === null ? null : idOf(d.studentUid, 'studentUid');
-  const snap = await cwRef(cwId).get();
+  const snap = await itemRef(item).get();
   if (!snap.exists && studentUid === null) {
-    // Held for a new assignment not saved yet, which its teacher can open to check.
-    const up = await heldFile(req, cwId, fileId);
+    // Held for an item not saved yet, which its teacher can open to check.
+    const up = await heldFile(req, item, fileId);
     const link = await signGet(up.held.storageKey, READ_URL_TTL_MS, up.held.name);
     return { url: link.url, expiresAt: link.expiresAt, name: up.held.name, contentType: up.held.contentType };
   }
-  const cw = await readCoursework(cwId);
   let file: AttachmentFile | undefined;
+  if (item.kind === 'handout') {
+    const handout = snap.data() as HandoutDoc | undefined;
+    if (!handout) throw new HttpsError('not-found', 'No such handout.');
+    if (isStudentCaller(req)) await assertReadsHandouts(requireStudent(req), handout.courseId);
+    else await requireCourseScope(req, handout.courseId);
+    file = handout.files[fileId];
+    return linkTo(file);
+  }
+  const cw = await readCoursework(cwId);
   if (isStudentCaller(req)) {
     const uid = requireStudent(req);
     const sub = (await subRef(uid, cwId).get()).data() as SubmissionDoc | undefined;
@@ -506,18 +639,97 @@ export const getAttachmentUrl = reportedCall(async (req) => {
     if (studentUid === null) file = cw.files[fileId];
     else file = findWorkFile((await subRef(studentUid, cwId).get()).data() as SubmissionDoc | undefined, undefined, fileId);
   }
+  return linkTo(file);
+}, MEDIA_READ_SECRETS);
+
+async function linkTo(file: AttachmentFile | undefined) {
   if (!file) throw new HttpsError('not-found', 'That file is not available.');
   const link = await signGet(file.storageKey, READ_URL_TTL_MS, file.name);
   return { url: link.url, expiresAt: link.expiresAt, name: file.name, contentType: file.contentType };
-}, MEDIA_READ_SECRETS);
+}
+
+/** A student reads a class's handouts while they are in it and it runs: the rule `firestore.rules` holds their text to. */
+async function assertReadsHandouts(uid: string, courseId: string): Promise<void> {
+  const enrolment = await db().collection(COLLECTIONS.enrollments).doc(enrollmentId(uid, courseId)).get();
+  if ((enrolment.data() as EnrollmentDoc | undefined)?.active !== true) throw new HttpsError('permission-denied', 'You are not in that class.');
+  await assertClassRuns(courseId);
+}
+
+async function assertClassRuns(courseId: string): Promise<void> {
+  const course = (await db().collection(COLLECTIONS.courses).doc(courseId).get()).data() as CourseDoc | undefined;
+  if (!course?.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+}
+
+// ----------------------------------------------------- an item being saved --
+
+/** The id a new item's form reserved, and the files the form shows as held under it. */
+export interface ReservedForm {
+  id: string;
+  held: string[];
+}
+
+/** Firestore's own ids, which a form's reserved id and its files' ids both are. */
+const AUTO_ID = /^[A-Za-z0-9]{20}$/;
+
+/** A new item's form: the id it reserved, and the files it holds. */
+export function reservedFormOf(d: Record<string, unknown>): ReservedForm | undefined {
+  if (d.id === undefined && d.held === undefined) return undefined;
+  if (typeof d.id !== 'string' || !AUTO_ID.test(d.id)) throw new HttpsError('invalid-argument', 'id is not one a form can reserve.');
+  if (
+    !Array.isArray(d.held) ||
+    d.held.length > MAX_ATTACHMENTS ||
+    !d.held.every((f): f is string => typeof f === 'string' && AUTO_ID.test(f))
+  ) {
+    throw new HttpsError('invalid-argument', `held must list at most ${MAX_ATTACHMENTS} file ids.`);
+  }
+  return { id: d.id, held: [...new Set(d.held)] };
+}
+
+/**
+ * Whether an item already at the id a form reserved is that form's own save,
+ * whose answer was lost, being sent again: the same person's, and the form
+ * shows every file it has. Such a save is finished, not refused, or the form
+ * could be neither saved nor left.
+ */
+export function isSameForm(
+  item: Pick<HandoutDoc | CourseworkDoc, 'createdBy' | 'files' | 'courseId'>,
+  form: ReservedForm | undefined,
+  callerUid: string,
+  courseId: string,
+): boolean {
+  return item.createdBy === callerUid && item.courseId === courseId && !!form && Object.keys(item.files).every((id) => form.held.includes(id));
+}
+
+/**
+ * The files a new item's form showed, to join it in the transaction that
+ * saves it: only the caller's own, held for this item and this class. A read,
+ * so it comes before the transaction's writes; `taken` is one of those.
+ */
+export async function adoptHeldFiles(
+  tx: Transaction,
+  item: Item,
+  form: ReservedForm | undefined,
+  callerUid: string,
+  courseId: string,
+): Promise<{ files: AttachmentMap; taken: (tx: Transaction) => void }> {
+  const listed = form?.held.length ? await tx.getAll(...form.held.map(uploadRef)) : [];
+  const held = listed.filter((d) => {
+    const up = d.data() as AttachmentUploadDoc | undefined;
+    return !!up?.held && isFor(up, item) && up.uploadedBy === callerUid && up.courseId === courseId && up.studentUid === null;
+  });
+  return {
+    files: Object.fromEntries(held.map((d) => [d.id, (d.data() as AttachmentUploadDoc).held as AttachmentFile])),
+    taken: (t) => held.forEach((d) => t.delete(d.ref)),
+  };
+}
 
 // ----------------------------------------------------------------- sweep --
 
 /**
  * Clear attachments started more than a day ago and never confirmed. A file
- * HELD for an assignment not saved yet waits thirty days instead, because its
+ * HELD for an assignment or handout not saved yet waits thirty days instead, because its
  * form may still be open — a teacher writing over a weekend loses nothing —
- * and goes on the day's clock once that assignment is saved without it.
+ * and goes on the day's clock once it is saved without it.
  */
 export async function sweepAttachmentUploads(now: number): Promise<number> {
   const stale = await db()
@@ -527,7 +739,7 @@ export async function sweepAttachmentUploads(now: number): Promise<number> {
   let cleared = 0;
   for (const doc of stale.docs) {
     const up = doc.data() as AttachmentUploadDoc;
-    if (up.held && up.startedAt >= now - HELD_FOR_MS && !(await cwRef(up.courseworkId).get()).exists) continue;
+    if (up.held && up.startedAt >= now - HELD_FOR_MS && !(await itemRef(itemOf({ ...up })).get()).exists) continue;
     await deleteObject(up.storageKey);
     await doc.ref.delete();
     cleared += 1;

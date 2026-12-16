@@ -20,7 +20,7 @@ const SRC = resolve(import.meta.dirname, '..', '..', 'src');
 const source = (file: string) => readFileSync(resolve(SRC, file), 'utf8');
 
 /** What sends: `notifyOnce`, and every notify function the two job modules export. */
-const ENTRY_MODULES = ['notify.ts', 'notifyJobs.ts', 'notifyCoursework.ts'];
+const ENTRY_MODULES = ['notify.ts', 'notifyJobs.ts', 'notifyCoursework.ts', 'notifyHandout.ts'];
 const entryPoints = ENTRY_MODULES.flatMap((file) =>
   [...source(file).matchAll(/^export async function (notify\w*)\(/gm)].map((m) => m[1]),
 );
@@ -48,6 +48,7 @@ describe('push senders', () => {
     // one that stops sending leaves it. Either way this line is updated
     // knowingly, and the next test covers whatever is found.
     expect(senders()).toEqual([
+      'createHandout',
       'onAssignmentWritten',
       'onGivenRecordingWritten',
       'onMorning',

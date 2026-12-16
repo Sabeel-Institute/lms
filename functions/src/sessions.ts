@@ -1,5 +1,5 @@
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import {
   COLLECTIONS,
   INSTITUTE_TIMEZONE,
@@ -11,9 +11,7 @@ import {
   type SessionDoc,
 } from '@sabeel/shared';
 import { auditedCall, type AuditContext } from './audited';
-import { requireAdmin, requireCourseScope } from './guards';
-import { applyDeleteRecording } from './recordings';
-import { MEDIA_WRITE_SECRETS } from './mediaStore';
+import { requireCourseScope } from './guards';
 import { reconcileAttendanceRecords } from './attendanceMirror';
 
 const ATTENDANCE: AttendanceStatus[] = ['present', 'absent', 'excused'];
@@ -106,24 +104,29 @@ export function validateCreateSession(
 
 export async function createSessionRecord(callerUid: string, input: CreateSessionInput) {
   const db = getFirestore();
-  const courseSnap = await db.collection(COLLECTIONS.courses).doc(input.courseId).get();
-  if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
-  const doc: SessionDoc = {
-    courseId: input.courseId,
-    cohortId: (courseSnap.data() as CourseDoc).cohortId,
-    date: input.date,
-    title: input.title,
-    dueDate: input.dueDate,
-    notes: input.notes,
-    recordingId: null,
-    attendance: {},
-    attendanceSubmittedAt: null,
-    notRecorded: false,
-    createdAt: Date.now(),
-    createdBy: callerUid,
-    updatedAt: Date.now(),
-  };
-  const ref = await db.collection(COLLECTIONS.sessions).add(doc);
+  const ref = db.collection(COLLECTIONS.sessions).doc();
+  // One transaction with the class: a session never outlives a class deleted
+  // as it was being made.
+  await db.runTransaction(async (tx) => {
+    const courseSnap = await tx.get(db.collection(COLLECTIONS.courses).doc(input.courseId));
+    if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
+    const doc: SessionDoc = {
+      courseId: input.courseId,
+      cohortId: (courseSnap.data() as CourseDoc).cohortId,
+      date: input.date,
+      title: input.title,
+      dueDate: input.dueDate,
+      notes: input.notes,
+      recordingId: null,
+      attendance: {},
+      attendanceSubmittedAt: null,
+      notRecorded: false,
+      createdAt: Date.now(),
+      createdBy: callerUid,
+      updatedAt: Date.now(),
+    };
+    tx.set(ref, doc);
+  });
   return { id: ref.id };
 }
 
@@ -310,135 +313,166 @@ export async function applySubmitAttendance(
     }
   }
 
+  const sessionId = d.sessionId;
   const db = getFirestore();
-  const ref = db.collection(COLLECTIONS.sessions).doc(d.sessionId);
+  const ref = db.collection(COLLECTIONS.sessions).doc(sessionId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'No such session.');
-  const session = snap.data() as SessionDoc;
-  const uid = await requireCourseScope(req, session.courseId);
-  audit.courseId = session.courseId;
-  audit.targets = { sessionId: d.sessionId };
-
-  if (addsExcusal(raw, session.attendance) && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
-    throw new HttpsError(
-      'failed-precondition',
-      "This session's due date has passed. Move it before excusing anyone new.",
-    );
-  }
+  const session0 = snap.data() as SessionDoc;
+  const uid = await requireCourseScope(req, session0.courseId);
+  audit.courseId = session0.courseId;
+  audit.targets = { sessionId };
 
   /*
+   * THE MERGE AND ITS WRITE READ AND WRITE IN ONE TRANSACTION. Two colleagues
+   * submitting corrections at once each read the stored map outside a
+   * transaction; the second's whole-map update then silently lost the first's
+   * marks. Re-reading the session and the active roster inside the
+   * transaction makes one submission wait for the other, and the
+   * past-due excusal check is made against the map it is actually merging into.
+   *
    * THE ROSTER FILTERS WHAT IS BEING SUBMITTED. It does not delete what was
-   * recorded before.
-   *
-   * Its job is to stop a mark being written for somebody not in the class. But
-   * rebuilding the whole map from the payload made it do a second thing nobody
-   * asked for: a student unenrolled halfway through term vanished from the
-   * register the next time a manager corrected anybody's mark — and
-   * `reconcileAttendanceRecords` then deleted that student's own copy too. A
-   * permanent deletion of accountability history, performed by a manager, with
-   * no confirmation and nothing in the audit log saying what went. The product
-   * rule is disable, archive, unpublish — don't delete.
-   *
-   * It also emptied the ledger's "Excused, access closed" group, which exists to
-   * show staff exactly those students: excused at the time, no longer enrolled.
-   * They keep the mark and they still get no grant — `stillEnrolled` in the
-   * fan-out is what withholds that, and the two decisions belong apart.
-   *
-   * So the payload OVERLAYS the stored map: every mark already there stands
-   * unless the submission names that student, and it may name only the roster.
-   * A submission that omits a current student says nothing about them. The
-   * app omits a newcomer with no mark yet on a submitted register (a mark
-   * nobody chose is not a mark), and a register opened before a student was
-   * re-enrolled omits a stored one; either way the omission is not a removal.
-   * Nothing in the app unmarks anyone, so there is no mark a submission may
-   * remove.
+   * recorded before: the payload OVERLAYS the stored map, every mark already
+   * there stands unless the submission names that student, and it may name only
+   * the active roster. Taking marks away is `clearAttendance`.
    */
-  const rosterSnap = await db
-    .collection(COLLECTIONS.enrollments)
-    .where('courseId', '==', session.courseId)
-    .where('active', '==', true)
-    .get();
-  const roster = new Set(rosterSnap.docs.map((e) => (e.data() as EnrollmentDoc).studentUid));
-  const attendance: Record<string, AttendanceStatus> = { ...session.attendance };
-  for (const [studentUid, status] of Object.entries(raw)) {
-    if (roster.has(studentUid)) attendance[studentUid] = status as AttendanceStatus;
-  }
-
-  await ref.update({
-    attendance,
-    attendanceSubmittedAt: Date.now(),
-    attendanceSubmittedBy: uid,
-    updatedAt: Date.now(),
+  return db.runTransaction(async (tx) => {
+    const currentSnap = await tx.get(ref);
+    if (!currentSnap.exists) throw new HttpsError('not-found', 'No such session.');
+    const session = currentSnap.data() as SessionDoc;
+    if (addsExcusal(raw, session.attendance) && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
+      throw new HttpsError(
+        'failed-precondition',
+        "This session's due date has passed. Move it before excusing anyone new.",
+      );
+    }
+    const rosterSnap = await tx.get(
+      db
+        .collection(COLLECTIONS.enrollments)
+        .where('courseId', '==', session.courseId)
+        .where('active', '==', true),
+    );
+    const roster = new Set(rosterSnap.docs.map((e) => (e.data() as EnrollmentDoc).studentUid));
+    const attendance: Record<string, AttendanceStatus> = { ...session.attendance };
+    for (const [studentUid, status] of Object.entries(raw)) {
+      if (roster.has(studentUid)) attendance[studentUid] = status as AttendanceStatus;
+    }
+    const now = Date.now();
+    tx.update(ref, {
+      attendance,
+      attendanceSubmittedAt: now,
+      attendanceSubmittedBy: uid,
+      updatedAt: now,
+    });
+    /*
+     * WHAT THE PERSON JUST MARKED, not the size of the stored map. The screen says
+     * "Attendance submitted for N students" over a list of the current roster, and
+     * the merged map also holds marks for anybody who has left the class since —
+     * so counting it reported thirteen over a register of ten.
+     */
+    return { sessionId, marked: Object.keys(raw).filter((u) => roster.has(u)).length };
   });
-  /*
-   * WHAT THE PERSON JUST MARKED, not the size of the stored map. The screen says
-   * "Attendance submitted for N students" over a list of the current roster, and
-   * the merged map also holds marks for anybody who has left the class since —
-   * so counting it reported thirteen over a register of ten.
-   */
-  return { sessionId: d.sessionId, marked: Object.keys(raw).filter((u) => roster.has(u)).length };
 }
 
 export const submitAttendance = auditedCall('submitAttendance', (req, audit) =>
   applySubmitAttendance(req, audit),
 );
 
-// --------------------------------------------------------- archive/delete --
+// ----------------------------------------------------------- clear/delete --
 
 /**
- * PERMANENTLY delete a session and its recording.
+ * Take a session's attendance back to "not taken": for a register submitted on
+ * the wrong session, or for a class that never met. Only while the session has
+ * NO recording: with one, the marks decide who may play it and what the ledger
+ * asks of them, and correcting a mark is the way to change that.
  *
- * ADMIN-ONLY, like every other permanent deletion — a session carries the whole
- * class's attendance for that day, and `onSessionWritten` clears every student's
- * projection of it on the way out. Course scope alone was the gate here, and
- * with a recording attached it cascaded straight into `applyDeleteRecording`,
- * which authorizes nothing itself: deleting the SESSION was a way for a manager
- * to destroy a recording's entire ledger without ever meeting the admin check
- * that `deleteRecording` applies. The client had it right all along
- * (`SessionDetailScreen` offers this to admins only); the boundary did not.
- *
- * Refuses a session whose recording is published (unpublish/archive first) so a
- * delete can never pull a live recording out from under students. Cascades the
- * recording (and its assignments/completions/progress) then the session.
- *
- * THE CASCADE IS DELIBERATE, and the UI asking for the other order is not a rule
- * this contradicts: `SessionDetailScreen` offers Delete only when the session
- * has no recording, so a person is walked through removing the recording first
- * and sees what they are destroying. An admin may delete either directly, so
- * cascading here grants nothing the same admin could not do in two calls —
- * which is exactly why the missing `requireAdmin` mattered and the missing
- * ordering check does not.
+ * NOTHING IS LOST: every mark goes into the history entry, by name. The
+ * caller names the submission it saw (`submittedAt`), so a colleague's later
+ * correction is refused, never cleared unseen.
  */
-export const deleteSession = auditedCall('deleteSession', async (req, audit) => {
-  const d = req.data as { sessionId?: unknown };
-  if (typeof d?.sessionId !== 'string' || !d.sessionId) {
-    throw new HttpsError('invalid-argument', 'sessionId is required.');
-  }
+async function applyClearAttendance(sessionId: string, submittedAt: number) {
   const db = getFirestore();
-  const ref = db.collection(COLLECTIONS.sessions).doc(d.sessionId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'No such session.');
-  const session = snap.data() as SessionDoc;
-  await requireCourseScope(req, session.courseId);
-  requireAdmin(req);
-  audit.courseId = session.courseId;
+  const ref = db.collection(COLLECTIONS.sessions).doc(sessionId);
+  const cleared = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'No such session.');
+    const session = snap.data() as SessionDoc;
+    if (session.recordingId) {
+      throw new HttpsError('failed-precondition', 'This session has a recording, so its attendance stands. Correct a mark instead.');
+    }
+    if (session.attendanceSubmittedAt === null) throw new HttpsError('failed-precondition', 'Attendance has not been taken for this session.');
+    if (session.attendanceSubmittedAt !== submittedAt) {
+      throw new HttpsError('failed-precondition', 'Someone changed this attendance since you opened it. Look at it again before clearing it.');
+    }
+    tx.update(ref, {
+      attendance: {},
+      attendanceSubmittedAt: null,
+      attendanceSubmittedBy: FieldValue.delete(),
+      updatedAt: Date.now(),
+    });
+    return session;
+  });
+  // HERE and not only in `onSessionWritten`, for the reason `deleteSession` gives.
+  await reconcileAttendanceRecords(db, sessionId, { ...cleared, attendance: {}, attendanceSubmittedAt: null });
+  const who = (status: AttendanceStatus) => Object.keys(cleared.attendance).filter((uid) => cleared.attendance[uid] === status);
+  return { wasPresent: who('present'), wasAbsent: who('absent'), wasExcused: who('excused') };
+}
 
-  // applyDeleteRecording refuses a published recording and cascades the rest.
-  // A pointer to a recording that is already gone is nothing to cascade —
-  // the state a delete interrupted between its two writes used to leave, and
-  // the one thing that made a session undeletable.
-  if (
-    session.recordingId &&
-    (await db.collection(COLLECTIONS.recordings).doc(session.recordingId).get()).exists
-  ) {
-    await applyDeleteRecording(session.recordingId);
-  }
-  await ref.delete();
-  // The students' own copies of their marks go with the session, HERE and not
-  // only in `onSessionWritten`: that trigger has no retry, so one failed
-  // invocation left rows a student still saw listed under a session that no
-  // longer existed, with nothing to reconcile them ever again. The trigger
-  // still runs and finds nothing to do.
-  await reconcileAttendanceRecords(db, d.sessionId, undefined);
-  return { sessionId: d.sessionId };
-}, MEDIA_WRITE_SECRETS);
+/** The session a request names, and the class whose teachers may act on it. */
+async function sessionOf(req: CallableRequest, audit: AuditContext): Promise<{ sessionId: string; courseId: string }> {
+  const sessionId = (req.data as { sessionId?: unknown } | null)?.sessionId;
+  if (typeof sessionId !== 'string' || !sessionId) throw new HttpsError('invalid-argument', 'sessionId is required.');
+  const snap = await getFirestore().collection(COLLECTIONS.sessions).doc(sessionId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'No such session.');
+  const { courseId } = snap.data() as SessionDoc;
+  audit.courseId = courseId;
+  audit.targets = { sessionId };
+  return { sessionId, courseId };
+}
+
+export const clearAttendance = auditedCall('clearAttendance', async (req, audit) => {
+  const { sessionId, courseId } = await sessionOf(req, audit);
+  await requireCourseScope(req, courseId);
+  const { submittedAt } = req.data as { submittedAt?: unknown };
+  if (typeof submittedAt !== 'number') throw new HttpsError('invalid-argument', 'submittedAt is required.');
+  const was = await applyClearAttendance(sessionId, submittedAt);
+  audit.detail = {
+    wasPresent: was.wasPresent.length ? was.wasPresent : undefined,
+    wasAbsent: was.wasAbsent.length ? was.wasAbsent : undefined,
+    wasExcused: was.wasExcused.length ? was.wasExcused : undefined,
+  };
+  return { sessionId };
+});
+
+/**
+ * Delete an EMPTY session: no attendance submitted and no recording. Anyone
+ * who runs the class may, because there is nothing in it to lose; a session
+ * holding either is deleted by nobody, admin or not. Checked and deleted in one
+ * transaction, so attendance submitted at the same moment is never deleted with it.
+ */
+async function applyDeleteSession(sessionId: string): Promise<void> {
+  const db = getFirestore();
+  const ref = db.collection(COLLECTIONS.sessions).doc(sessionId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'No such session.');
+    const session = snap.data() as SessionDoc;
+    if (session.recordingId) throw new HttpsError('failed-precondition', 'This session has a recording, so it cannot be deleted.');
+    if (session.attendanceSubmittedAt !== null) {
+      throw new HttpsError('failed-precondition', 'Attendance has been taken for this session, so it cannot be deleted. Clear the attendance first.');
+    }
+    tx.delete(ref);
+  });
+  // The students' own copies of their marks go HERE and not only in
+  // `onSessionWritten`: that trigger has no retry, so one failed invocation
+  // after a clear would leave rows a student still saw listed under a session
+  // that no longer existed, with nothing to reconcile them ever again.
+  await reconcileAttendanceRecords(db, sessionId, undefined);
+}
+
+export const deleteSession = auditedCall('deleteSession', async (req, audit) => {
+  const { sessionId, courseId } = await sessionOf(req, audit);
+  await requireCourseScope(req, courseId);
+  await applyDeleteSession(sessionId);
+  return { sessionId };
+});

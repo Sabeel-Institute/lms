@@ -31,6 +31,7 @@ import {
 import { Sheet, SheetOption } from '../components/Sheet';
 import { DateField } from '../components/DateField';
 import {
+  clearAttendance,
   deleteSession,
   submitAttendance,
   updateSession,
@@ -81,6 +82,7 @@ export function SessionDetailScreen({
   cls,
   isAdmin,
   onOpenCourse,
+  onDeleted,
   onOpenLedger,
   onPlay,
   onImportZoom,
@@ -89,6 +91,8 @@ export function SessionDetailScreen({
   cls: CourseRow;
   isAdmin: boolean;
   onOpenCourse: () => void;
+  /** The session is gone, deleted from here. */
+  onDeleted: () => void;
   onOpenLedger: (recording: RecordingRow) => void;
   onPlay: (recording: RecordingRow, session: SessionRow, itemId?: string) => void;
   onImportZoom: (session: SessionRow) => void;
@@ -131,7 +135,7 @@ export function SessionDetailScreen({
       }
     >
       {editing ? (
-        <SessionEditor session={session} isAdmin={isAdmin} onClose={() => setEditing(false)} />
+        <SessionEditor session={session} onDeleted={onDeleted} onClose={() => setEditing(false)} />
       ) : session.notes ? (
         // Only when there are some: a card saying "No notes" is a card about
         // nothing, on the screen staff open every class.
@@ -164,7 +168,7 @@ export function SessionDetailScreen({
  * what the session said an hour ago would silently revert every change made
  * since — including another staff member's.
  */
-function SessionEditor({ session, isAdmin, onClose }: { session: SessionRow; isAdmin: boolean; onClose: () => void }) {
+function SessionEditor({ session, onDeleted, onClose }: { session: SessionRow; onDeleted: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(session.title);
   const [date, setDate] = useState(session.date);
   const [dueDate, setDueDate] = useState(session.dueDate);
@@ -191,17 +195,16 @@ function SessionEditor({ session, isAdmin, onClose }: { session: SessionRow; isA
       <DateField label="Due by" value={dueDate} onChange={setDueDate} />
       <Field label="Notes (everyone with access sees these)" value={notes} onChangeText={setNotes} multiline />
       <ConfirmDanger
-        // A session with a recording is deleted by removing the recording first,
-        // which is the deliberate order — otherwise attendance would vanish out
-        // from under a recording students may already be accountable for.
-        enabled={isAdmin && !session.recordingId}
+        // Only an EMPTY session: one with a recording is never deleted, and one
+        // with attendance has it cleared first.
+        enabled={!session.recordingId && session.attendanceSubmittedAt === null}
         label="Delete session"
         confirmLabel="Delete permanently"
-        warning="Permanently delete this session and its attendance? This can't be undone."
+        warning="Delete this session? It has no attendance and no recording. This can't be undone."
         busy={busy === 'del'}
         testID="session-delete"
         confirmTestID="session-delete-confirm"
-        onConfirm={() => run('del', () => deleteSession({ sessionId: session.id }))}
+        onConfirm={() => run('del', () => deleteSession({ sessionId: session.id }).then(onDeleted))}
       >
         <Row>
           <Button
@@ -224,7 +227,7 @@ function SessionEditor({ session, isAdmin, onClose }: { session: SessionRow; isA
           />
           {/* Quiet, like a sheet's dismiss. Filled, it was the loudest control
               in an editor whose Save is the reason the editor is open. */}
-          <Button label="Cancel" variant="quiet" onPress={onClose} />
+          <Button testID="session-cancel" label="Cancel" variant="quiet" onPress={onClose} />
         </Row>
       </ConfirmDanger>
     </Card>
@@ -320,6 +323,8 @@ function AttendanceSection({
   const losingNames = Array.isArray(losing) && who && who !== 'unchecked' ? namesList(losing.map(who.nameOf)) : '';
   /** Open: the register's submitted time as it was when the confirm opened. */
   const [confirm, setConfirm] = useState<{ at: number | null } | null>(null);
+  /** Open: the submission Clear was opened on, refused if a colleague submits meanwhile. */
+  const [clearAt, setClearAt] = useState<number | null>(null);
   const submitNow = () =>
     void once('submit', async () => {
       setError(null);
@@ -342,6 +347,7 @@ function AttendanceSection({
     setConfirm({ at: session.attendanceSubmittedAt });
   };
   const title = recording?.title ?? 'the recording';
+  const taken = Object.keys(session.attendance).length;
 
   return (
     <>
@@ -449,6 +455,37 @@ function AttendanceSection({
             </ConfirmDanger>
           </>
         )}
+        {/* Back to "not taken", for a register on the wrong session. Gone once
+            there is a recording: the marks then decide who may play it. */}
+        <ConfirmDanger
+          enabled={
+            session.attendanceSubmittedAt !== null &&
+            !session.recordingId &&
+            confirm === null &&
+            (clearAt === null || clearAt === session.attendanceSubmittedAt)
+          }
+          label="Clear attendance"
+          confirmLabel="Clear it"
+          warning={`Clear this attendance? ${taken === 1 ? '1 mark goes' : `${taken} marks go`}, and the session is back to not taken. What was marked stays in the audit history.`}
+          busy={active === 'clear'}
+          testID="att-clear"
+          confirmTestID="att-clear-confirm"
+          onOpen={() => setClearAt(session.attendanceSubmittedAt)}
+          onClose={() => setClearAt(null)}
+          onConfirm={() =>
+            void once('clear', async () => {
+              setError(null);
+              setInfo(null);
+              try {
+                const at = clearAt ?? (session.attendanceSubmittedAt as number);
+                await clearAttendance({ sessionId: session.id, submittedAt: at });
+                setInfo('Attendance cleared.');
+              } catch (e) {
+                setError(errorText(e));
+              }
+            })
+          }
+        />
       </Card>
     </>
   );

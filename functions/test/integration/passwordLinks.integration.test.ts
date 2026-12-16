@@ -62,7 +62,7 @@ async function account(email: string, role: Role, status: UserStatus = 'active',
   await getAuth().setCustomUserClaims(user.uid, { role, status });
   if (role === 'student') {
     await db().collection(COLLECTIONS.students).doc(user.uid).set({
-      displayName: email.split('@')[0], email, role, status, createdAt: 1, createdBy: ADMIN,
+      displayName: email.split('@')[0], email, role, status, createdAt: 1, createdBy: ADMIN, classes: {},
     });
   } else {
     await db().collection(COLLECTIONS.staffUsers).doc(user.uid).set({
@@ -261,7 +261,7 @@ describe('sendPasswordLink, from a student’s page', () => {
   it('never sends one to staff, or to a disabled student', async () => {
     const teacher = await account('teacher@oursabeel.com', 'manager');
     await db().collection(COLLECTIONS.students).doc(teacher).set({
-      displayName: 'x', email: 'teacher@oursabeel.com', role: 'student', status: 'active', createdAt: 1, createdBy: ADMIN,
+      displayName: 'x', email: 'teacher@oursabeel.com', role: 'student', status: 'active', createdAt: 1, createdBy: ADMIN, classes: {},
     });
     expect(await refusal(sendPasswordLink.run(await as(ADMIN, 'admin', { uid: teacher })))).toMatch(/Staff sign in with Google/);
     const gone = await account('gone@pl.example', 'student', 'disabled');
@@ -274,6 +274,23 @@ describe('sendPasswordLink, from a student’s page', () => {
     expect(await refusal(sendPasswordLink.run(await as(uid, 'student', { uid })))).toMatch(/Staff role required/);
     expect(await refusal(sendPasswordLink.run(signedOut({ uid })))).toMatch(/Sign in required/);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('a student’s history', () => {
+  it('holds the links they asked for signed in and the ones staff sent, not an unsigned request in their name', async () => {
+    const uid = await account('student@pl.example', 'student', 'active', 'Pass1234!');
+    await requestPasswordLink.run(signedOut({ email: 'student@pl.example' }));
+    await deliverAll();
+    const askedByAnyone = (await db().collection(COLLECTIONS.auditLog).where('targets.studentUid', '==', uid).get()).docs.map((d) => d.data());
+    expect(askedByAnyone).toEqual([]);
+    await sendMyPasswordLink.run(await as(uid, 'student'));
+    await sendPasswordLink.run(await as(ADMIN, 'admin', { uid }));
+    const rows = (await db().collection(COLLECTIONS.auditLog).where('targets.studentUid', '==', uid).get()).docs.map((d) => d.data());
+    expect(sent).toHaveLength(3);
+    expect(rows.map((r) => [r.actorUid, r.action, r.detail]).sort()).toEqual(
+      [ADMIN, uid].map((by) => [by, 'sendPasswordLink', { kind: 'reset', mail: 'sent' }]).sort(),
+    );
   });
 });
 
@@ -298,7 +315,7 @@ describe('sendMyPasswordLink, from More', () => {
 
 describe('createStudent', () => {
   it('sends the new student the set-password email, for their account', async () => {
-    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example' }))) as {
+    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example', courseIds: [] }))) as {
       uid: string;
       emailSent: boolean;
     };
@@ -311,7 +328,7 @@ describe('createStudent', () => {
 
   it('keeps the account when the email fails, and says so', async () => {
     answer = { status: 'failed', error: 'signJwt refused (HTTP 403): no' };
-    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example' }))) as {
+    const out = (await createStudent.run(await as(ADMIN, 'admin', { displayName: 'New Student', email: 'new@pl.example', courseIds: [] }))) as {
       uid: string;
       emailSent: boolean;
     };

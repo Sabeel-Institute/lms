@@ -44,6 +44,9 @@ export const COLLECTIONS = {
   /** Grades as staff write them. Never student-readable; a grade reaches the
    *  student only as `submissions.returned`. */
   grades: 'grades',
+  /** Text and files a teacher posts to a class, outside any session or
+   *  assignment. The class's staff and, while it runs, its students. */
+  handouts: 'handouts',
   /** Attachments on their way in, keyed by file id: where the finished file
    *  goes and who sent it. Server-only; gone once finished or swept. */
   attachmentUploads: 'attachmentUploads',
@@ -95,6 +98,9 @@ export const COLLECTIONS = {
   /** When password links were asked for, per address (keyed by a hash of it,
    *  never the address) and in all: the limits on asking. Server-only. */
   passwordLinkLimits: 'passwordLinkLimits',
+  /** Work the server still has to finish after a delete committed, retried by
+   *  the daily sweep. Server-only. */
+  cleanupTasks: 'cleanupTasks',
 } as const;
 
 /** The one document under `config`. */

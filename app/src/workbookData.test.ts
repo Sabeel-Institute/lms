@@ -85,7 +85,7 @@ const STUDENT = 'stu';
 function world(n: number) {
   put('cohorts', 'c', { name: 'Every term', archived: false, createdAt: 1, createdBy: 'adm' });
   put('staffUsers', MANAGER, { displayName: 'Rukaiya Ahmed' });
-  put('students', STUDENT, { displayName: 'Fatima Ahmed', email: 'f@example.com', status: 'active', createdAt: 1, createdBy: 'adm' });
+  put('students', STUDENT, { displayName: 'Fatima Ahmed', email: 'f@example.com', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} });
   for (let i = 0; i < n; i += 1) {
     const course = `course-${String(i).padStart(2, '0')}`;
     put('courses', course, {
@@ -117,11 +117,64 @@ beforeEach(() => {
 });
 
 describe('a manager’s student workbook', () => {
+  it('includes only that student’s account history, which belongs to no managed course', async () => {
+    world(2);
+    put('students', 'other-student', { displayName: 'Other', email: 'o@example.com', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} });
+    put('auditLog', 'account-reenabled', {
+      at: 5,
+      actorUid: 'adm',
+      actorRole: 'admin',
+      action: 'setStudentAccess',
+      courseId: null,
+      targets: { studentUid: STUDENT },
+      detail: { status: 'active' },
+    });
+    put('auditLog', 'someone-else-disabled', {
+      at: 6,
+      actorUid: 'adm',
+      actorRole: 'admin',
+      action: 'setStudentAccess',
+      courseId: null,
+      targets: { studentUid: 'other-student' },
+      detail: { status: 'disabled' },
+    });
+    const { exportStudentWorkbook } = await import('./workbookData');
+    await exportStudentWorkbook(
+      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} },
+      MANAGER,
+      false,
+    );
+    const what = built[0].history.map((h) => h.what);
+    expect(what).toContain('Account re-enabled');
+    expect(what).not.toContain('Account disabled');
+  });
+
+  it('keeps the student’s account history even when the manager shares no class with them', async () => {
+    put('staffUsers', MANAGER, { displayName: 'Rukaiya Ahmed' });
+    put('students', STUDENT, { displayName: 'Fatima Ahmed', email: 'f@example.com', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} });
+    put('auditLog', 'account-reenabled', {
+      at: 5,
+      actorUid: 'adm',
+      actorRole: 'admin',
+      action: 'setStudentAccess',
+      courseId: null,
+      targets: { studentUid: STUDENT },
+      detail: { status: 'active' },
+    });
+    const { exportStudentWorkbook } = await import('./workbookData');
+    await exportStudentWorkbook(
+      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} },
+      MANAGER,
+      false,
+    );
+    expect(built[0].history.map((h) => h.what)).toContain('Account re-enabled');
+  });
+
   it('is made for a student in more of their classes than one query may name, with every class’s history in it', async () => {
     world(35);
     const { exportStudentWorkbook } = await import('./workbookData');
     await exportStudentWorkbook(
-      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm' },
+      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} },
       MANAGER,
       false,
     );

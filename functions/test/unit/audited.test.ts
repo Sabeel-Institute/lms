@@ -94,7 +94,7 @@ describe('deriveTargets', () => {
    * wrapper — the only place a callable's audit row can actually be read.
    */
   it.each([
-    ['createStudent', { displayName: 'A Student', email: 'a@example.com' }],
+    ['createStudent', { displayName: 'A Student', email: 'a@example.com', courseIds: ['c1'] }],
     ['createCohort', { name: 'Autumn 2026' }],
   ])('has nothing to derive for %s, which is why it sets its own', (_callable, payload) => {
     expect(deriveTargets(payload)).toEqual({});

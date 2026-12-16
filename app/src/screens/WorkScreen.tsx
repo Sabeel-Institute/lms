@@ -104,7 +104,7 @@ export function WorkScreen({
           {cw.instructions ? <RichText markdown={cw.instructions} /> : null}
           {hasFiles ? (
             <View style={cw.instructions ? styles.files : null}>
-              <Attachments target="coursework" courseworkId={cw.id} files={cw.files} editable={false} />
+              <Attachments target="coursework" itemId={cw.id} files={cw.files} editable={false} />
             </View>
           ) : null}
         </Card>
@@ -284,7 +284,7 @@ function HandedIn({ note, files, courseworkId, uid }: { note: string; files: Sub
           <RichText markdown={note} />
         </View>
       ) : null}
-      <Attachments target="work" courseworkId={courseworkId} files={files} editable={false} studentUid={uid} />
+      <Attachments target="work" itemId={courseworkId} files={files} editable={false} studentUid={uid} />
     </>
   );
 }
@@ -526,7 +526,7 @@ function YourWork({
         ) : (
           <ActivityIndicator style={styles.loading} />
         )}
-        <Attachments target="work" courseworkId={cw.id} files={files} editable studentUid={uid} onBusyChange={onBusyChange} />
+        <Attachments target="work" itemId={cw.id} files={files} editable studentUid={uid} onBusyChange={onBusyChange} />
         <Text testID="work-saved" aria-live="polite" style={[styles.quiet, failed || over > 0 ? styles.failed : null]}>
           {over > 0
             ? `Too long to save: ${over.toLocaleString('en')} characters over the ${MAX_ANSWER_CHARS.toLocaleString('en')} an answer can have. Shorten it, or put the long part in a document and attach that.`

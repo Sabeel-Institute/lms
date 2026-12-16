@@ -49,7 +49,7 @@ interface Pending {
 }
 
 /**
- * The files on an assignment, or on a student's own work, and — where the
+ * The files on an assignment, a handout, or a student's own work, and — where the
  * person may change them — the paperclip to add more and a bin on each.
  *
  * A file is a link: tapping it opens it in the phone's or the browser's own
@@ -64,7 +64,7 @@ interface Pending {
  */
 export function Attachments({
   target,
-  courseworkId,
+  itemId,
   files,
   editable,
   studentUid,
@@ -73,16 +73,17 @@ export function Attachments({
   onBusyChange,
   removalWarning,
 }: {
-  target: 'coursework' | 'work';
-  courseworkId: string;
+  target: 'coursework' | 'work' | 'handout';
+  /** The assignment's id, or the handout's. */
+  itemId: string;
   files: AttachmentMap;
   editable: boolean;
   /** Whose work the files are on, for a teacher opening them; omitted for the assignment's own. */
   studentUid?: string;
-  /** The class, for an assignment not saved yet, which has no record to name it. */
+  /** The class, for an item not saved yet, which has no record to name it. */
   courseId?: string;
   /**
-   * For an assignment not saved yet: its files are held under the id its form
+   * For an item not saved yet: its files are held under the id its form
    * reserved, and no live record lists them, so the form keeps the list.
    */
   onHeld?: Dispatch<SetStateAction<AttachmentMap>>;
@@ -93,6 +94,7 @@ export function Attachments({
    */
   removalWarning?: string;
 }) {
+  const item = target === 'handout' ? { handoutId: itemId } : { courseworkId: itemId };
   const [pending, setPending] = useState<Pending[]>([]);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef(new AbortController());
@@ -128,9 +130,9 @@ export function Attachments({
     if (abort.current.signal.aborted) return;
     setPending((p) => p.map((x) => (x.key === key ? { ...x, waiting: false } : x)));
     try {
-      const start = await startAttachmentUpload({ target, courseworkId, courseId, name: file.name, sizeBytes: file.sizeBytes });
+      const start = await startAttachmentUpload({ target, ...item, courseId, name: file.name, sizeBytes: file.sizeBytes });
       await sendPart(start.url, await readPart(file, 0, file.sizeBytes), abort.current.signal, start.headers);
-      const { file: held } = await finalizeAttachment({ courseworkId, fileId: start.fileId });
+      const { file: held } = await finalizeAttachment({ ...item, fileId: start.fileId });
       onHeld?.((m) => ({ ...m, [held.id]: held }));
       setPending((p) => p.filter((x) => x.key !== key));
     } catch (e) {
@@ -184,7 +186,7 @@ export function Attachments({
     setRemovingIds([...removing.current]);
     setError(null);
     try {
-      await removeAttachment({ courseworkId, fileId });
+      await removeAttachment({ ...item, fileId });
       onHeld?.(({ [fileId]: _gone, ...rest }) => rest);
     } catch (e) {
       setError(errorText(e));
@@ -204,7 +206,7 @@ export function Attachments({
     void opener.run(file.id, async () => {
       setOpenFailed(null);
       try {
-        await openFile(file, () => getAttachmentUrl({ courseworkId, fileId: file.id, studentUid }).then((r) => r.url));
+        await openFile(file, () => getAttachmentUrl({ ...item, fileId: file.id, studentUid }).then((r) => r.url));
       } catch (e) {
         setOpenFailed({ id: file.id, text: errorText(e) });
       }

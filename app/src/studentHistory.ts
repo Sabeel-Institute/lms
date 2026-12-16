@@ -1,4 +1,8 @@
-import type { AuditEntryDoc, StudentHistoryRow } from '@sabeel/shared';
+import type { AuditEntryDoc, StudentDoc, StudentHistoryRow } from '@sabeel/shared';
+
+const FIRST_SIGN_IN = 'First signed in';
+const LINK_SENT = 'Set-password link sent';
+const LINK_FAILED = 'Password link not sent: the email failed';
 
 /**
  * A student's history, read out of the audit log.
@@ -27,8 +31,8 @@ export interface StudentEvent {
  * student's history.
  *
  * `courseLabel` names a course (with its cohort, since the same course name
- * recurs term after term); it is asked for a course that may since have been
- * deleted, and answers with whatever it has.
+ * recurs term after term), or answers null for one the reader does not run or
+ * that has since been deleted: the name the entry was written with stands then.
  *
  * Every branch has a fallback for a row whose `detail` predates the field it
  * reads — `setEnrollmentActive` audited without its boolean until the history
@@ -38,15 +42,23 @@ export interface StudentEvent {
  */
 export function describeStudentEvent(
   e: AuditEntryDoc,
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
 ): string | null {
-  const course = () => courseLabel(e.courseId ?? '');
+  const course = () => {
+    const id = e.courseId ?? '';
+    return courseLabel(id) ?? e.names?.[id] ?? 'a class no longer in the app';
+  };
   switch (e.action) {
     case 'createStudent':
       // The account itself is dated from the student document, which every
       // student has whether or not their creation was logged under this key.
       // What the log adds is the enrolment made in the same step.
-      return e.courseId ? `Enrolled in ${course()}` : null;
+      // Older rows carried the class and the first email together; a failed
+      // first email must still be visible there.
+      if (e.courseId) return e.detail?.mail === 'failed' ? `Enrolled in ${course()} · ${LINK_FAILED}` : `Enrolled in ${course()}`;
+      // Or, made into no class, the email that went with it: the first answer
+      // to a student who cannot get in.
+      return e.detail?.mail === 'failed' ? LINK_FAILED : e.detail?.mail === 'sent' ? LINK_SENT : null;
     case 'createEnrollment':
       return `${e.detail?.reenrolled === true ? 'Re-enrolled' : 'Enrolled'} in ${course()}`;
     case 'setEnrollmentActive':
@@ -61,16 +73,22 @@ export function describeStudentEvent(
         : e.detail?.status === 'active'
           ? 'Account re-enabled'
           : 'Account access changed';
+    case 'renameStudent':
+      return `Name changed from ${String(e.detail?.previousName)} to ${String(e.detail?.name)}`;
+    case 'firstSignIn':
+      // Drawn from the student's record, which says it for those who first
+      // signed in before the log kept it.
+      return null;
     case 'deleteAccount':
       return 'Account deleted';
     case 'sendPasswordLink':
       // Which link, and whether it went: the question a student who cannot
       // get in is asked first.
       return e.detail?.mail === 'failed'
-        ? 'Password link not sent: the email failed'
+        ? LINK_FAILED
         : e.detail?.kind === 'reset'
           ? 'Password reset link sent'
-          : 'Set-password link sent';
+          : LINK_SENT;
     default:
       return null;
   }
@@ -97,9 +115,13 @@ const SAME_TAP_MS = 60_000;
  */
 export function studentHistory(
   entries: readonly (AuditEntryDoc & { id: string })[],
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
+  student: Pick<StudentDoc, 'firstSignedInAt'> & { uid: string },
 ): StudentEvent[] {
   const rows: StudentEvent[] = [];
+  if (student.firstSignedInAt !== undefined) {
+    rows.push({ id: 'first-sign-in', at: student.firstSignedInAt, actorUid: student.uid, what: FIRST_SIGN_IN });
+  }
   for (const e of entries) {
     const what = describeStudentEvent(e, courseLabel);
     if (what) rows.push({ id: e.id, at: e.at, actorUid: e.actorUid, what });
@@ -145,13 +167,17 @@ export function mergeNewestFirst<R extends { at: number }>(parts: readonly (read
  */
 export function workbookHistory(
   entries: readonly AuditEntryDoc[],
-  courseLabel: (courseId: string) => string,
-  created: { at: number; by: string },
+  courseLabel: (courseId: string) => string | null,
+  student: Pick<StudentDoc, 'createdAt' | 'createdBy' | 'firstSignedInAt'> & { uid: string },
 ): StudentHistoryRow[] {
-  const rows = oneRowPerTap(entries.flatMap((e) => describeHistoryRow(e, courseLabel) ?? []));
-  return rows.some((r) => r.what === 'Account created')
-    ? rows
-    : [{ at: created.at, actorUid: created.by, what: 'Account created', courseId: null, detail: '' }, ...rows];
+  const own = (what: string, at: number, actorUid: string): StudentHistoryRow => ({ at, actorUid, what, courseId: null, detail: '' });
+  return [
+    own('Account created', student.createdAt, student.createdBy),
+    ...oneRowPerTap([
+      ...(student.firstSignedInAt === undefined ? [] : [own(FIRST_SIGN_IN, student.firstSignedInAt, student.uid)]),
+      ...entries.flatMap((e) => describeHistoryRow(e, courseLabel) ?? []),
+    ]),
+  ];
 }
 
 /**
@@ -163,7 +189,7 @@ export function workbookHistory(
  */
 function describeHistoryRow(
   e: AuditEntryDoc,
-  courseLabel: (courseId: string) => string,
+  courseLabel: (courseId: string) => string | null,
 ): StudentHistoryRow | null {
   const standing = describeStudentEvent(e, courseLabel);
   const reason = typeof e.detail?.reason === 'string' ? e.detail.reason : '';
@@ -172,10 +198,10 @@ function describeHistoryRow(
     actorUid: e.actorUid,
     what,
     courseId: e.courseId,
+    ...(e.courseId && !courseLabel(e.courseId) ? { courseName: e.names?.[e.courseId] ?? '' } : {}),
     detail,
   });
   if (standing) return row(standing);
-  if (e.action === 'createStudent') return row('Account created');
   if (e.action === 'overrideCompletion') {
     return row(e.detail?.completed === false ? 'Marked not complete by staff' : 'Marked complete by staff', reason);
   }

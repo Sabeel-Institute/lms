@@ -56,6 +56,7 @@ import { ZOOM_IMPORTS, convertRecording, isLegacyRecording } from './lib/legacy-
 import { RENAMED_AUDIT_ACTIONS, convertAuditEntry } from './lib/legacy-audit.mjs';
 import { archiveHistory, convertCourse, convertEnrolment, enrolmentHistory } from './lib/stretches.mjs';
 import { canonicalFields, decodeFields, encodeValue } from './lib/firestore-rest.mjs';
+import { classesByStudent } from './lib/student-facts.mjs';
 import { refuseOnceRealData } from './lib/before-switchover.mjs';
 import { keptHere, parsePlan, selectFromLegacy } from './lib/legacy-selection.mjs';
 import { readFileSync } from 'node:fs';
@@ -309,6 +310,19 @@ for (const d of srcDocs) {
 const chosen = selectFromLegacy(candidates, srcUsers, plan);
 const kept = keptHere(tgtDocs.map((d) => ({ rel: relPath(d.name), fields: d.fields ?? {} })), tgtUsers, plan);
 const writes = chosen.writes;
+// A student record carries `classes` (the classes they are in now), a field
+// the People screens and check:documents require; the legacy records have no
+// such field. Derive it from the enrolments and courses actually copied.
+const copiedCourseNames = new Map(
+  writes.filter((w) => shape(w.rel) === 'courses').map((w) => [w.rel.split('/')[1], decodeFields(w.fields).name]),
+);
+const copiedEnrolments = writes.filter((w) => shape(w.rel) === 'enrollments').map((w) => decodeFields(w.fields));
+const copiedClasses = classesByStudent(copiedEnrolments, copiedCourseNames);
+for (const w of writes) {
+  if (shape(w.rel) !== 'students') continue;
+  const uid = w.rel.split('/')[1];
+  w.fields = { ...w.fields, classes: encodeValue(copiedClasses.get(uid) ?? {}) };
+}
 const copiedUsers = srcUsers.filter((u) => chosen.uids.has(u.localId));
 for (const u of copiedUsers) {
   if (kept.accounts.has(u.localId)) throw new Error(`account ${u.localId} is both copied and kept here`);

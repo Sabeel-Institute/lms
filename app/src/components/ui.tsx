@@ -1137,6 +1137,74 @@ export function Chips<T extends string>({
 }
 
 /**
+ * Filters that work together: each chip is on or off by itself, and a list
+ * shows what passes every one that is on. `Chips` is one choice of several.
+ */
+export function FilterChips<T extends string>({
+  on,
+  options,
+  testIdPrefix,
+  onChange,
+}: {
+  on: ReadonlySet<T>;
+  options: { value: T; label: string }[];
+  testIdPrefix: string;
+  onChange: (on: ReadonlySet<T>) => void;
+}) {
+  return (
+    <View style={styles.chips}>
+      {options.map((o) => {
+        const isOn = on.has(o.value);
+        return (
+          <Pressable
+            key={o.value}
+            testID={`${testIdPrefix}-${o.value}`}
+            accessibilityRole="checkbox"
+            aria-checked={isOn}
+            accessibilityLabel={o.label}
+            onPress={() => {
+              const next = new Set(on);
+              if (!next.delete(o.value)) next.add(o.value);
+              onChange(next);
+            }}
+            style={[styles.chip, isOn ? styles.chipOn : null]}
+          >
+            <Text style={[styles.chipText, isOn ? styles.chipTextOn : null]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A list's search: it narrows as you type, so its label is inside it and there is no button. */
+export function SearchField({
+  label,
+  value,
+  onChangeText,
+  testID,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (v: string) => void;
+  testID?: string;
+}) {
+  return (
+    <TextInput
+      testID={testID}
+      accessibilityLabel={label}
+      placeholder={label}
+      placeholderTextColor={t.text.muted}
+      value={value}
+      onChangeText={onChangeText}
+      autoCapitalize="none"
+      autoCorrect={false}
+      style={[inputLook.box, styles.search]}
+    />
+  );
+}
+
+/**
  * A two-or-three way switch between views of the same subject.
  *
  * Not navigation: every segment is the same screen showing a different slice,
@@ -1171,6 +1239,7 @@ export function Segmented<T extends string>({
             onPress={() => onChange(o.value)}
             style={({ pressed }) => [
               styles.segment,
+              options.length > 2 ? styles.segmentOfMany : null,
               on ? styles.segmentOn : null,
               pressed ? styles.segmentPressed : null,
             ]}
@@ -1274,6 +1343,8 @@ export function ConfirmDanger({
   warning,
   busy,
   onConfirm,
+  onOpen,
+  onClose,
   testID,
   confirmTestID,
   opened,
@@ -1287,6 +1358,10 @@ export function ConfirmDanger({
   warning: string;
   busy?: boolean;
   onConfirm: () => void;
+  /** When the button opens the confirm, before it does: a value to snapshot while it is open. */
+  onOpen?: () => void;
+  /** When the confirm closes without confirming (Cancel, or the thing stopped being allowed). */
+  onClose?: () => void;
   testID?: string;
   confirmTestID?: string;
   /**
@@ -1300,7 +1375,12 @@ export function ConfirmDanger({
 }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = opened ? opened.open : ownOpen;
-  const close = opened ? opened.close : () => setOwnOpen(false);
+  const close = opened
+    ? opened.close
+    : () => {
+        setOwnOpen(false);
+        onClose?.();
+      };
   const closeNow = useRef(close);
   closeNow.current = close;
 
@@ -1340,7 +1420,15 @@ export function ConfirmDanger({
       {children}
       {opened ? null : (
         <View style={styles.dangerZone}>
-          <Button testID={testID} label={label} variant="danger" onPress={() => setOwnOpen(true)} />
+          <Button
+            testID={testID}
+            label={label}
+            variant="danger"
+            onPress={() => {
+              onOpen?.();
+              setOwnOpen(true);
+            }}
+          />
         </View>
       )}
     </>
@@ -1460,6 +1548,7 @@ export function SwitchRow({
 }
 
 const styles = StyleSheet.create({
+  search: { marginTop: spacing(3), marginBottom: spacing(2) },
   canvas: { flex: 1, backgroundColor: t.bg.canvas },
   content: {
     padding: spacing(5),
@@ -1508,6 +1597,9 @@ const styles = StyleSheet.create({
   segmented: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
+    // Labels that do not fit on one line take another, each whole.
+    maxWidth: '100%',
+    flexWrap: 'wrap',
     gap: 2,
     padding: 3,
     borderRadius: 9,
@@ -1523,13 +1615,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: 'center',
   },
+  segmentOfMany: { paddingHorizontal: spacing(2) },
   // A RAISED THUMB, and one you can see. The surface fill alone differs from the
   // inset track by a shade, so which half was on came down to reading two
   // near-identical creams; the accent on the label is what makes it legible
   // without turning a view switch into the brand's loudest control.
   segmentOn: { backgroundColor: t.bg.surface, borderWidth: 1, borderColor: t.border.strong },
   segmentPressed: { opacity: 0.7 },
-  segmentText: { fontSize: 14, fontWeight: '600', color: t.text.secondary },
+  segmentText: { fontSize: 14, fontWeight: '600', color: t.text.secondary, textAlign: 'center' },
   segmentTextOn: { color: t.text.accent, fontWeight: '700' },
   /*
    * `minWidth: 0` IS LOAD-BEARING. A flex item's automatic minimum size is its

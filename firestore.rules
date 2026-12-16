@@ -183,7 +183,8 @@ service cloud.firestore {
     // (Faisal, 2026-07-21). That is what makes "enrol an existing student into
     // my class" possible at all. Scoping it would also need a per-row class
     // lookup — the same document-access-limit problem documented on
-    // /enrollments below. Every student MUTATION is still scoped or admin-only.
+    // /enrollments below. Every student MUTATION is still scoped or admin-only,
+    // but for a name, which any staff member may put right as they import.
     // This is a deliberate privacy call, not an oversight; do not "fix" it.
     match /students/{uid} {
       allow get: if isSignedIn() && request.auth.uid == uid;
@@ -561,6 +562,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // What a teacher posts to a class. Its students read it while they are in
+    // the class AND the class runs: archived, every handout closes, whatever
+    // the archived-recordings switch says. A student's list is pinned to one
+    // class, which is what lets these lookups answer for the whole query.
+    match /handouts/{handoutId} {
+      allow get, list: if staffManagesCourse(resource.data.courseId)
+        || (isStudent()
+            && enrolledIn(resource.data.courseId)
+            && get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.effectiveActive == true);
+      allow write: if false;
+    }
+
     // One student's work: what they handed in, their own dates, and the grade
     // once RETURNED — the only way a grade reaches a student.
     match /submissions/{submissionId} {
@@ -766,9 +779,10 @@ service cloud.firestore {
     // ---- Audit log ----
     // Server-written only (the auditedCall wrapper + the auth trigger). Reads
     // are scoped like the rest of staff data: an admin sees everything; a manager
-    // sees only entries tagged with a class they run. Course-less entries (cohort,
-    // staff, student-directory changes) have courseId == null and are therefore
-    // ADMIN-ONLY — which is exactly "managers manage audit within their courses".
+    // sees only entries tagged with a class they run. Course-less entries (cohort
+    // and staff changes) have courseId == null and are therefore ADMIN-ONLY —
+    // which is exactly "managers manage audit within their courses". What has
+    // happened to a STUDENT'S ACCOUNT is the exception, below.
     // The `courseId != null` guard also keeps a manager's list query constrained.
     match /auditLog/{entryId} {
       /*
@@ -784,6 +798,14 @@ service cloud.firestore {
        */
       allow get, list: if isAdmin()
         || (isStaff() && resource.data.actorUid == request.auth.uid)
+        // A STUDENT'S ACCOUNT HISTORY, which every staff member sees: made,
+        // enrolled, removed, disabled, first signed in, whoever's class it was.
+        // The same list as ACCOUNT_ACTIONS in @sabeel/shared, held to it by
+        // accountActions.test.ts. Before the class arm, which reads a document. Nothing done INSIDE a class belongs here.
+        || (isStaff() && resource.data.action in
+             ['createStudent', 'createEnrollment', 'setEnrollmentActive', 'setStudentAccess',
+              'renameStudent', 'firstSignIn', 'sendPasswordLink', 'deleteAccount']
+             && resource.data.targets.get('studentUid', '') != '')
         || (isStaff() && resource.data.courseId != null
             && request.auth.uid in
                get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
@@ -819,11 +841,11 @@ service cloud.firestore {
       allow create: if isMineToWrite()
         && request.resource.data.keys().hasOnly(
              ['recordingReady', 'lastDay', 'assignmentPosted', 'handInLastDay', 'workReturned',
-              'attendanceMissing', 'updatedAt']);
+              'handoutPosted', 'attendanceMissing', 'updatedAt']);
       allow update: if isMineToWrite()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
              ['recordingReady', 'lastDay', 'assignmentPosted', 'handInLastDay', 'workReturned',
-              'attendanceMissing', 'updatedAt']);
+              'handoutPosted', 'attendanceMissing', 'updatedAt']);
       allow delete: if false;
 
       // Keyed BY the token, so the send path can delete the exact row that

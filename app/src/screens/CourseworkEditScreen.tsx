@@ -137,7 +137,7 @@ export function CourseworkEditScreen({
     () => () => {
       if (createdId.current !== null) return;
       for (const fileId of Object.keys(held.current)) {
-        void removeAttachment({ courseworkId: reservedId, fileId }).catch(() => undefined);
+        void removeAttachment({ courseworkId: reservedId, fileId, held: true }).catch(() => undefined);
       }
     },
     [reservedId],
@@ -235,10 +235,16 @@ export function CourseworkEditScreen({
       {guard.element}
       <Card>
         <Field testID="coursework-title" label="Title" value={title} onChangeText={setTitle} autoCapitalize="words" />
-        <InstructionsEditor value={instructions} onChange={setInstructions} />
+        <InstructionsEditor
+          testID="coursework-instructions"
+          label="Instructions"
+          placeholder="What to do, and what to hand in"
+          value={instructions}
+          onChange={setInstructions}
+        />
         <Attachments
           target="coursework"
-          courseworkId={existing?.id ?? reservedId}
+          itemId={existing?.id ?? reservedId}
           courseId={cls.id}
           files={existing ? existing.files : heldFiles}
           onHeld={existing ? undefined : setHeldFiles}
@@ -297,6 +303,11 @@ export function CourseworkEditScreen({
         </Text>
       ) : null}
 
+      {/* THE REFUSAL BESIDE THE BUTTONS that were pressed: at the top of a
+          long form, on a phone, it was above the screen and nothing seemed
+          to happen. Outside the confirmation so a refused Delete is visible
+          while its confirmation is still open. */}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <ConfirmDanger
         enabled={!!existing}
         label="Delete assignment"
@@ -316,10 +327,6 @@ export function CourseworkEditScreen({
           })
         }
       >
-        {/* THE REFUSAL BESIDE THE BUTTONS that were pressed: at the top of a
-            long form, on a phone, it was above the screen and nothing seemed
-            to happen. */}
-        {error ? <Notice tone="error">{error}</Notice> : null}
         <Row>
           {posted ? (
             <Button

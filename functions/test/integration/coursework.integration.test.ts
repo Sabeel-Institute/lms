@@ -529,6 +529,14 @@ describe('grading and returning', () => {
     await updateCourseworkRecord(id, { ...fields({ title: 'Mine' }), ifUnchanged: opened });
     expect((await cw(id))?.title).toBe('Mine');
   });
+
+  it('a save whose answer was lost is finished when retried, even with its old baseline', async () => {
+    const id = await posted();
+    const opened = fields();
+    await updateCourseworkRecord(id, { ...fields({ title: 'Theirs' }), ifUnchanged: opened });
+    await expect(updateCourseworkRecord(id, { ...fields({ title: 'Theirs' }), ifUnchanged: opened })).resolves.toMatchObject({ changed: [] });
+    expect((await cw(id))?.title).toBe('Theirs');
+  });
 });
 
 /*

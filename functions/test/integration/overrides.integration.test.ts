@@ -22,6 +22,7 @@ const CLASS = 'class1';
 async function clear() {
   const snap = await db().collection(COLLECTIONS.completionOverrides).get();
   await Promise.all(snap.docs.map((d) => d.ref.delete()));
+  await db().collection(COLLECTIONS.recordings).doc(R).set({ courseId: CLASS });
 }
 
 const readOverride = async () =>
@@ -64,6 +65,14 @@ describe('completion override', () => {
     expect(await readOverride()).toMatchObject({ overriddenBy: 'mgr1', at });
     // A different reason, or the other mark, is a new override.
     expect((await applyOverride('mgr2', { studentUid: S, recordingId: R, completed: false, reason: 'not after all' }, CLASS)).changed).toBe(true);
+  });
+
+  it('refuses an override whose recording has been deleted', async () => {
+    await db().collection(COLLECTIONS.recordings).doc(R).delete();
+    await expect(
+      applyOverride('mgr1', { studentUid: S, recordingId: R, completed: true, reason: 'late' }, CLASS),
+    ).rejects.toThrow(/No such recording/);
+    expect(await readOverride()).toBeUndefined();
   });
 
   it('clearing the override lets effective status fall back to the student', async () => {

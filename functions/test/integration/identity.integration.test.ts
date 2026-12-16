@@ -316,15 +316,16 @@ describe('createStudentAccount', () => {
 
 describe('validateCreateStudent', () => {
   it('trims and lowercases the address', () => {
-    expect(validateCreateStudent({ displayName: '  Ali  ', email: '  A@Example.COM ' })).toEqual({
+    expect(validateCreateStudent({ displayName: '  Ali  ', email: '  A@Example.COM ', courseIds: [] })).toEqual({
       displayName: 'Ali',
       email: 'a@example.com',
+      courseIds: [],
     });
   });
 
   it('rejects a missing name or a non-address', () => {
-    expect(() => validateCreateStudent({ displayName: '   ', email: 'a@b.com' })).toThrow();
-    expect(() => validateCreateStudent({ displayName: 'A', email: 'nope' })).toThrow();
+    expect(() => validateCreateStudent({ displayName: '   ', email: 'a@b.com', courseIds: [] })).toThrow();
+    expect(() => validateCreateStudent({ displayName: 'A', email: 'nope', courseIds: [] })).toThrow();
   });
 });
 

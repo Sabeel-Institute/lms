@@ -224,7 +224,7 @@ export function GradeScreen({
           </View>
         ) : null}
         {Object.keys(sub.files).length ? (
-          <Attachments target="work" courseworkId={cw.id} files={sub.files} editable={false} studentUid={studentUid} />
+          <Attachments target="work" itemId={cw.id} files={sub.files} editable={false} studentUid={studentUid} />
         ) : null}
         {!sub.note && !Object.keys(sub.files).length ? (
           <Text style={styles.quiet}>
@@ -264,7 +264,7 @@ export function GradeScreen({
                   <RichText markdown={a.note} />
                 </View>
               ) : null}
-              <Attachments target="work" courseworkId={cw.id} files={a.files} editable={false} studentUid={studentUid} />
+              <Attachments target="work" itemId={cw.id} files={a.files} editable={false} studentUid={studentUid} />
             </Card>
           ))}
         </>
@@ -305,12 +305,12 @@ export function GradeScreen({
       {/* KEYED BY STUDENT, both editors: the screen stays mounted from one
           student to the next, and an editor left open carried the reason and
           date typed for one student onto the next, one tap from being theirs. */}
-      {canReturn ? <RetryOption key={studentUid} cw={cw} sub={sub} active={active} onRetry={(dates) => sendBack(dates)} /> : null}
+      {canReturn ? <RetryOption key={`retry-${studentUid}`} cw={cw} sub={sub} active={active} onRetry={(dates) => sendBack(dates)} /> : null}
       {!next && toGrade.length === 0 ? (
         <Text style={styles.quiet}>Everything handed in is graded. Return it from the assignment’s page, together.</Text>
       ) : null}
       {sub.state !== 'returned' ? (
-        <StudentOptions key={studentUid} cw={cw} sub={sub} studentUid={studentUid} notRequired={sub.notRequired !== null} active={active} run={run} />
+        <StudentOptions key={`options-${studentUid}`} cw={cw} sub={sub} studentUid={studentUid} notRequired={sub.notRequired !== null} active={active} run={run} />
       ) : null}
       {layout !== 'stack' && Platform.OS === 'web' ? (
         <Text style={styles.keysHint}>J K next and previous · {RETURN_KEY} return</Text>

@@ -66,7 +66,7 @@ async function term(then: (ids: { cohortId: string; courseId: string }) => Promi
   clock(1);
   const { id: cohortId } = await createCohortRecord(ADMIN, 'Autumn');
   const { id: courseId } = await createCourseRecord(ADMIN, { cohortId, name: 'Hikam' });
-  await db().collection(COLLECTIONS.students).doc(STUDENT).set({ displayName: 'Fatima', email: 'f@example.com', role: 'student', status: 'active', createdAt: at(0), createdBy: ADMIN });
+  await db().collection(COLLECTIONS.students).doc(STUDENT).set({ displayName: 'Fatima', email: 'f@example.com', role: 'student', status: 'active', createdAt: at(0), createdBy: ADMIN, classes: {} });
   await createEnrollmentRecord(ADMIN, { studentUid: STUDENT, courseId });
   clock(2);
   const recording: RecordingDoc = {

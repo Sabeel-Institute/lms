@@ -22,6 +22,7 @@ import type {
   SubmissionEventDoc,
 } from './coursework';
 import { closesOn, nextDeadline, workState } from './coursework';
+import type { HandoutDoc } from './handouts';
 import { AUDIT_ACTION_LABELS, type AuditEntryDoc } from './audit';
 import { AUDIT_DETAIL_WORDS, AUDIT_TARGETS, describeAuditEntry } from './auditWords';
 import type { CompletionOverrideDoc } from './ledger';
@@ -69,6 +70,7 @@ export interface StoredDocs {
   attendanceRecords: AttendanceRecordDoc;
   recordings: RecordingDoc;
   coursework: CourseworkDoc;
+  handouts: HandoutDoc;
   submissions: SubmissionDoc;
   drafts: DraftDoc;
   grades: GradeDoc;
@@ -125,6 +127,8 @@ export const DOCUMENT_SHAPES: { [C in StoredCollection]: Shape<StoredDocs[C]> } 
     status: 'required',
     createdAt: 'required',
     createdBy: 'required',
+    classes: 'required',
+    firstSignedInAt: 'optional',
     rulesAcceptedAt: 'optional',
     rulesVersion: 'optional',
   },
@@ -137,6 +141,7 @@ export const DOCUMENT_SHAPES: { [C in StoredCollection]: Shape<StoredDocs[C]> } 
     archivedAccess: 'required',
     recordingsClosed: { each: { from: 'required', to: 'required' } },
     managerUids: 'required',
+    joinUrl: 'optional',
     createdAt: 'required',
     createdBy: 'required',
   },
@@ -230,6 +235,16 @@ export const DOCUMENT_SHAPES: { [C in StoredCollection]: Shape<StoredDocs[C]> } 
     createdBy: 'required',
     updatedAt: 'required',
     editedAt: 'required',
+  },
+  handouts: {
+    courseId: 'required',
+    cohortId: 'required',
+    title: 'required',
+    body: 'required',
+    files: { each: ATTACHMENT_FILE },
+    createdAt: 'required',
+    createdBy: 'required',
+    updatedAt: 'required',
   },
   submissions: {
     note: 'required',
@@ -352,6 +367,7 @@ export const DOCUMENT_SHAPES: { [C in StoredCollection]: Shape<StoredDocs[C]> } 
     assignmentPosted: 'optional',
     handInLastDay: 'optional',
     workReturned: 'optional',
+    handoutPosted: 'optional',
     attendanceMissing: 'optional',
     updatedAt: 'optional',
   },
@@ -455,6 +471,7 @@ export const SCREEN_CHECKS: { [C in StoredCollection]?: ((doc: StoredDocs[C], to
   ],
   completionOverrides: [(o) => effectiveCompletion(null, o)],
   coursework: [(c) => closesOn(c), (c) => Object.values(c.files).map((f) => f.name)],
+  handouts: [(h) => Object.values(h.files).map((f) => f.name)],
   submissions: [
     (s, today) => nextDeadline(workState(s, today, true), s),
     (s) => s.attempts.flatMap((a) => Object.values(a.files).map((f) => f.name)),

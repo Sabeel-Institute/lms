@@ -49,6 +49,7 @@ import {
   RULES_VERSION,
   SIGN_UP_REFUSED,
   addDays,
+  buildXlsx,
   helpVideoKey,
   pushPaths,
   readXlsx,
@@ -66,6 +67,7 @@ import {
   wordFile,
 } from './lib/media-fixtures.mjs';
 import { putLocalObject } from './lib/media-store.mjs';
+import { onReactFault } from './lib/react-faults.mjs';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
 const STACK = config(fileURLToPath(new URL('..', import.meta.url)));
@@ -192,6 +194,7 @@ const consoleErrors = [];
  * fail the run on any.
  */
 const listenerDenials = [];
+const reactFaults = [];
 
 /** `who` tags the errors a page reports, so a 400 can be traced to the session
  *  that met it — the outsider's, whose account is deleted under it, is
@@ -215,6 +218,7 @@ async function newSession(who) {
       listenerDenials.push(m.text());
     }
   });
+  onReactFault(page, (fault) => reactFaults.push(`[${who}] ${fault}`));
   // TAGGED, because the two are not the same news. A `console.error` is the
   // Firebase SDK reporting something it handled; a `pageerror` is an exception
   // or an unhandled rejection that reached the top — a real defect, and one the
@@ -432,6 +436,33 @@ mkdirSync(SHOTS, { recursive: true });
 ensureAudioFixture();
 ensureVideoFixture();
 ensureHevcFixture();
+
+/**
+ * The sign-in functions started once, by an account nobody uses, before the
+ * first sign-in a check depends on. With every worker cold, `onUserCreate`
+ * writes the account's record in the same instant the page begins to listen
+ * for it, and the Firestore EMULATOR then never reports that write, to the
+ * listener or to the reads that share its target: the page waits for ever on
+ * "Setting up your account" (once in three cold starts, never in twelve warm
+ * sign-ins; 2026-12-15).
+ */
+async function warmSignIn() {
+  const email = 'warm-up@oursabeel.com';
+  const idToken = JSON.stringify({ sub: email, email, email_verified: true, name: 'Warm up' });
+  const res = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=any`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      postBody: `id_token=${encodeURIComponent(idToken)}&providerId=google.com`,
+      requestUri: 'http://localhost',
+      returnSecureToken: true,
+    }),
+  });
+  if (!res.ok) throw new Error(`the warm-up sign-in was refused: ${res.status} ${await res.text()}`);
+  await until(() => readCollection('staffUsers'), (docs) => docs.length > 0, 60000);
+}
+await reset();
+await warmSignIn();
 await reset();
 
 // ---------------------------------------------------------------- identity --
@@ -818,7 +849,7 @@ await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
 await admin.getByTestId('student-name').fill('Fatima Ahmed');
 await admin.getByTestId('student-email').fill('fatima@example.com');
-await tap(admin, 'student-course-Hikam Foundations');
+await tap(admin, 'enrol-in-Hikam Foundations');
 await tap(admin, 'student-create');
 await sawText(admin, 'Account created');
 check(
@@ -1653,7 +1684,7 @@ await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
 await admin.getByTestId('student-name').fill('Bilal Khan');
 await admin.getByTestId('student-email').fill('bilal@example.com');
-await tap(admin, 'student-course-Hikam Foundations');
+await tap(admin, 'enrol-in-Hikam Foundations');
 await tap(admin, 'student-create');
 await admin.waitForTimeout(2500);
 check(
@@ -2303,11 +2334,163 @@ await tap(admin, 'recording-actions');
 await tap(admin, 'recording-delete');
 await tap(admin, 'recording-delete-confirm');
 await until(() => readCollection('recordings'), (docs) => !docs.some((d) => d.name.endsWith(`/${gRecId}`)), 30000);
+// It had attendance, so it is not empty yet: the register is cleared first.
+await tap(admin, 'session-edit');
+await admin.getByTestId('session-save').waitFor({ timeout: 10000 });
+check('a session with attendance offers no Delete', !(await shows(admin, 'session-delete')));
+await tap(admin, 'session-cancel');
+// A colleague submits underneath Clear's open confirm: it closes, never
+// clearing the unseen correction with the timestamp it was opened on.
+await tap(admin, 'att-clear');
+await admin.getByTestId('att-clear-confirm').filter({ visible: true }).first().waitFor({ timeout: 10000 });
+await patchField('sessions', gSessionId, 'attendanceSubmittedAt', String(Date.now()), 'integerValue');
+check(
+  'a colleague’s submit closes the clear confirm under it',
+  await until(() => shows(admin, 'att-clear-confirm').then((open) => !open), Boolean, 15000),
+);
+await tap(admin, 'att-clear');
+await tap(admin, 'att-clear-confirm');
+await until(() => readCollection('sessions'), (docs) => docs.some((d) => d.fields.title?.stringValue === 'Session G' && 'nullValue' in (d.fields.attendanceSubmittedAt ?? {})), 30000);
 await tap(admin, 'session-edit');
 await tap(admin, 'session-delete');
 await tap(admin, 'session-delete-confirm');
 const gGone = await until(() => readCollection('sessions'), (docs) => !docs.some((d) => d.fields.title?.stringValue === 'Session G'), 30000);
 check('Session G and its recording are removed again', !gGone.some((d) => d.fields.title?.stringValue === 'Session G'));
+
+// ------------------------------------------ a class's link and its handouts --
+console.log('\nJoin link, handouts and an import');
+const JOIN = 'https://us02web.zoom.us/j/81234567890?pwd=e2e';
+await goHome(mgr, 0);
+await tap(mgr, 'tab-courses');
+await tap(mgr, 'course-open-Hikam Foundations');
+await tap(mgr, 'join-link-add');
+await mgr.getByTestId('join-link').fill(JOIN);
+await tap(mgr, 'join-link-save');
+await mgr.getByTestId('join-link-copy').waitFor({ timeout: 20000 });
+await goHome(student);
+await tap(student, 'tab-classes');
+await tap(student, 'myclass-Hikam Foundations');
+await student.getByTestId('join-class').waitFor({ timeout: 20000 });
+// What opens is what the teacher typed: the page a student would land on.
+await student.evaluate(() => { window.open = (url) => { window.openedUrl = String(url); return null; }; });
+await tap(student, 'join-class');
+check('a student’s Join class opens the link their teacher added', (await student.evaluate(() => window.openedUrl)) === JOIN);
+
+await tap(mgr, 'nav-handouts');
+await tap(mgr, 'handout-new');
+await mgr.getByTestId('handout-title').fill('Week 1 notes');
+const handoutFile = mgr.waitForEvent('filechooser');
+await tap(mgr, 'attachments-add-handout');
+await (await handoutFile).setFiles({ name: 'Notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF') });
+await mgr.getByText('Notes.pdf').first().waitFor({ timeout: 30000 });
+await tap(mgr, 'handout-save');
+await until(() => readCollection('handouts'), (docs) => docs.length === 1, 30000);
+await tap(student, 'class-tab-handouts');
+await tap(student, 'handout-Week 1 notes');
+await student.getByTestId('attachment-open-Notes.pdf').waitFor({ timeout: 20000 });
+check('a student opens the handout their teacher posted, and finds its file', (await screenTitle(student)) === 'Week 1 notes');
+
+// An import, by the teacher: a billing address beside the student's, a name in
+// capitals, an address twice, a row with no address, and an account that is
+// already there under another name.
+const IMPORTED = 'maryam.import@example.com';
+await goHome(mgr, 0);
+await tap(mgr, 'tab-people');
+await tap(mgr, 'students-import');
+const sheetChooser = mgr.waitForEvent('filechooser');
+await tap(mgr, 'import-choose');
+await (await sheetChooser).setFiles({
+  name: 'sign-ups.xlsx',
+  mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  buffer: Buffer.from(
+    buildXlsx({
+      sheets: [
+        {
+          name: 'Sign-ups',
+          rows: [
+            ['Order', 'Billing email', 'Full name', 'Student email'],
+            [1, 'payer@example.com', 'MARYAM IMPORT', IMPORTED],
+            [2, 'payer@example.com', 'Fatima Renamed', 'fatima@example.com'],
+            [3, 'payer@example.com', 'Maryam Import', IMPORTED],
+            [4, 'payer@example.com', 'No Address', ''],
+          ].map((row) => row.map((v) => ({ v }))),
+        },
+      ],
+    }),
+  ),
+});
+await mgr.getByTestId('import-row-2').waitFor({ timeout: 20000 });
+check('the import takes the student’s address, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
+check('a row with no address says so', await shows(mgr, 'import-problem-5'));
+await mgr.getByTestId('import-name-2').fill('Maryam Import');
+await tap(mgr, 'import-check');
+await mgr.getByTestId('import-rename-fatima@example.com').waitFor({ timeout: 20000 });
+const beforeImport = await readCollection('students');
+check('checking creates nobody', !beforeImport.some((d) => d.fields.email?.stringValue === IMPORTED));
+await tap(mgr, 'import-keep-fatima@example.com');
+await tap(mgr, 'enrol-in-Hikam Foundations');
+await mgr.getByTestId('enrolling-in-Hikam Foundations').waitFor({ timeout: 10000 });
+// The course is archived as the import starts. The server refuses it, and the
+// form's list loses the course; Try again must ask for the same import and be
+// refused again, never make the accounts and enrol nobody.
+const importHikam = (await readCollection('courses')).find((d) => d.fields.name.stringValue === 'Hikam Foundations').name.split('/').pop();
+const askedFor = [];
+await mgr.route('**/importStudents', async (route) => {
+  if (route.request().method() === 'POST') {
+    askedFor.push(route.request().postDataJSON().data.courseIds);
+    if (askedFor.length === 1) await patchField('courses', importHikam, 'effectiveActive', false, 'booleanValue');
+  }
+  return route.continue();
+});
+await tap(mgr, 'import-start');
+await mgr.getByTestId('import-resume').waitFor({ timeout: 30000 });
+await mgr.waitForTimeout(2000);
+await tap(mgr, 'import-resume');
+await until(async () => askedFor.length, (n) => n === 2, 20000).catch(() => {});
+await mgr.getByTestId('import-resume').waitFor({ timeout: 30000 }).catch(() => {});
+check('Try again repeats the import as it was asked for, and makes nobody without the course',
+  askedFor.length === 2 && askedFor.every((ids) => ids.length === 1 && ids[0] === importHikam) &&
+    !(await readCollection('students')).some((d) => d.fields.email?.stringValue === IMPORTED),
+  JSON.stringify(askedFor));
+await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
+await mgr.unroute('**/importStudents');
+// Changed instead: the accounts are checked again, the choice is still there.
+await tap(mgr, 'import-change');
+await mgr.getByTestId('enrolling-in-Hikam Foundations').waitFor({ timeout: 20000 });
+await tap(mgr, 'import-keep-fatima@example.com');
+await tap(mgr, 'import-start');
+await mgr.getByTestId('import-done').waitFor({ timeout: 60000 });
+const imported = (await readCollection('students')).filter((d) => d.fields.email?.stringValue === IMPORTED);
+check('the import makes one account, under the name as it was corrected',
+  imported.length === 1 && imported[0].fields.displayName.stringValue === 'Maryam Import');
+check('…keeps the name they were told to keep',
+  (await readCollection('students')).some((d) => d.fields.email?.stringValue === 'fatima@example.com' && d.fields.displayName.stringValue !== 'Fatima Renamed'));
+const importedUid = imported[0]?.name.split('/').pop();
+check('…and enrols the new student in the course chosen',
+  (await readCollection('enrollments')).some((d) => d.fields.studentUid?.stringValue === importedUid && d.fields.active?.booleanValue));
+await shot(mgr, '15b-import-done');
+// Out of the class again, so the rosters counted below are the ones they name.
+await openHikam(admin);
+await tap(admin, `roster-remove-${IMPORTED}`);
+await tap(admin, `roster-remove-confirm-${IMPORTED}`);
+await admin.getByTestId(`roster-remove-${IMPORTED}`).waitFor({ state: 'detached', timeout: 20000 });
+
+// Add a student with a course ticked, then have that course archived away:
+// the form must say it has left the list, even when it was the only course there.
+await goHome(mgr, 0);
+await tap(mgr, 'tab-people');
+await tap(mgr, 'students-add');
+await mgr.getByTestId('enrol-in-Hikam Foundations').waitFor({ timeout: 20000 });
+await tap(mgr, 'enrol-in-Hikam Foundations');
+await patchField('courses', importHikam, 'effectiveActive', false, 'booleanValue');
+await sawText(mgr, 'A course you ticked is no longer running, so it has left the list.');
+check(
+  'a course archived under an open add form says it has left the list, even when it was the only one',
+  await showsText(mgr, 'A course you ticked is no longer running, so it has left the list.'),
+);
+await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
+await mgr.getByText('Cancel', { exact: true }).filter({ visible: true }).first().click();
+await mgr.waitForTimeout(800);
 
 // ------------------------------------------------------- attendance report --
 console.log('\nAttendance report');
@@ -3308,6 +3491,10 @@ const courseState = async () =>
 
 await openHikam(admin);
 await tap(admin, 'course-archive');
+// Asked first: a tap on Archive alone changes nothing.
+await admin.getByTestId('course-archive-confirm').waitFor({ timeout: 10000 });
+check('Archive asks before it closes a course', (await courseState())['Hikam Foundations'].eff === true);
+await tap(admin, 'course-archive-confirm');
 await admin.waitForTimeout(2500);
 let s = await courseState();
 check(
@@ -3347,6 +3534,7 @@ await goHome(admin, 0);
 await tap(admin, 'tab-courses');
 await tap(admin, 'cohort-open-Autumn 2026');
 await tap(admin, 'cohort-archive');
+await tap(admin, 'cohort-archive-confirm');
 await admin.waitForTimeout(3000);
 s = await courseState();
 check(
@@ -3365,6 +3553,7 @@ await shot(admin, '19-cohort-archived');
 // button has already flipped to Reactivate without a reload. Tapping the same
 // testID twice is the assertion that it did.
 await tap(admin, 'cohort-archive');
+await tap(admin, 'cohort-archive-confirm');
 await admin.waitForTimeout(3000);
 s = await courseState();
 check(
@@ -3380,11 +3569,11 @@ check(
 await goHome(admin, 0);
 await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
-await admin.getByTestId('student-course-Arabic I').waitFor({ timeout: 20000 });
+await admin.getByTestId('enrol-in-Arabic I').waitFor({ timeout: 20000 });
 check(
   'the create-student sheet offers the live course and not the archived one',
-  (await admin.getByTestId('student-course-Arabic I').count()) === 1 &&
-    (await admin.getByTestId('student-course-Hikam Foundations').count()) === 0,
+  (await admin.getByTestId('enrol-in-Arabic I').count()) === 1 &&
+    (await admin.getByTestId('enrol-in-Hikam Foundations').count()) === 0,
 );
 await admin.getByText('Cancel', { exact: true }).filter({ visible: true }).first().click();
 await admin.waitForTimeout(800);
@@ -3772,6 +3961,7 @@ console.log('\nThe deadline');
 // the student and the audio.
 await openHikam(admin);
 await tap(admin, 'course-archive');
+await tap(admin, 'course-archive-confirm');
 await admin.waitForTimeout(2500);
 
 /*
@@ -4596,9 +4786,8 @@ check(
   /Fatima Ahmed/.test(viaLedger) && /Account created/.test(viaLedger),
 );
 
-// A manager reads the same page pinned to their own courses: Fatima's creation
-// into Hikam Foundations is in their course, so it shows; a course-less row
-// never can, and the lede says what the list is.
+// A manager reads the same history: what happened to a student's account is
+// every colleague's to see, whoever's class it was.
 await goHome(mgr, 0);
 await tap(mgr, 'tab-people');
 await tap(mgr, 'student-open-fatima@example.com');
@@ -4606,9 +4795,8 @@ await mgr.getByTestId('student-history').waitFor({ timeout: 20000 });
 await mgr.waitForTimeout(2500);
 const mgrHistory = await bodyText(mgr);
 check(
-  'a manager sees the history in the courses they manage, and is told that is what it is',
-  mgrHistory.includes('Enrolment changes in the courses you manage') &&
-    mgrHistory.includes('Account created') &&
+  'a manager sees the whole of a student’s account history, as an admin does',
+  mgrHistory.includes('Account created') &&
     mgrHistory.includes('Enrolled in Hikam Foundations · Autumn 2026'),
 );
 check('…without a single refused read', !mgrHistory.includes('Live data error'));
@@ -4693,6 +4881,18 @@ check(
   ),
   [...actions].sort().join(', '),
 );
+/*
+ * EVERY ENTRY NAMES WHAT IT WAS ABOUT. The names are looked up before the
+ * change and again after it, so an id with none was never a thing anybody
+ * could have opened, and the history reads "no longer in the app" for good.
+ */
+const nameless = audit.flatMap((e) => {
+  const names = e.fields.names?.mapValue?.fields ?? {};
+  const ids = Object.entries(e.fields.targets?.mapValue?.fields ?? {}).map(([key, v]) => [key, v.stringValue]);
+  if (e.fields.courseId?.stringValue) ids.push(['courseId', e.fields.courseId.stringValue]);
+  return ids.filter(([, id]) => !names[id]).map(([key]) => `${e.fields.action?.stringValue} ${key}`);
+});
+check('every audit entry names everything it is about', nameless.length === 0, [...new Set(nameless)].join(', '));
 const publish = audit.find(
   (e) =>
     e.fields.action?.stringValue === 'setRecordingStatus' &&
@@ -4939,6 +5139,8 @@ check(
   unhandled.length === 0,
   unhandled.slice(0, 3).join(' | '),
 );
+
+check('React reports no fault in any screen', reactFaults.length === 0, reactFaults.join(' | '));
 
 console.log('\nThe export');
 /*

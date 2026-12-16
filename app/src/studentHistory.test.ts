@@ -76,12 +76,16 @@ describe('describeStudentEvent', () => {
    * twice.
    */
   it('takes only the enrolment from a creation row', () => {
-    const created = (courseId: string | null) =>
-      row({ action: 'createStudent', courseId, targets: { studentUid: 'stu' }, detail: { email: 'a@b' } });
+    const created = (courseId: string | null, detail: Record<string, string> = { email: 'a@b' }) =>
+      row({ action: 'createStudent', courseId, targets: { studentUid: 'stu' }, detail });
     expect(describeStudentEvent(created('hikam'), label)).toBe(
       'Enrolled in Hikam Foundations · Autumn 2026',
     );
     expect(describeStudentEvent(created(null), label)).toBeNull();
+    // Older rows put the class and the first email on the same entry.
+    expect(describeStudentEvent(created('hikam', { email: 'a@b', mail: 'failed' }), label)).toBe(
+      'Enrolled in Hikam Foundations · Autumn 2026 · Password link not sent: the email failed',
+    );
   });
 
   it('leaves out what belongs to a recording or a session', () => {
@@ -90,19 +94,43 @@ describe('describeStudentEvent', () => {
     }
   });
 
-  it('names a course that no longer resolves by what it has', () => {
-    expect(describeStudentEvent(row({ courseId: 'gone', detail: { active: false } }), label)).toBe(
-      'Removed from gone',
+  it('names a course that no longer resolves by what it has, and never prints its id', () => {
+    expect(describeStudentEvent(row({ courseId: 'gone', detail: { active: false } }), () => null)).toBe(
+      'Removed from a class no longer in the app',
     );
   });
 });
 
+/** A student who has not signed in yet. */
+const stu = { uid: 'stu' };
+
 describe('studentHistory', () => {
+  // Staff open this page to answer "I can't get in".
+  it('says when they first signed in, though the log kept no row of it, and once when it did', () => {
+    const signedIn = { uid: 'stu', firstSignedInAt: 20 };
+    const enrolled = row({ id: 'a', at: 10, action: 'createEnrollment' });
+    const logged = row({ id: 'f', at: 20, action: 'firstSignIn', courseId: null, actorUid: 'stu' });
+    for (const log of [[enrolled], [enrolled, logged]]) {
+      expect(studentHistory(log, label, signedIn).map((r) => [r.at, r.actorUid, r.what])).toEqual([
+        [10, 'admin', 'Enrolled in Hikam Foundations · Autumn 2026'],
+        [20, 'stu', 'First signed in'],
+      ]);
+    }
+    expect(studentHistory([enrolled], label, stu)).toHaveLength(1);
+  });
+
+  it('says whether the email that came with the account went', () => {
+    const made = (mail: string) =>
+      studentHistory([row({ action: 'createStudent', courseId: null, detail: { email: 'a@example.com', mail } })], label, stu).map((r) => r.what);
+    expect(made('sent')).toEqual(['Set-password link sent']);
+    expect(made('failed')).toEqual(['Password link not sent: the email failed']);
+  });
+
   it('shows a double-tapped enrolment once, and a genuine repeat twice', () => {
     // The production pair: two createEnrollment rows 24 ms apart, one tap.
     const tap = (id: string, at: number, action = 'createEnrollment', actorUid = 'staff-a') =>
       row({ id, at, action, actorUid, courseId: 'crs' });
-    const twice = studentHistory([tap('a', 1_000), tap('b', 1_024)], () => 'Tafseer');
+    const twice = studentHistory([tap('a', 1_000), tap('b', 1_024)], () => 'Tafseer', stu);
     expect(twice.map((r) => r.what)).toEqual(['Enrolled in Tafseer']);
 
     // Removed and enrolled again the next day, by someone else: two events.
@@ -113,6 +141,7 @@ describe('studentHistory', () => {
         tap('c', 90_000_000, 'createEnrollment', 'staff-b'),
       ],
       () => 'Tafseer',
+      stu,
     );
     expect(later.map((r) => r.what)).toEqual([
       'Enrolled in Tafseer',
@@ -129,6 +158,7 @@ describe('studentHistory', () => {
         row({ id: 'a', at: 10, action: 'createEnrollment' }),
       ],
       label,
+      stu,
     );
     expect(rows.map((r) => [r.id, r.what])).toEqual([
       ['a', 'Enrolled in Hikam Foundations · Autumn 2026'],
@@ -138,7 +168,7 @@ describe('studentHistory', () => {
 });
 
 describe('workbookHistory', () => {
-  const created = { at: 5, by: 'admin' };
+  const created = { uid: 'stu', createdAt: 5, createdBy: 'admin' };
 
   it('is the page’s history: a double tap is one row, and the account’s creation comes first', () => {
     const rows = workbookHistory(
@@ -152,9 +182,30 @@ describe('workbookHistory', () => {
     ]);
   });
 
-  it('keeps the creation row the log has, once', () => {
+  it('says the account was created once, when it was, though the log has a row of it too', () => {
     const rows = workbookHistory([row({ at: 7, action: 'createStudent', courseId: null })], label, created);
-    expect(rows.map((r) => [r.at, r.what])).toEqual([[7, 'Account created']]);
+    expect(rows.map((r) => [r.at, r.what])).toEqual([[5, 'Account created']]);
+  });
+
+  it('keeps the name a course had when it no longer resolves, not its id', () => {
+    const live = (id: string) => (id === 'hikam' ? 'Hikam Foundations · Autumn 2026' : null);
+    const rows = workbookHistory(
+      [
+        row({
+          at: 8,
+          action: 'setEnrollmentActive',
+          courseId: 'gone',
+          detail: { active: false },
+          names: { gone: 'Hikam Foundations' },
+        }),
+      ],
+      live,
+      created,
+    );
+    expect(rows.find((r) => r.what.startsWith('Removed from'))).toMatchObject({
+      courseId: 'gone',
+      courseName: 'Hikam Foundations',
+    });
   });
 });
 

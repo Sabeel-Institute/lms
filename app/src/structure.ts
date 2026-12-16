@@ -399,8 +399,11 @@ export const createCohort = call<{ name: string }>('createCohort');
 export const setCohortArchived = call<{ cohortId: string; archived: boolean }>('setCohortArchived');
 export const renameCohort = call<{ cohortId: string; name: string }>('renameCohort');
 export const createCourse = call<{ cohortId: string; name: string }>('createCourse');
-export const updateCourse =
-  call<{ courseId: string; name?: string; archived?: boolean; archivedAccess?: boolean }>('updateCourse');
+/** An admin's: whether the course runs, and what archiving closes. */
+export const updateCourse = call<{ courseId: string; archived?: boolean; archivedAccess?: boolean }>('updateCourse');
+/** Its teachers' too: what it is called, and its join link ('' takes the link off). */
+export const editCourse = call<{ courseId: string; name?: string; joinUrl?: string }>('editCourse');
+export const deleteCourse = call<{ courseId: string }>('deleteCourse');
 export const setCourseManagers = call<{ courseId: string; managerUids: string[] }>('setCourseManagers');
 export const createEnrollment = call<{ studentUid: string; courseId: string }>('createEnrollment');
 export const setEnrollmentActive =

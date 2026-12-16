@@ -10,6 +10,7 @@ import {
   lastDayMessage,
   lastRequiredDayMessage,
   newAssignmentMessage,
+  newHandoutMessage,
   recordingGivenMessage,
   recordingReadyMessage,
   recordingRequiredMessage,
@@ -66,6 +67,7 @@ const sent: Array<[string, NotificationKind, PushMessage, string]> = [
   ['dueDateMoved', 'assignmentPosted', dueDateMovedMessage('Hikam', 'Memorize', '2026-11-09', 'cw1'), '/work/cw1'],
   ['handInLastDay', 'handInLastDay', handInLastDayMessage('Hikam', 'Memorize', '2026-11-02', 'cw1'), '/work/cw1'],
   ['workReturned', 'workReturned', workReturnedMessage('Hikam', 'Memorize', 'cw1'), '/work/cw1'],
+  ['handoutPosted', 'handoutPosted', newHandoutMessage('Hikam', 'Week 1 notes', 'h1'), '/handouts/h1'],
   ['attendanceMissing', 'attendanceMissing', attendanceMissingMessage('Hikam', 'Session 5', '2026-10-18', 'c1', 's1'), '/courses/c1/sessions/s1'],
 ];
 

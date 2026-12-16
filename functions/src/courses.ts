@@ -1,16 +1,21 @@
 import { HttpsError } from 'firebase-functions/v2/https';
-import { auditedCall } from './audited';
-import { getFirestore } from 'firebase-admin/firestore';
+import { auditedCall, recordAudit } from './audited';
+import { nameAuditIds } from './auditNames';
+import { noteInClass, noteOutOfClass, studentsInClass } from './currentClasses';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import {
   COLLECTIONS,
   canPlayFromCourse,
   deriveEffectiveActive,
+  joinLinkProblem,
   recordingsClosedAfter,
   type CourseDoc,
   type CohortDoc,
+  type EnrollmentDoc,
+  type SessionDoc,
   type StaffUserDoc,
 } from '@sabeel/shared';
-import { requireAdmin } from './guards';
+import { requireAdmin, requireCourseScope } from './guards';
 
 export interface CreateCourseInput {
   cohortId: string;
@@ -67,9 +72,9 @@ export const createCourse = auditedCall('createCourse', async (req, audit) => {
   return res;
 });
 
+/** The settings that are an admin's: whether the class runs, and what archiving closes. */
 export interface UpdateCourseInput {
   courseId: string;
-  name?: string;
   archived?: boolean;
   archivedAccess?: boolean;
 }
@@ -80,7 +85,6 @@ export function validateUpdateCourse(data: unknown): UpdateCourseInput {
     throw new HttpsError('invalid-argument', 'courseId is required.');
   }
   const out: UpdateCourseInput = { courseId: d.courseId };
-  if (d.name !== undefined) out.name = courseName(d.name, 'A class name cannot be empty.');
   if (d.archived !== undefined) {
     if (typeof d.archived !== 'boolean') {
       throw new HttpsError('invalid-argument', 'archived must be a boolean.');
@@ -93,7 +97,7 @@ export function validateUpdateCourse(data: unknown): UpdateCourseInput {
     }
     out.archivedAccess = d.archivedAccess;
   }
-  if (out.name === undefined && out.archived === undefined && out.archivedAccess === undefined) {
+  if (out.archived === undefined && out.archivedAccess === undefined) {
     throw new HttpsError('invalid-argument', 'Nothing to change.');
   }
   return out;
@@ -113,7 +117,6 @@ export async function applyCourseUpdate(input: UpdateCourseInput) {
     const current = snap.data() as CourseDoc;
 
     const update: Partial<CourseDoc> = {};
-    if (input.name !== undefined) update.name = input.name;
     if (input.archivedAccess !== undefined) update.archivedAccess = input.archivedAccess;
 
     if (input.archived !== undefined) {
@@ -141,11 +144,147 @@ export const updateCourse = auditedCall('updateCourse', async (req, audit) => {
   requireAdmin(req);
   const input = validateUpdateCourse(req.data);
   audit.courseId = input.courseId;
-  // What changed: a rename, an archive and the archived-access switch — which
-  // opens or closes every recording in the class to students — all read
-  // "Updated course" otherwise. `pruneDetail` drops the fields not sent.
-  audit.detail = { name: input.name, archived: input.archived, archivedAccess: input.archivedAccess };
+  // What changed: an archive and the archived-access switch — which opens or
+  // closes every recording in the class to students — both read "Updated
+  // course" otherwise. `pruneDetail` drops the fields not sent.
+  audit.detail = { archived: input.archived, archivedAccess: input.archivedAccess };
   return applyCourseUpdate(input);
+});
+
+// ------------------------------------------------- the name and the join link --
+
+export interface EditCourseInput {
+  courseId: string;
+  name?: string;
+  /** The class's join link; null takes it off. */
+  joinUrl?: string | null;
+}
+
+/**
+ * The wire cannot tell "not sent" from `null`, so an empty string is what
+ * removes the link and an absent one leaves it alone.
+ */
+export function validateEditCourse(data: unknown): EditCourseInput {
+  const d = (data ?? {}) as { courseId?: unknown; name?: unknown; joinUrl?: unknown };
+  if (typeof d.courseId !== 'string' || !d.courseId) throw new HttpsError('invalid-argument', 'courseId is required.');
+  const out: EditCourseInput = { courseId: d.courseId };
+  if (d.name !== undefined && d.name !== null) out.name = courseName(d.name, 'A class name cannot be empty.');
+  if (d.joinUrl !== undefined && d.joinUrl !== null) {
+    if (typeof d.joinUrl !== 'string') throw new HttpsError('invalid-argument', 'joinUrl must be a link.');
+    const url = d.joinUrl.trim();
+    const problem = url ? joinLinkProblem(url) : null;
+    if (problem) throw new HttpsError('invalid-argument', problem);
+    out.joinUrl = url || null;
+  }
+  if (out.name === undefined && out.joinUrl === undefined) throw new HttpsError('invalid-argument', 'Nothing to change.');
+  return out;
+}
+
+/**
+ * Change what the class is called and where it meets online. The name is
+ * copied to one other place, each of its students' current classes, and goes
+ * there in the same transaction; everything else reads it from the class.
+ */
+async function applyCourseEdit(input: EditCourseInput) {
+  const db = getFirestore();
+  const ref = db.collection(COLLECTIONS.courses).doc(input.courseId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'No such class.');
+    const before = snap.data() as CourseDoc;
+    const name = input.name !== undefined && input.name !== before.name ? input.name : undefined;
+    const was = before.joinUrl ?? null;
+    const linkMoved = input.joinUrl !== undefined && input.joinUrl !== was;
+    if (name === undefined && !linkMoved) return { name, joinLink: undefined };
+    const students = name === undefined ? [] : await studentsInClass(tx, input.courseId);
+    tx.update(ref, {
+      ...(name === undefined ? {} : { name }),
+      ...(linkMoved ? { joinUrl: input.joinUrl ?? FieldValue.delete() } : {}),
+    });
+    if (name !== undefined) for (const uid of students) noteInClass(tx, uid, input.courseId, name);
+    const joinLink = !linkMoved ? undefined : input.joinUrl === null ? 'removed' : was === null ? 'set' : 'changed';
+    return { name, joinLink };
+  });
+}
+
+/** A teacher's to change, as well as an admin's: they run the class and its meeting. */
+export const editCourse = auditedCall('editCourse', async (req, audit) => {
+  const input = validateEditCourse(req.data);
+  await requireCourseScope(req, input.courseId);
+  audit.courseId = input.courseId;
+  const changed = await applyCourseEdit(input);
+  // That the link changed, never the link: it carries the meeting's passcode.
+  audit.detail = { name: changed.name, joinLink: changed.joinLink };
+  audit.noop = changed.name === undefined && changed.joinLink === undefined;
+  return { courseId: input.courseId };
+});
+
+// ------------------------------------------------------------------ delete --
+
+/** What a class may not hold if it is to be deleted, beside a session with something in it. */
+const CONTENT = [COLLECTIONS.recordings, COLLECTIONS.coursework, COLLECTIONS.handouts, COLLECTIONS.givenRecordings];
+
+/**
+ * Delete an EMPTY class: its settings, its enrolments, and sessions nobody
+ * took attendance in or recorded. A class holding anything else, a draft
+ * included, is archived, never deleted, by anyone.
+ *
+ * ONE TRANSACTION over the check and the delete, and everything that adds to a
+ * class reads the class in its own, so nothing is added to a class as it goes.
+ * Each student leaves it as a removal would have them leave: off their
+ * current classes. Their enrolment is deleted rather than ended, since it
+ * points at nothing; the removal stays in their history.
+ */
+async function deleteCourseRecord(courseId: string): Promise<{ left: string[]; sessions: number }> {
+  const db = getFirestore();
+  const ref = db.collection(COLLECTIONS.courses).doc(courseId);
+  const within = (collection: string) => db.collection(collection).where('courseId', '==', courseId);
+  return db.runTransaction(async (tx) => {
+    if (!(await tx.get(ref)).exists) throw new HttpsError('not-found', 'No such class.');
+    const [sessions, enrollments, ...content] = await Promise.all([
+      tx.get(within(COLLECTIONS.sessions)),
+      tx.get(within(COLLECTIONS.enrollments)),
+      ...CONTENT.map((c) => tx.get(within(c).limit(1))),
+    ]);
+    const used = sessions.docs.some((s) => {
+      const { attendanceSubmittedAt, recordingId } = s.data() as SessionDoc;
+      return attendanceSubmittedAt !== null || recordingId !== null;
+    });
+    if (used || content.some((q) => !q.empty)) {
+      throw new HttpsError('failed-precondition', 'This class has attendance, recordings, assignments or handouts in it, so it can be archived but not deleted.');
+    }
+    const left: string[] = [];
+    for (const e of enrollments.docs) {
+      const { studentUid, active } = e.data() as EnrollmentDoc;
+      if (active) {
+        left.push(studentUid);
+        noteOutOfClass(tx, studentUid, courseId);
+      }
+      tx.delete(e.ref);
+    }
+    for (const s of sessions.docs) tx.delete(s.ref);
+    tx.delete(ref);
+    return { left, sessions: sessions.size };
+  });
+}
+
+export const deleteCourse = auditedCall('deleteCourse', async (req, audit) => {
+  requireAdmin(req);
+  const courseId = (req.data as { courseId?: unknown } | null)?.courseId;
+  if (typeof courseId !== 'string' || !courseId) throw new HttpsError('invalid-argument', 'courseId is required.');
+  // Read while it exists, for the entries written after it does not.
+  const known = await nameAuditIds([{ kind: 'class', id: courseId }]);
+  const { left } = await deleteCourseRecord(courseId);
+  audit.courseId = courseId;
+  audit.detail = { students: left.length || undefined };
+  for (const studentUid of left) {
+    await recordAudit(
+      req,
+      { action: 'setEnrollmentActive', courseId, targets: { studentUid, courseId }, detail: { active: false } },
+      known,
+    );
+  }
+  return { courseId };
 });
 
 export interface SetCourseManagersInput {

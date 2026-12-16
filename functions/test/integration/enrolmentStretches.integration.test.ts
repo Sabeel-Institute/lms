@@ -75,7 +75,7 @@ describe('an enrolment through two removals', () => {
     clock(1);
     const { id: cohortId } = await createCohortRecord(ADMIN, 'Autumn');
     const { id: courseId } = await createCourseRecord(ADMIN, { cohortId, name: 'Hikam' });
-    await db().collection(COLLECTIONS.students).doc(STUDENT).set({ displayName: 'Fatima', email: 'f@example.com', role: 'student', status: 'active', createdAt: at(0), createdBy: ADMIN });
+    await db().collection(COLLECTIONS.students).doc(STUDENT).set({ displayName: 'Fatima', email: 'f@example.com', role: 'student', status: 'active', createdAt: at(0), createdBy: ADMIN, classes: {} });
     await createEnrollmentRecord(ADMIN, { studentUid: STUDENT, courseId });
 
     // Week 1 meets on day 5 and is due on day 15; she is excused, and the

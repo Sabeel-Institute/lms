@@ -772,6 +772,8 @@ export interface StudentHistoryRow {
   actorUid: string;
   what: string;
   courseId: string | null;
+  /** The course's name when it no longer maps to one of the file's courses; never print its id. */
+  courseName?: string | null;
   detail: string;
 }
 
@@ -986,7 +988,7 @@ export function studentWorkbook(input: StudentWorkbookInput, ctx: WorkbookContex
           stamp(h.at, ctx.timeZone),
           text(name(h.actorUid)),
           text(h.what),
-          text(h.courseId ? (courseName.get(h.courseId) ?? h.courseId) : ''),
+          text(h.courseName ?? (h.courseId ? (courseName.get(h.courseId) ?? '') : '')),
           text(h.detail, 'note'),
         ]),
     ],

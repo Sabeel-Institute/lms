@@ -15,11 +15,13 @@ import {
   Pill,
   Row,
   Screen,
+  SearchField,
   SectionTitle,
 } from '../components/ui';
 import { Sheet, SheetOption } from '../components/Sheet';
 import { setStaffAccess, useDecidedStaffState, usePendingStaffState, type StaffRow } from '../staff';
 import { deleteAccount } from '../accounts';
+import { matchesName } from '../people';
 import { useOneAtATime } from '../oneAtATime';
 
 const NO_STAFF: StaffRow[] = [];
@@ -42,11 +44,13 @@ export function StaffScreen({ selfUid, header }: { selfUid: string; header?: Rea
   const decidedState = useDecidedStaffState(true);
   const pending = pendingState ?? NO_STAFF;
   const decided = decidedState ?? NO_STAFF;
+  const [search, setSearch] = useState('');
+  const found = decided.filter((s) => matchesName(s.displayName, search));
   // Split the way the student list is split: a disabled account is history,
   // not a colleague, and interleaved with the live ones it read as one.
-  const active = decided.filter((s) => s.status === 'active');
-  const disabled = decided.filter((s) => s.status === 'disabled');
-  const deleted = decided.filter((s) => s.status === 'deleted');
+  const active = found.filter((s) => s.status === 'active');
+  const disabled = found.filter((s) => s.status === 'disabled');
+  const deleted = found.filter((s) => s.status === 'deleted');
   const { active: deleting, run: once } = useOneAtATime();
   const remove = (uid: string) => once(`delete-${uid}`, () => deleteAccount(uid));
   const [busyUid, setBusyUid] = useState<string | null>(null);
@@ -141,11 +145,12 @@ export function StaffScreen({ selfUid, header }: { selfUid: string; header?: Rea
         </Grid>
       )}
 
+      <SearchField testID="staff-search" label="Search staff by name" value={search} onChangeText={setSearch} />
       <SectionTitle>Staff{decidedState === null ? '' : ` (${active.length})`}</SectionTitle>
       {decidedState === null ? (
         <Empty>Checking…</Empty>
       ) : active.length === 0 ? (
-        <Empty>No staff accounts yet.</Empty>
+        <Empty>{search.trim() ? 'No active colleague matches.' : 'No staff accounts yet.'}</Empty>
       ) : (
         <Grid min={330} rows>
           {active.map((s) => (

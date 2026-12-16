@@ -17,14 +17,24 @@ import {
 } from '@sabeel/shared';
 import { requireAdmin, requireCourseScope, requireStaff } from './guards';
 import { shutOutAccount } from './shutOut';
-import { sendLinkTo } from './passwordLinks';
+import { sendLinkToUid } from './passwordLinks';
 import { reportError } from './sentry';
 
 export interface CreateStudentInput {
   displayName: string;
   email: string;
-  /** Optional: enrol into this class in the same operation. */
-  courseId?: string;
+  /** The classes to enrol into in the same operation: none, one or several. */
+  courseIds: string[];
+}
+
+/** The classes a request names, each once. An empty list is no class; a missing one is a mistake. */
+export function validateCourseIds(value: unknown): string[] {
+  // A website tab still open from before a student could join several.
+  if (value === undefined) throw new HttpsError('invalid-argument', 'This page is out of date. Reload it and try again.');
+  if (!Array.isArray(value) || value.length > 50 || !value.every((c): c is string => typeof c === 'string' && !!c.trim())) {
+    throw new HttpsError('invalid-argument', 'courseIds must be a list of class ids.');
+  }
+  return [...new Set(value.map((c) => c.trim()))];
 }
 
 export function validateCreateStudent(data: unknown): CreateStudentInput {
@@ -53,25 +63,7 @@ export function validateCreateStudent(data: unknown): CreateStudentInput {
     );
   }
 
-  const out: CreateStudentInput = { displayName, email };
-  // `null` counts as absent, not as a bad value.
-  //
-  // The callable wire format cannot tell them apart: the client SDK serializes
-  // an explicitly-`undefined` property as `null`, so `{ courseId: undefined }`
-  // arrives as `{ courseId: null }`. A guard testing only `!== undefined` then
-  // rejects "no class selected" with "courseId must be a class id" — which is
-  // what happened to the very first student created in production, before any
-  // class existed to select.
-  if (d?.courseId !== undefined && d?.courseId !== null) {
-    // Trimmed before the emptiness check: '   ' is truthy, so testing the raw
-    // value let a whitespace-only id through to a document lookup.
-    const courseId = typeof d.courseId === 'string' ? d.courseId.trim() : '';
-    if (!courseId) {
-      throw new HttpsError('invalid-argument', 'courseId must be a class id.');
-    }
-    out.courseId = courseId;
-  }
-  return out;
+  return { displayName, email, courseIds: validateCourseIds(d?.courseIds) };
 }
 
 /**
@@ -89,20 +81,29 @@ export function validateCreateStudent(data: unknown): CreateStudentInput {
  * deletes any account that already has a `password` provider when it fires,
  * because that can only have come from a client-side sign-up.
  */
-export async function createStudentAccount(callerUid: string, input: CreateStudentInput) {
+export async function createStudentAccount(
+  callerUid: string,
+  input: Omit<CreateStudentInput, 'courseIds'>,
+  courseIds: readonly string[] = [],
+) {
   const auth = getAuth();
   const db = getFirestore();
 
-  // The course FIRST, before anything exists. Looked up after the account was
+  // The courses FIRST, before anything exists. Looked up after the account was
   // created, a stale course id left an Auth user with student claims and no
   // student document — unreachable by the app, and blocking that address
   // ("already has an account") until somebody found it in the console. A
   // manager's scope check already reads the course before this runs; an
   // admin's does not, so this is where the order is guaranteed.
-  const cls = input.courseId
-    ? await db.collection(COLLECTIONS.courses).doc(input.courseId).get()
-    : null;
-  if (input.courseId && !cls?.exists) throw new HttpsError('not-found', 'No such course.');
+  const courseRefs = courseIds.map((id) => db.collection(COLLECTIONS.courses).doc(id));
+  const coursesOf = (snaps: FirebaseFirestore.DocumentSnapshot[]) =>
+    snaps.map((snap) => {
+      if (!snap.exists) throw new HttpsError('not-found', 'No such course.');
+      const course = snap.data() as CourseDoc;
+      if (!course.effectiveActive) throw new HttpsError('failed-precondition', `${course.name} is archived. Choose the classes again.`);
+      return { id: snap.id, course };
+    });
+  if (courseRefs.length) coursesOf(await db.getAll(...courseRefs));
 
   let user;
   try {
@@ -130,35 +131,38 @@ export async function createStudentAccount(callerUid: string, input: CreateStude
     // nothing rather than one that looks authorised but is not.
     await auth.setCustomUserClaims(user.uid, { ...NEW_STUDENT_ACCESS });
 
-    const doc: StudentDoc = {
-      displayName: input.displayName,
-      email: input.email,
-      role: 'student',
-      status: 'active',
-      createdAt: Date.now(),
-      createdBy: callerUid,
-    };
-
-    // Student record and enrolment in one batch, so a course picked at creation
-    // time cannot end up half-applied — an account with no course is recoverable,
-    // an enrolment pointing at a student record that was never written is not.
-    const batch = db.batch();
-    batch.set(db.collection(COLLECTIONS.students).doc(user.uid), doc);
-    if (input.courseId && cls) {
-      const enrollment: EnrollmentDoc = {
-        studentUid: user.uid,
-        courseId: input.courseId,
-        cohortId: (cls.data() as CourseDoc).cohortId,
-        active: true,
-        stretches: openStretch([], Date.now()),
-        enrolledBy: callerUid,
+    // Student record and enrolments in one transaction, so the courses picked at
+    // creation time cannot end up half-applied — an account with no course is
+    // recoverable, an enrolment pointing at a student record that was never
+    // written is not. And the courses are read AGAIN in it, like everything
+    // that puts a student in a class: making the account takes a second, and
+    // one deleted in it would leave them enrolled in nothing, one renamed under
+    // its old name.
+    await db.runTransaction(async (tx) => {
+      const courses = courseRefs.length ? coursesOf(await tx.getAll(...courseRefs)) : [];
+      const now = Date.now();
+      const doc: StudentDoc = {
+        displayName: input.displayName,
+        email: input.email,
+        role: 'student',
+        status: 'active',
+        createdAt: now,
+        createdBy: callerUid,
+        classes: Object.fromEntries(courses.map(({ id, course }) => [id, course.name])),
       };
-      batch.set(
-        db.collection(COLLECTIONS.enrollments).doc(enrollmentId(user.uid, input.courseId)),
-        enrollment,
-      );
-    }
-    await batch.commit();
+      tx.set(db.collection(COLLECTIONS.students).doc(user.uid), doc);
+      for (const { id, course } of courses) {
+        const enrollment: EnrollmentDoc = {
+          studentUid: user.uid,
+          courseId: id,
+          cohortId: course.cohortId,
+          active: true,
+          stretches: openStretch([], now),
+          enrolledBy: callerUid,
+        };
+        tx.set(db.collection(COLLECTIONS.enrollments).doc(enrollmentId(user.uid, id)), enrollment);
+      }
+    });
   } catch (e) {
     // An account with no student document is one the app cannot reach and the
     // address cannot be reused. Take it back out, so a retry starts clean; the
@@ -172,8 +176,8 @@ export async function createStudentAccount(callerUid: string, input: CreateStude
   // retroactively granted. ASSIGNMENTS are different — they are the class's
   // current work, so a student created into a course gets every posted one not
   // yet past its due date.
-  if (input.courseId) await reconcileStudentCoursework(input.courseId, user.uid);
-  return { uid: user.uid, email: input.email, courseId: input.courseId ?? null };
+  for (const id of courseIds) await reconcileStudentCoursework(id, user.uid);
+  return { uid: user.uid, email: input.email };
 }
 
 export const createStudent = auditedCall('createStudent', async (req, audit) => {
@@ -181,16 +185,13 @@ export const createStudent = auditedCall('createStudent', async (req, audit) => 
   // Scope is checked BEFORE the account is created: a manager naming a class
   // they do not run must fail with nothing written, not leave an orphan Auth
   // user behind.
-  const callerUid = input.courseId
-    ? await requireCourseScope(req, input.courseId)
-    : requireStaff(req);
-  // courseId when enrolled at creation, so the scoped manager sees it in audit.
-  if (input.courseId) audit.courseId = input.courseId;
-  const created = await createStudentAccount(callerUid, input);
+  const callerUid = requireStaff(req);
+  for (const courseId of input.courseIds) await requireCourseScope(req, courseId);
+  const created = await createStudentAccount(callerUid, input, input.courseIds);
   // The set-password email, from the institute's address. A failed send
   // leaves the account as it is: staff resend from the student's page, and
   // the answer says which of the two happened.
-  const mail = await sendLinkTo(await getAuth().getUser(created.uid));
+  const mail = await sendLinkToUid(created.uid);
   if (mail.status === 'failed') {
     await reportError(new Error(`Set-password link for ${created.uid} not sent: ${mail.error}`), { source: 'createStudent' });
   }
@@ -204,6 +205,13 @@ export const createStudent = auditedCall('createStudent', async (req, audit) => 
   // history. It is what the student's page reads.
   audit.targets.studentUid = created.uid;
   audit.detail = { email: created.email, mail: mail.status };
+  // An entry of its own for each course, as an import and the course's own
+  // page write: it is that course's history as well as the student's.
+  audit.then = input.courseIds.map((courseId) => ({
+    action: 'createEnrollment',
+    courseId,
+    targets: { studentUid: created.uid, courseId },
+  }));
   return { ...created, emailSent: mail.status !== 'failed' };
 });
 

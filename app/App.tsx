@@ -64,6 +64,12 @@ import { StudentHomeScreen } from "./src/screens/StudentHomeScreen";
 import { WorkScreen } from "./src/screens/WorkScreen";
 import { CourseworkListScreen } from "./src/screens/CourseworkListScreen";
 import { CourseworkEditScreen } from "./src/screens/CourseworkEditScreen";
+import { HandoutsScreen } from "./src/screens/HandoutsScreen";
+import { HandoutEditScreen } from "./src/screens/HandoutEditScreen";
+import { HandoutScreen } from "./src/screens/HandoutScreen";
+import { ImportStudentsScreen } from "./src/screens/ImportStudentsScreen";
+import { CAN_CREATE_ACCOUNTS } from "./src/accountCreation";
+import { useHandoutState } from "./src/handouts";
 import { CourseworkDetailScreen } from "./src/screens/CourseworkDetailScreen";
 import { GradeScreen } from "./src/screens/GradeScreen";
 import { useCourseworkState, useSubmissionState } from "./src/coursework";
@@ -355,6 +361,12 @@ export default function App() {
                   >
                     {() => <Work uid={user.uid} />}
                   </Stack.Screen>
+                  <Stack.Screen
+                    name="Handout"
+                    options={screenOptions("Handout", "Handout")}
+                  >
+                    {() => <Handout />}
+                  </Stack.Screen>
                 </>
               ) : (
                 <>
@@ -437,6 +449,34 @@ export default function App() {
                   >
                     {() => <CourseworkDetail />}
                   </Stack.Screen>
+                  <Stack.Screen
+                    name="Handouts"
+                    options={screenOptions("Handouts", "Handouts")}
+                  >
+                    {() => <Handouts />}
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="HandoutEdit"
+                    options={screenOptions("HandoutEdit", "Handout")}
+                  >
+                    {() => <HandoutEdit />}
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="HandoutDetail"
+                    options={screenOptions("HandoutDetail", "Handout")}
+                  >
+                    {() => <HandoutDetail />}
+                  </Stack.Screen>
+                  {/* Where accounts may be made, and nowhere else: on the
+                      phones the path matches no screen. */}
+                  {CAN_CREATE_ACCOUNTS ? (
+                    <Stack.Screen
+                      name="ImportStudents"
+                      options={screenOptions("ImportStudents", "Import students")}
+                    >
+                      {() => <ImportStudents isAdmin={isAdmin} uid={user.uid} />}
+                    </Stack.Screen>
+                  ) : null}
                   <Stack.Screen
                     name="Grade"
                     options={screenOptions("Grade", "Grade")}
@@ -945,6 +985,18 @@ function People({ isAdmin, uid }: { isAdmin: boolean; uid: string }) {
       onOpenStudent={(studentUid) =>
         navigation.navigate("StudentDetail", { studentUid })
       }
+      onImport={() => navigation.navigate("ImportStudents")}
+    />
+  );
+}
+
+function ImportStudents({ isAdmin, uid }: { isAdmin: boolean; uid: string }) {
+  const navigation = useNavigation<Nav>();
+  return (
+    <ImportStudentsScreen
+      isAdmin={isAdmin}
+      uid={uid}
+      onDone={() => up(navigation, "Students", undefined)}
     />
   );
 }
@@ -995,6 +1047,12 @@ function CourseDetail({ isAdmin, uid }: { isAdmin: boolean; uid: string }) {
       uid={uid}
       onOpenSessions={() => navigation.navigate("Sessions", { courseId })}
       onOpenCoursework={() => navigation.navigate("Coursework", { courseId })}
+      onOpenHandouts={() => navigation.navigate("Handouts", { courseId })}
+      onDeleted={() =>
+        navigation.canGoBack()
+          ? navigation.goBack()
+          : navigation.dispatch(StackActions.replace("Home"))
+      }
       onOpenAttendance={() =>
         navigation.navigate("CourseAttendance", { courseId })
       }
@@ -1063,7 +1121,16 @@ function Sessions() {
  * top, this screen was never left, so its leave guard said nothing over an
  * unsaved form or an unsent grade, and asked minutes later from another page.
  */
-function up<N extends "CourseDetail" | "Coursework" | "CourseworkDetail">(
+function up<
+  N extends
+    | "CourseDetail"
+    | "Coursework"
+    | "CourseworkDetail"
+    | "Handouts"
+    | "MyClassRecord"
+    | "Sessions"
+    | "Students",
+>(
   navigation: Nav,
   name: N,
   params: RootStackParamList[N],
@@ -1160,6 +1227,90 @@ function CourseworkDetail() {
   );
 }
 
+function Handouts() {
+  const navigation = useNavigation<Nav>();
+  const { courseId } =
+    useRoute<RouteProp<RootStackParamList, "Handouts">>().params;
+  const cls = useCourseState(courseId);
+  if (!cls.value) return resolve(cls, "course");
+  return (
+    <HandoutsScreen
+      key={courseId}
+      cls={cls.value}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      onNew={() => navigation.navigate("HandoutEdit", { courseId })}
+      onOpen={(handoutId) =>
+        navigation.navigate("HandoutDetail", { courseId, handoutId })
+      }
+    />
+  );
+}
+
+function HandoutEdit() {
+  const navigation = useNavigation<Nav>();
+  const { courseId, handoutId } =
+    useRoute<RouteProp<RootStackParamList, "HandoutEdit">>().params;
+  const cls = useCourseState(courseId);
+  const handout = useHandoutState(handoutId ?? null);
+  if (!cls.value) return resolve(cls, "course");
+  if (handoutId && !handout.value) return resolve(handout, "handout");
+  return (
+    <HandoutEditScreen
+      key={handoutId ?? "new"}
+      cls={cls.value}
+      existing={handout.value}
+      onSaved={(id) =>
+        handoutId && navigation.canGoBack()
+          ? navigation.goBack()
+          : navigation.dispatch(
+              StackActions.replace("HandoutDetail", { courseId, handoutId: id }),
+            )
+      }
+      onDeleted={() => up(navigation, "Handouts", { courseId })}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+    />
+  );
+}
+
+function HandoutDetail() {
+  const navigation = useNavigation<Nav>();
+  const { courseId, handoutId } =
+    useRoute<RouteProp<RootStackParamList, "HandoutDetail">>().params;
+  const cls = useCourseState(courseId);
+  const handout = useHandoutState(handoutId);
+  const gate = resolve(cls, "course") ?? resolve(handout, "handout");
+  if (gate || !cls.value || !handout.value) return gate;
+  return (
+    <HandoutScreen
+      key={handoutId}
+      cls={cls.value}
+      handout={handout.value}
+      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      onEdit={() => navigation.navigate("HandoutEdit", { courseId, handoutId })}
+    />
+  );
+}
+
+/** The same handout, for a student of its class; where a notification lands. */
+function Handout() {
+  const navigation = useNavigation<Nav>();
+  const { handoutId } =
+    useRoute<RouteProp<RootStackParamList, "Handout">>().params;
+  const handout = useHandoutState(handoutId);
+  const courseId = handout.value?.courseId ?? null;
+  const cls = useCourseState(courseId);
+  const gate = resolve(handout, "handout") ?? resolve(cls, "course");
+  if (gate || !cls.value || !handout.value || !courseId) return gate;
+  return (
+    <HandoutScreen
+      key={handoutId}
+      cls={cls.value}
+      handout={handout.value}
+      onOpenCourse={() => up(navigation, "MyClassRecord", { courseId })}
+    />
+  );
+}
+
 function GradeWork() {
   const navigation = useNavigation<Nav>();
   const { courseId, courseworkId, studentUid } =
@@ -1201,6 +1352,7 @@ function SessionDetail({ isAdmin }: { isAdmin: boolean }) {
       cls={cls.value}
       isAdmin={isAdmin}
       onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      onDeleted={() => up(navigation, "Sessions", { courseId })}
       onOpenLedger={(recording) =>
         navigation.navigate("RecordingLedger", { recordingId: recording.id })
       }
@@ -1241,6 +1393,9 @@ function MyClassRecord({ uid }: { uid: string }) {
       cls={cls.value}
       onOpenWork={(courseworkId) =>
         navigation.navigate("Work", { courseworkId })
+      }
+      onOpenHandout={(handoutId) =>
+        navigation.navigate("Handout", { handoutId })
       }
     />
   );

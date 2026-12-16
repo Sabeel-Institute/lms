@@ -12,6 +12,7 @@ import {
 import { notifyAttendanceMissing, notifyLastDay, notifyRecordingGiven, notifyRecordingReady } from './notifyJobs';
 import { notifyHandInLastDay } from './notifyCoursework';
 import { reportError } from './sentry';
+import { sweepCleanupTasks } from './recordings';
 import { SENTRY_DSN } from './reported';
 import { PUSH_SECRETS } from './messaging';
 
@@ -217,7 +218,8 @@ export const onMorning = onSchedule(
       const lastDay = await sweep('lastDay', () => notifyLastDay(db, today));
       const handIn = await sweep('handInLastDay', () => notifyHandInLastDay(db, today));
       const attendance = await sweep('attendanceMissing', () => notifyAttendanceMissing(db, today));
-      console.log(`morning sweep ${today}: ${lastDay} last-day, ${handIn} hand-in, ${attendance} attendance`);
+      const cleanup = await sweep('cleanupTasks', () => sweepCleanupTasks());
+      console.log(`morning sweep ${today}: ${lastDay} last-day, ${handIn} hand-in, ${attendance} attendance, ${cleanup} cleanup tasks`);
     } catch (e) {
       await reportError(e, { source: 'onMorning' });
       throw e;

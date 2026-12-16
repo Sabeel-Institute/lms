@@ -1,4 +1,4 @@
-import { describe, it, beforeAll, beforeEach, expect } from 'vitest';
+import { describe, it, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { CallableRequest } from 'firebase-functions/v2/https';
@@ -211,6 +211,30 @@ describe('a student’s files', () => {
     await expect(attach(AMINAH, 'student', 'two.txt', TEXT)).rejects.toThrow(/not open/);
   });
 
+  it('a file taken off work that is handed in at that moment stays on the handed-in work', async () => {
+    const page = await attach(AMINAH, 'student', 'one.txt', TEXT);
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let handInFirst = true;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (handInFirst) {
+        handInFirst = false;
+        await handInWork(AMINAH, cwId);
+      }
+      return original(fn, opts);
+    });
+    try {
+      await expect(
+        removeAttachment.run(await as(AMINAH, 'student', { courseworkId: cwId, fileId: page.id })),
+      ).rejects.toThrow(/not open/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await open(TEACHER, 'manager', page.id, AMINAH)).toEqual(TEXT);
+    const sub = (await db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, cwId)).get()).data();
+    expect(Object.keys(sub?.files ?? {})).toEqual([page.id]);
+  });
+
   it('ten at most', async () => {
     for (let i = 0; i < 10; i++) await attach(AMINAH, 'student', `page ${i}.txt`, TEXT);
     await expect(attach(AMINAH, 'student', 'eleven.txt', TEXT)).rejects.toThrow(/10 files at most/);
@@ -361,7 +385,7 @@ describe('a teacher’s files on an assignment not yet saved', () => {
     const save = (data: Record<string, unknown>) =>
       as(TEACHER, 'manager', { courseId, ...fields(), ...data }).then((req) => createCoursework.run(req));
     await expect(save({ id: reserved() })).rejects.toThrow(/held must list/);
-    await expect(save({ id: 'courses/x', held: [] })).rejects.toThrow(/not an assignment id/);
+    await expect(save({ id: 'courses/x', held: [] })).rejects.toThrow(/not one a form can reserve/);
     await expect(save({ id: reserved(), held: ['../uploads'] })).rejects.toThrow(/held must list/);
     await expect(save({ id: reserved(), held: Array.from({ length: 11 }, reserved) })).rejects.toThrow(/held must list/);
     expect((await db().collection(COLLECTIONS.coursework).get()).size).toBe(1);

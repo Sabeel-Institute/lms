@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { AUDIT_PAGE, INSTITUTE_TIMEZONE, QUEUE_SCOPE, stampInZone } from '@sabeel/shared';
+import { AUDIT_PAGE, INSTITUTE_TIMEZONE, stampInZone } from '@sabeel/shared';
 import {
   Card,
   ConfirmDanger,
@@ -10,6 +10,7 @@ import {
   IconButton,
   ListRow,
   Notice,
+  RowList,
   Screen,
   SectionTitle,
   StatusChip,
@@ -18,7 +19,8 @@ import { Sheet, SheetOption } from '../components/Sheet';
 import { resendPasswordSetup, setStudentAccess, useStudentState, type StudentRow } from '../students';
 import { deleteAccount } from '../accounts';
 import { useDecidedStaff } from '../staff';
-import { useStudentAudit, useStudentAuditIn } from '../ledger';
+import { useStudentAudit } from '../ledger';
+import { classNames } from '../people';
 import { studentHistory } from '../studentHistory';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
@@ -205,6 +207,8 @@ export function StudentDetailScreen({
             ) : null}
           </Sheet>
 
+          {student.firstSignedInAt === undefined ? <Notice tone="info">Never signed in.</Notice> : null}
+
           {isAdmin ? (
             <AdminCourses studentUid={studentUid} who={who} deleted={student.status === 'deleted'} onOpenCourse={onOpenCourse} />
           ) : (
@@ -216,6 +220,7 @@ export function StudentDetailScreen({
               onManages={setManagesThem}
             />
           )}
+          {isAdmin ? null : <OtherCourses student={student} uid={uid} />}
 
           <History student={student} isAdmin={isAdmin} uid={uid} />
         </>
@@ -231,11 +236,9 @@ export function StudentDetailScreen({
  *
  * The first row is the student document's own `createdAt`, which every student
  * has. The rest is the audit log, which is the record of these changes and is
- * not copied anywhere else (see `studentHistory`). An admin reads it by the
- * student; a manager reads it pinned to the courses they run, and is told so —
- * an access change is admin-only, and an enrolment in someone else's course is
- * not theirs, so a manager's list is a true account of their own courses rather
- * than a partial one that reads as whole.
+ * not copied anywhere else (see `studentHistory`). Every staff member reads the
+ * same history, classes they do not run included: those are named as the log
+ * named them.
  */
 function History({ student, isAdmin, uid }: { student: StudentRow; isAdmin: boolean; uid: string }) {
   const staff = useDecidedStaff(true);
@@ -245,48 +248,39 @@ function History({ student, isAdmin, uid }: { student: StudentRow; isAdmin: bool
   const myCourses = useMyCoursesState(isAdmin ? null : uid) ?? NO_COURSES;
   const courses = isAdmin ? allCourses : myCourses;
   const cohortNameOf = useCohortName();
-  const adminRows = useStudentAudit(isAdmin ? student.uid : null);
-  const myCourseIds = useMemo(() => myCourses.map((c) => c.id), [myCourses]);
-  const scoped = useStudentAuditIn(isAdmin ? null : student.uid, myCourseIds);
+  const entries = useStudentAudit(student.uid);
 
   // Names, not uids, for the same reason the audit screen resolves them: an id
   // answers "who" with a string nobody can match to a person. One that no
   // longer resolves — a staff account since removed — is still printed.
   const nameOf = useMemo(() => {
     const byUid = new Map(staff.map((r) => [r.uid, r.displayName]));
+    // Their own first sign-in is theirs.
+    byUid.set(student.uid, student.displayName);
     return (actorUid: string) => byUid.get(actorUid) ?? actorUid;
-  }, [staff]);
+  }, [staff, student.uid, student.displayName]);
   const courseLabel = useMemo(() => {
     const byId = new Map(courses.map((c) => [c.id, c]));
     return (courseId: string) => {
       const c = byId.get(courseId);
-      if (!c) return courseId;
+      if (!c) return null;
       const cohort = cohortNameOf(c.cohortId);
       return cohort ? `${c.name} · ${cohort}` : c.name;
     };
   }, [courses, cohortNameOf]);
   const rows = useMemo(
-    () => studentHistory(isAdmin ? adminRows : scoped.rows, courseLabel),
-    [isAdmin, adminRows, scoped.rows, courseLabel],
+    () => studentHistory(entries, courseLabel, student),
+    [entries, courseLabel, student],
   );
 
   return (
     <>
       <SectionTitle>History</SectionTitle>
       <Card>
-        {isAdmin ? null : (
-          <Text style={styles.historyLede}>Enrolment changes in the courses you manage.</Text>
-        )}
-        {scoped.truncated ? (
-          <Notice tone="info">
-            Changes in {QUEUE_SCOPE.manager} of the {myCourseIds.length} courses you manage are
-            listed; the rest are not.
-          </Notice>
-        ) : null}
         {/* SAYS SO WHEN IT IS CUT SHORT. The read stops at the most recent
             AUDIT_PAGE rows naming the student, so the earliest rows are the
             ones left out, which a list starting "Account created" hides. */}
-        {(isAdmin ? adminRows : scoped.rows).length >= AUDIT_PAGE ? (
+        {entries.length >= AUDIT_PAGE ? (
           <Notice tone="info">Earlier changes are kept, but only the most recent are listed here.</Notice>
         ) : null}
         <View testID="student-history">
@@ -468,6 +462,28 @@ function ManagerCourses({
           ) : null}
         </>
       )}
+    </>
+  );
+}
+
+/**
+ * The student's current courses a manager does NOT run: their names and no
+ * more, from the student's own record. Nothing opens, because nothing in
+ * those courses is this manager's to see.
+ */
+function OtherCourses({ student, uid }: { student: StudentRow; uid: string }) {
+  const mine = useMyCoursesState(uid);
+  if (mine === null) return null;
+  const others = classNames({ classes: Object.fromEntries(Object.entries(student.classes).filter(([id]) => !mine.some((c) => c.id === id))) });
+  if (others.length === 0) return null;
+  return (
+    <>
+      <SectionTitle>Their other courses ({others.length})</SectionTitle>
+      <RowList testID="student-other-courses">
+        {others.map((name, i) => (
+          <ListRow key={i} name={name} />
+        ))}
+      </RowList>
     </>
   );
 }

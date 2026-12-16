@@ -186,6 +186,14 @@ export default tseslint.config(
               message:
                 'Subscribe via useLiveQuery/useLiveDoc (src/liveQuery.ts) — they reset on input change and clear on error.',
             },
+            {
+              // With the connection gone it answers, without saying so, from
+              // whatever this device holds: an archive warning read "nothing
+              // is still open" off an empty cache.
+              name: 'firebase/firestore',
+              importNames: ['getDocs'],
+              message: 'A one-off list is read with getDocsFromServer, which fails when the server cannot be asked.',
+            },
             ...ICONS_FROM_SRC_ICONS.paths,
           ],
           patterns: ICONS_FROM_SRC_ICONS.patterns,

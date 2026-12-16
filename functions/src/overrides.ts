@@ -69,10 +69,12 @@ async function requireEnrolled(studentUid: string, courseId: string): Promise<vo
  * The record keeps who actually made the call, and when.
  */
 export async function applyOverride(callerUid: string, input: OverrideInput, courseId: string) {
-  const ref = getFirestore()
-    .collection(COLLECTIONS.completionOverrides)
-    .doc(overrideId(input.studentUid, input.recordingId));
-  const changed = await getFirestore().runTransaction(async (tx) => {
+  const db = getFirestore();
+  const ref = db.collection(COLLECTIONS.completionOverrides).doc(overrideId(input.studentUid, input.recordingId));
+  const recordingRef = db.collection(COLLECTIONS.recordings).doc(input.recordingId);
+  const changed = await db.runTransaction(async (tx) => {
+    const recording = await tx.get(recordingRef);
+    if (!recording.exists) throw new HttpsError('not-found', 'No such recording.');
     const existing = (await tx.get(ref)).data() as CompletionOverrideDoc | undefined;
     if (existing && existing.completed === input.completed && existing.reason === input.reason) {
       return false;

@@ -43,6 +43,10 @@ export type RootStackParamList = {
   CourseworkEdit: { courseId: string; courseworkId?: string };
   /** One assignment: where everyone is. courseId rides along like a session's. */
   CourseworkDetail: { courseId: string; courseworkId: string };
+  /** A course's handouts, for its teachers; posting or changing one; and reading one. */
+  Handouts: { courseId: string };
+  HandoutEdit: { courseId: string; handoutId?: string };
+  HandoutDetail: { courseId: string; handoutId: string };
   /** Grading one student's work on one assignment. */
   Grade: { courseId: string; courseworkId: string; studentUid: string };
   Library: undefined;
@@ -55,6 +59,10 @@ export type RootStackParamList = {
   /** A student's own classes, and one class's attendance record. */
   MyClasses: undefined;
   MyClassRecord: { courseId: string };
+  /** One handout, as the class's students read it. */
+  Handout: { handoutId: string };
+  /** Students from a spreadsheet, on the web. */
+  ImportStudents: undefined;
   /** One assignment, as the student it was given to sees it. */
   Work: { courseworkId: string };
   /** dueDate is passed by the caller: the session's for staff, the student's own

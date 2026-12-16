@@ -151,16 +151,20 @@ export async function storedDraft(uid: string, courseworkId: string): Promise<Dr
 export const handIn = call<{ courseworkId: string }, { handedInAt: number; late: boolean }>('handIn');
 export const takeBack = call<{ courseworkId: string }, { takenBackAt: number }>('takeBack');
 
+/** What a file is on: an assignment (or a student's work on it), or a handout. */
+type FileItem = { courseworkId: string } | { handoutId: string };
+
 export const startAttachmentUpload = call<
-  { target: 'coursework' | 'work'; courseworkId: string; courseId?: string; name: string; sizeBytes: number },
+  FileItem & { target: 'coursework' | 'work' | 'handout'; courseId?: string; name: string; sizeBytes: number },
   { fileId: string; url: string; headers: Record<string, string>; expiresAt: number }
 >('startAttachmentUpload');
-export const finalizeAttachment = call<{ courseworkId: string; fileId: string }, { file: AttachmentFile }>(
+export const finalizeAttachment = call<FileItem & { fileId: string }, { file: AttachmentFile }>(
   'finalizeAttachment',
 );
-export const removeAttachment = call<{ courseworkId: string; fileId: string }, unknown>('removeAttachment');
+/** `held` is a form giving back a file it never saved: refused if it was saved after all. */
+export const removeAttachment = call<FileItem & { fileId: string; held?: true }, unknown>('removeAttachment');
 export const getAttachmentUrl = call<
-  { courseworkId: string; fileId: string; studentUid?: string },
+  FileItem & { fileId: string; studentUid?: string },
   { url: string; expiresAt: number; name: string; contentType: string }
 >('getAttachmentUrl');
 

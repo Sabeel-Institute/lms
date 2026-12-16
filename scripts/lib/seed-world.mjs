@@ -27,7 +27,10 @@ import { emulatorProject } from '@sabeel-institute/ci-tools/lib/ports.mjs';
 import { putLocalObject } from './media-store.mjs';
 import { VIDEO_FIXTURE, ensureVideoFixture } from './media-fixtures.mjs';
 import { namedAuditEntry } from './audit-names.mjs';
+import { writeStudentClasses } from './student-facts.mjs';
 import {
+  DOCUMENT_SHAPES,
+  checkStored,
   FIRST_ADMIN_EMAIL,
   HELP_VARIANTS,
   INSTITUTE_TIMEZONE,
@@ -290,6 +293,7 @@ export async function seedWorld({ db, auth }) {
   await db.collection('staffUsers').doc('sw-pending').set({
     email: 'nadia.karim@oursabeel.com',
     displayName: 'Nadia Karim',
+    photoUrl: null,
     role: null,
     status: 'pending',
     createdAt: now - 2 * DAY,
@@ -393,7 +397,7 @@ export async function seedWorld({ db, auth }) {
       status,
       createdAt: now - 40 * DAY,
       createdBy: adminUid,
-      ...(i === RULES_UNSEEN_AT ? {} : ACCEPTED),
+      ...(i === RULES_UNSEEN_AT ? {} : { ...ACCEPTED, firstSignedInAt: ACCEPTED.rulesAcceptedAt }),
     });
     students.push({ uid: u.uid, name, email, status });
   }
@@ -456,8 +460,16 @@ export async function seedWorld({ db, auth }) {
   // cohort membership grants nothing. Their tour is the read of that. The
   // disabled one is still on it, as disabling leaves a manager on their
   // courses, so the course page's managers list draws its marked row.
-  await course(COURSE, COHORT, 'Hikam Foundations', { managerUids: [managerUid, 'sw-disabled'] });
+  await course(COURSE, COHORT, 'Hikam Foundations', {
+    managerUids: [managerUid, 'sw-disabled'], joinUrl: 'https://us02web.zoom.us/j/81234567890?pwd=sweep',
+  });
   await course(LONG_COURSE, COHORT, LONG_COURSE_NAME);
+  /** A second running cohort teaching a course of the SAME NAME, as terms do:
+   *  wherever courses are chosen, the two must be told apart by cohort. */
+  await db.collection('cohorts').doc('sw-winter').set({
+    name: 'Winter 2027', archived: false, createdAt: now - 3 * DAY, createdBy: adminUid,
+  });
+  await course('sw-hikam-winter', 'sw-winter', 'Hikam Foundations');
   // Its cohort archived five days ago, recordings closed since.
   await course('sw-past-course', 'sw-past', 'Seerah Survey', { effectiveActive: false, recordingsClosed: [{ from: now - 5 * DAY, to: null }] });
 
@@ -736,6 +748,18 @@ export async function seedWorld({ db, auth }) {
     instructions: 'Memorize the first hikma and record yourself reciting it.\n\nمِنْ عَلامَةِ الاعْتِمادِ عَلى العَمَلِ نُقْصانُ الرَّجاءِ عِنْدَ وُجودِ الزَّلَلِ\n\n- Recite slowly, with the vowels as written.\n- One take is fine. A quiet room helps.\n\nIn your answer, explain its meaning in **two or three sentences** of your own.',
     files: { f1: await file('coursework/sw-cw1/f1', 'f1', 'First hikma, vowelled.pdf', 'application/pdf', PDF) },
   });
+  /** Handouts: one with text and a file, one of files alone under the longest title a teacher would write. */
+  const handout = (id, title, body, files, daysAgo) =>
+    db.collection('handouts').doc(id).set({
+      courseId: COURSE, cohortId: COHORT, title, body, files,
+      createdAt: now - daysAgo * DAY, createdBy: managerUid, updatedAt: now - daysAgo * DAY,
+    });
+  await handout('sw-handout1', 'Week 1 notes', 'Read this before we meet.\n\n- The **first hikma**, vowelled\n- [The commentary](https://example.com/commentary)', {
+    h1: await file('handouts/sw-handout1/h1', 'h1', 'Week 1 notes.pdf', 'application/pdf', PDF),
+  }, 9);
+  await handout('sw-handout2', 'Qur’anic morphology: the ten verb forms with their meanings and a worked example of each', '', {
+    h2: await file('handouts/sw-handout2/h2', 'h2', 'Ten verb forms, with their meanings and worked examples.pdf', 'application/pdf', PDF),
+  }, 2);
   /** The recitation the assignment asks for, with its length read as the
    *  upload probe reads it: the attachment player, on the student's own work
    *  and on what a teacher grades, is toured at every width. */
@@ -846,26 +870,26 @@ export async function seedWorld({ db, auth }) {
    * listener has answered, which the card's frame cannot say.
    */
   const history = [
+    ['firstSignIn', null, {}],
     ['createEnrollment', COURSE, {}],
     ['setEnrollmentActive', COURSE, { active: false }],
     ['setEnrollmentActive', COURSE, { active: true }],
+    ['renameStudent', null, { previousName: 'FATIMA', name: STUDENT.name }],
     ['setStudentAccess', null, { status: 'disabled' }],
     ['setStudentAccess', null, { status: 'active' }],
     ['createEnrollment', LONG_COURSE, { reenrolled: true }],
   ];
   for (const [i, [action, courseId, detail]] of history.entries()) {
     await db.collection('auditLog').doc(`sw-history-${i}`).set(await namedAuditEntry(db, {
-      at: now - (30 - i * 4) * DAY, actorUid: i % 2 ? managerUid : adminUid,
+      at: now - (30 - i * 3) * DAY, actorUid: i % 2 ? managerUid : adminUid,
       actorRole: i % 2 ? 'manager' : 'admin', action, courseId,
       targets: courseId ? { studentUid: STUDENT.uid, courseId } : { studentUid: STUDENT.uid },
       ...(Object.keys(detail).length ? { detail } : {}),
     }));
   }
-  /** The last row, for the admin's tour — and the last one INSIDE the
-   *  manager's course for theirs, since a manager's read is pinned to the
-   *  courses they run and the final row is in a course they do not. */
+  /** The last row, in a course the manager does not run: an admin and a manager both
+   *  see the whole of a student's account history. */
   const HISTORY_ROW = `sw-history-${history.length - 1}`;
-  const HISTORY_ROW_MANAGED = `sw-history-${history.findLastIndex(([, courseId]) => courseId === COURSE)}`;
 
   // Stand-in help films, one for each population's tour, so the film screen
   // draws its picture rather than its not-ready notice — each with captions,
@@ -880,12 +904,25 @@ export async function seedWorld({ db, auth }) {
     }
   }
 
+  await writeStudentClasses(db);
+
   // WHAT A TOUR NEEDS TO NAME A THING, and nothing else. Twelve handles were
   // returned and four were read; the rest were a standing invitation to reach
   // past the fixture's own vocabulary into its internals.
+  // A document the server could not have written teaches nothing about the
+  // app: held to the same shapes as the real project's (`check:documents`).
+  for (const c of await db.listCollections()) {
+    if (!(c.id in DOCUMENT_SHAPES)) continue;
+    for (const d of (await c.get()).docs) {
+      const lacks = checkStored(c.id, d.data());
+      if (lacks.length) throw new Error(`seeded ${d.ref.path} lacks ${lacks.join(', ')}`);
+    }
+  }
+
+
   return {
     STUDENT, DISABLED_STUDENT, DELETED_STUDENT, STUDENT_PASSWORD, missed, dueSoon, blocking, archived, given, givenEnded,
-    HISTORY_ROW, HISTORY_ROW_MANAGED, PENDING_DATE,
+    HISTORY_ROW, PENDING_DATE,
     /** A classmate whose hand-in on "Memorize the first hikma" is still to grade. */
     TO_GRADE: students[2],
     /** The long-named course, and an active student not in it: a row its roster's picker offers. */

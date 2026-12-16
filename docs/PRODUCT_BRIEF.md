@@ -28,8 +28,8 @@ The product should be designed for Android, web, and future iOS support. Initial
 | Role | Description |
 |---|---|
 | **Admin** | Full platform access across all cohorts, classes, students, recordings, staff, settings, audit history, Zoom source configuration, and destructive actions. |
-| **Manager** | Operational staff member assigned class by class. Can manage students, recordings, attendance, assignments and grades, reports, and audit history within assigned classes. Cannot manage staff/admin settings or Zoom source configuration. |
-| **Student** | Adult learner enrolled in one or more classes. Can play the recordings open to them, download them inside the app, mark them complete, hand in assignments, and see the grades returned to them. |
+| **Manager** | Operational staff member assigned class by class. Can manage students, recordings, attendance, assignments and grades, reports, and audit history within assigned classes, rename a class and set its join link. Sees every student's name, address, current classes and account history, and no one's progress outside their own classes. Cannot manage staff/admin settings, archive a class or set who manages it. |
+| **Student** | Adult learner enrolled in one or more classes. Can play the recordings open to them, download them inside the app, mark them complete, hand in assignments, see the grades returned to them, read the class's handouts and join its online meeting. |
 
 ### Authentication and access
 
@@ -41,10 +41,12 @@ The product should be designed for Android, web, and future iOS support. Initial
 - Managers must be assigned class by class. Cohort-level assignment does not grant access to every class in that cohort.
 - Students sign in with email and password.
 - Staff quick-create student accounts with full name, email, and enrolled cohort/class — **on the web only**. The affordance is absent from the native builds, so an app-store reviewer never meets an account-creation flow; everything else about a student account (roles, enrolment, disabling, resending the set-password link) works on every surface.
+- **Staff import students from a spreadsheet** (Faisal, 2026-12-15), on the web only: an `.xlsx` or `.csv` file that needs a full name and an email and may hold any other column. The app guesses the two columns and shows every row to check and correct; the email is the key, so an address there twice is kept once and two students may share a name. Before anything is created it looks up every address: for an account already there under another name, staff keep that name, take the sheet's, or type one, singly or for all. The sheet never says the class; staff tick one, several or none in a list of running courses, each with its cohort, the same list as for adding one student, and everyone is enrolled in them as their account is made. A manager imports into the classes they manage.
 - After staff create a student account, the student receives an email to set their own password. Every password email (set-password, staff's resend, More → Change password, the sign-in screen's "Email me a password link") comes from `apps-noreply@oursabeel.com` with the institute's wording, never Firebase's sender. Staff may resend only for a student they may manage: an admin, whoever made the account, or a manager of a course the student is in now. The sign-in screen answers every address with one sentence and sends a link only to an active student's, at most 3 an hour per address (with More) and 60 an hour in all.
 - Only a student signs in with a password. Staff, admins and accounts with no role are refused at the auth layer, and the screen reads it as a wrong password.
 - Disabling a student prevents login while preserving all history, enrollments, and reports.
-- A student's page carries their **history**: when the account was created and by whom, then every enrolment, removal and return, and every time the account was disabled or re-enabled — each with who did it and when. It is read out of the audit log, which is the record of those changes, not kept as a second one. A manager's view of it is pinned to the classes they manage; account changes are admin-only.
+- A student's page carries their **history**: when the account was created and by whom, their first sign-in, then every enrolment, removal and return, every password link sent, every change of name, and every time the account was disabled or re-enabled — each with who did it and when. It is read out of the audit log, which is the record of those changes, not kept as a second one. Every staff member sees all of it, whoever's class it was (`ACCOUNT_ACTIONS`); what was done inside a class stays with those who run it.
+- **Every staff member sees the classes each student is in now, and whether they have ever signed in**, in the People list and on the student's page. People is searched by name and narrowed to students in no class or who have never signed in.
 - The student picker on the create-student form offers only courses that are running — an archived course, or one in an archived cohort, is not offered there. Enrolling into an archived course remains possible from the course's own page.
 - **The institute's rules, accepted once** (Faisal, 2026-10-16). Every account, staff or student, agrees to the institute's rules before any screen of the app, once: after approval for staff, at first sign-in for a student, and again only if the rules themselves change (`RULES_VERSION`). The server records when, on the account's own record. The rules state no minimum age.
 - **Report a problem** (Faisal, 2026-10-16). Under More, for staff and students: one field saying what or who, and what is wrong. The server keeps the report and emails it to the administrators' group with Reply-To set to the reporter; the administrators reply by email and act within 24 hours by removing content or disabling the account. Nobody reviews reports inside the app, and there is no blocking between members: a student who blocked a teacher would stop receiving assignments. See `docs/STORE-RELEASE.md`, decision 4.
@@ -56,6 +58,7 @@ The primary hierarchy is:
 ```text
 Cohort/Semester -> Course -> Session -> Recording
                           -> Assignment
+                          -> Handout
 ```
 
 - A **course** is the subject taught over a cohort (formerly "class"; renamed because "class" was overloaded with "class meeting").
@@ -64,12 +67,15 @@ Cohort/Semester -> Course -> Session -> Recording
 - An **assignment** is work set for a course, independent of attendance: it goes to everyone enrolled and to anyone who joins by its due date (see "Assignments and grades"). Its records are `coursework` and `submissions`; `assignments` is the recording grant's name.
 - A student account can be enrolled in multiple cohorts/courses over time.
 - Listening history is preserved across enrollments.
-- Admins and Managers can create and manage cohorts, courses, and sessions within their permissions. A cohort can be renamed from its own page; a rename touches nothing but the name.
+- Admins and Managers can create and manage cohorts, courses, and sessions within their permissions. A cohort can be renamed from its own page, by an admin; a rename touches nothing but the name. A course is renamed by its teachers or an admin.
+- A course may hold one **join link**, the `https://` address of its online meeting, set by its teachers or an admin. Its students and staff open it from the course's page while the course runs. The audit history records that it was set, changed or removed, never the link: it can hold a passcode.
+- A **handout** is a title with formatted text, files (at most ten), or both, given to the whole course to keep, with nothing to hand in. Its teachers and admins post, edit and delete it. Students read it while they are enrolled and the course runs; an archived course's handouts close to them, whatever its recordings do.
 - Cohorts are manually marked inactive or archived when they end.
 - Courses can be inactive or archived independently.
 - A course is effectively active only when both its cohort and the course itself are active.
 - Archiving a cohort makes all courses within it effectively inactive.
 - Reactivating a cohort restores courses according to each course's own active/archived state.
+- Archiving a course or cohort asks first and says what is still open in it: recordings students can play, assignments taking work, registers not taken. Reactivating asks in one line.
 
 ### Attendance
 
@@ -173,7 +179,9 @@ Accountability follows the session's attendance, so it is corrected by re-taking
 
 Permanent deletion of anything carrying **listening history** — a recording with grants, completions or progress behind it, a student, a course, a session — is Admin-only, requires strong confirmation, and is recorded in the audit log. Normal operations should use disable, archive, or unpublish.
 
-Four deletions are deliberately left to a manager, because none destroys listening history and each is an ordinary correction to their own class: **removing a completion override** they set (the override is a staff judgement, and the audit log keeps the record of setting and removing it, each with its required reason), **removing a file from an unpublished draft** so a bad one can be replaced, **deleting an assignment no student has started**, and **taking back a recording given to one student**, which is a permission, not history (the listening stays). A published recording's playable files are hidden from students rather than removed, and staff may hide, show, reorder and add files in any state. A file no student ever saw — still uploading or copying, or failed — may be removed from a recording in any state: that is cancelling an upload or clearing a failed import. A draft that has ever been published is not one of these — the server checks the collections, not the status.
+**A course or a session is deleted only while it is empty; otherwise it is archived, or stays.** A course is empty with no attendance taken, no recording, no assignment, no handout and nothing given to a student; an admin deletes it, and its sessions and enrolments go with it. A session is empty with no attendance taken and no recording; a teacher of the class deletes it. Neither has anything behind it to lose, so nobody, an admin included, can delete one that is not empty. Attendance submitted by mistake can be **cleared** by a teacher while the session has no recording: the session goes back to not taken, the marks come off the students' pages, and the audit history keeps each of them.
+
+Six deletions are deliberately left to a manager, because none destroys listening history and each is an ordinary correction to their own class: **removing a completion override** they set (the override is a staff judgement, and the audit log keeps the record of setting and removing it, each with its required reason), **removing a file from an unpublished draft** so a bad one can be replaced, **deleting an assignment no student has started**, and **taking back a recording given to one student**, which is a permission, not history (the listening stays), **deleting an empty session**, and **deleting a handout**, which nobody hands anything in to. A published recording's playable files are hidden from students rather than removed, and staff may hide, show, reorder and add files in any state. A file no student ever saw — still uploading or copying, or failed — may be removed from a recording in any state: that is cancelling an upload or clearing a failed import. A draft that has ever been published is not one of these — the server checks the collections, not the status.
 
 ## Recordings: access and accountability
 
@@ -293,7 +301,7 @@ A **Missed** card stays on the list rather than disappearing: a student is owed 
 
 **Your classes** lists the classes a student is enrolled in, each with their attendance tally and where their assignments stand. Finished (archived) classes wait in a closed **Finished** section at the bottom.
 
-A class's page has two tabs, and a banner that says what is owed. **Sessions** is **their own attendance record**: a tally of present / absent / excused, then every session they were marked in, with their own mark and its date. An excused row also says that a recording was required and whether they have listened to it. **Assignments** is every assignment they have in the class and where each stands.
+A class's page has three tabs, a **Join class** button when the class has a link, and a banner that says what is owed. **Sessions** is **their own attendance record**: a tally of present / absent / excused, then every session they were marked in, with their own mark and its date. An excused row also says that a recording was required and whether they have listened to it. **Assignments** is every assignment they have in the class and where each stands. **Handouts** is what the class was given to keep, newest first.
 
 - It is a record, not a second way to play: listening starts from the Listening tab, which is the one place a recording is opened. (Once something is playing, the docked now-playing bar can reopen the player from anywhere.)
 - Sessions whose attendance was taken before the student enrolled are simply not in their record.
@@ -465,14 +473,15 @@ a tab and the screen it mirrors cannot disagree.
 
 ## Notifications
 
-Push notifications are first-class scope for students and staff alike. Six switches and ten messages, no more; each message names the class, then says one plain sentence.
+Push notifications are first-class scope for students and staff alike. Seven switches and eleven messages, no more; each message names the class, then says one plain sentence.
 
 1. **Student — a recording is ready for you.** Fires once when a student is excused and the recording is published, and once when staff give a recording to a student ("open to you until <date>. It is not required."), at most once a day for a student and a recording; a new date on one that had ended sends it again, a moved date does not. An excused student who already held it given is told it is now required. Without it a student has no way to know a recording appeared.
 2. **Student — last day for a recording.** On the morning of the listen-by date, if not yet complete; when a given date runs later it says the recording is required by the end of today and stays open until then. A given recording has no reminder of its own. There is no day-after reminder: once the deadline passes there is no action left to take, so a message could only say "you missed it".
 3. **Student — new assignment.** When an assignment is posted, to everyone it went to; and **due date moved**, under the same switch, to those still working on it whose date moved. A student who joins later finds the work on To do.
 4. **Student — last day to hand in.** 7 AM on the due date, or on the student's own date when given more time, to each student with nothing handed in who is not marked not required.
 5. **Student — work returned.** When the teacher returns the work, asks for another try, or changes a returned grade. Never the grade itself: a lock screen is not private.
-6. **Course managers — attendance still not taken.** A session whose date has passed with attendance never submitted, sent to the people who manage that class. Every class owes its attendance, so this goes out for a session marked **not recorded** too. Where there is a recording it is also load-bearing under this policy: no attendance means nobody is granted anything, so an un-taken sheet silently locks a whole class out of a published recording. Still the only message staff get: a message per hand-in would be twenty for one assignment, and Today carries the count.
+6. **Student — new handout.** When a handout is posted, to everyone in the class. An edit sends nothing, and a student who joins later finds it on the class's page.
+7. **Course managers — attendance still not taken.** A session whose date has passed with attendance never submitted, sent to the people who manage that class. Every class owes its attendance, so this goes out for a session marked **not recorded** too. Where there is a recording it is also load-bearing under this policy: no attendance means nobody is granted anything, so an un-taken sheet silently locks a whole class out of a published recording. Still the only message staff get: a message per hand-in would be twenty for one assignment, and Today carries the count.
 
 To the class's managers and to nobody else: an admin who manages no class cannot receive it, so their notification settings say where class messages go instead of offering a switch that could do nothing.
 
@@ -485,7 +494,7 @@ A message is shown whether the app is open, in the background, or closed — on 
 - Recording access state and accountability history are retained indefinitely by default unless an Admin deletes or archives data according to policy.
 - Admins and Managers can view audit/change history within their allowed class scopes.
 - Platform-level staff/admin changes belong in Admin surfaces.
-- Permanent deletion is Admin-only, requires strong confirmation, and is audited. Four deletions are a manager's: a completion override they set, a file on an unpublished draft recording, an assignment no student has started, and taking back a recording given to one student (a permission, not history).
+- Permanent deletion is Admin-only, requires strong confirmation, and is audited. Six deletions are a manager's: a completion override they set, a file on an unpublished draft recording, an assignment no student has started, taking back a recording given to one student (a permission, not history), an empty session, and a handout.
 - **Deleting an account** (Faisal's choice, 2026-10-14) is an admin's, on the website, and only for an account already disabled. It removes the sign-in, the email address wherever it is held (the directory row, and the history rows that copied it), and the notification settings; a student leaves their classes and a colleague their courses. The name stays with the academic record, and the person is listed as deleted. Deleting in the Firebase console instead left an active-looking person every action failed on.
 - Posting, editing, closing, returning, changing a returned grade, giving more time and marking work not required are in the audit history. A grade becomes a record only when it is returned: drafts change constantly while a teacher works and are not logged keystroke by keystroke.
 - What students do with assignments — each hand-in and take-back, with its time — is kept in its own history, which staff see on the student's work, rather than in the audit history.
@@ -495,7 +504,6 @@ A message is shown whether the app is open, in the background, or closed — on 
 - Transcripts/captions.
 - Search.
 - Parent/guardian access.
-- Bulk student import.
 - Gamification.
 - External audio file downloads.
 - Email notifications of any kind (push only).
@@ -535,6 +543,7 @@ cost, so the reasoning is not lost.
 - Hand in an assignment: a formatted answer and files, with a camera button on phones; take it back to change it before the due date.
 - See returned grades and feedback, and earlier attempts.
 - See their own attendance record for each class.
+- Join a class's online meeting, and read its handouts.
 - Stream audio.
 - Download audio inside the app for offline listening.
 - Manage downloaded recordings and see storage usage.
@@ -553,7 +562,10 @@ cost, so the reasoning is not lost.
 - Accept the institute's rules once, and report a problem from **More**.
 - Access only assigned classes.
 - Create/manage students in assigned classes.
-- Quick-create student accounts (web only — see the access rules above).
+- Quick-create student accounts, or import many from a spreadsheet (web only — see the access rules above).
+- Rename a class and set its join link.
+- Post, edit and delete handouts.
+- Delete an empty session; clear attendance submitted by mistake.
 - Import recordings from approved Zoom source for assigned classes.
 - Upload audio manually.
 - Review drafts and publish recordings.
@@ -581,7 +593,7 @@ cost, so the reasoning is not lost.
 - Manage cohorts/classes globally.
 - Manage students globally.
 - View backend usage and health stats, especially storage usage.
-- Perform Admin-only permanent deletion with strong confirmation.
+- Perform Admin-only permanent deletion with strong confirmation, and delete an empty class.
 - View platform-level audit history.
 
 ## Architecture sketch
@@ -618,9 +630,9 @@ This is not the final schema. It captures the product objects that need first-cl
 | Object | Purpose |
 |---|---|
 | `staffUsers` (`staff`) | Staff identity, role, approval state, and admin/manager permissions, and when the account accepted the institute's rules. Manager course scoping is `managerUids` on each course, not a separate collection. |
-| `students` | Student identity, active/disabled state, profile fields, and when the account accepted the institute's rules. |
+| `students` | Student identity, active/disabled state, profile fields, the classes they are in now (server-kept, with their names), when they first signed in, and when the account accepted the institute's rules. |
 | `cohorts` | Cohort/semester records and archive state. |
-| `courses` | Courses (the subject) inside cohorts, archive state, and archived-access setting, with every stretch the course's recordings were closed to its students. |
+| `courses` | Courses (the subject) inside cohorts, archive state, join link, and archived-access setting, with every stretch the course's recordings were closed to its students. |
 | `sessions` | One dated meeting of a course: attendance (present/absent/excused snapshot + submitted marker), date, title, required due date, notes, and its 0..1 `recordingId`. Staff-read only. |
 | `attendanceRecords` | Each student's own copy of their mark for one session, keyed `{studentUid}_{sessionId}`. A server-written projection of the session's map — the only way a student can be shown their own mark, since Firestore security is per-document. |
 | `enrollments` | Student membership in courses over time: every stretch a student has spent in the class — joined, left, came back — so a view that needs to know whether they were in it on a day (the attendance report, the workbooks, a missed or closed recording) asks one record. |
@@ -631,6 +643,7 @@ This is not the final schema. It captures the product objects that need first-cl
 | `bookmarks` | A student's one bookmark in a recording: a file and a position in it. Client-written, read by the student alone. |
 | `completions` / `completionEvents` | Student completion state doc and the append-only event log; `completionOverrides` holds staff overrides (server-only). |
 | `coursework` | An assignment: title, formatted instructions (markdown), files, due date, late-work date, grading, draft/posted, closed. Staff write it through callables. |
+| `handouts` | What a course was given to keep: title, formatted text (markdown) and files. Server-written; read by its staff, and by its enrolled students while it runs. |
 | `submissions` | One student's work on one assignment, keyed `{studentUid}_{courseworkId}`: state, their dates, what was handed in, earlier attempts, more time / not required, and the grade once returned. |
 | `drafts` | A student's unsent answer and files, readable by them alone. |
 | `grades` | Grades and feedback as staff write them. Never student-readable: a grade reaches the student only as `submissions.returned`. |

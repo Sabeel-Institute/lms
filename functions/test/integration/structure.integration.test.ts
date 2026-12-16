@@ -24,6 +24,7 @@ import {
   createCourseRecord,
   validateCreateCourse,
   validateSetCourseManagers,
+  validateEditCourse,
   validateUpdateCourse,
 } from '../../src/courses';
 import {
@@ -386,27 +387,30 @@ describe('enrollments', () => {
 });
 
 describe('createStudent with a class', () => {
-  it('writes the student and the enrolment together', async () => {
+  it('puts the student in every class chosen', async () => {
     const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
     const { id: courseId } = await createCourseRecord(ADMIN, { cohortId, name: 'K' });
+    const { id: secondId } = await createCourseRecord(ADMIN, { cohortId, name: 'L' });
     const res = await createStudentAccount(ADMIN, {
       displayName: 'Bilal',
       email: 'bilal@example.com',
-      courseId,
-    });
+    }, [courseId, secondId]);
 
     const db = getFirestore();
-    expect((await db.collection(COLLECTIONS.students).doc(res.uid).get()).exists).toBe(true);
-    const enr = await db
-      .collection(COLLECTIONS.enrollments)
-      .doc(enrollmentId(res.uid, courseId))
-      .get();
-    expect(enr.data()).toMatchObject({ courseId, cohortId, active: true });
+    expect((await db.collection(COLLECTIONS.students).doc(res.uid).get()).data()).toMatchObject({
+      classes: { [courseId]: 'K', [secondId]: 'L' },
+    });
+    for (const id of [courseId, secondId]) {
+      const enr = await db.collection(COLLECTIONS.enrollments).doc(enrollmentId(res.uid, id)).get();
+      expect(enr.data()).toMatchObject({ courseId: id, cohortId, active: true });
+    }
   });
 
-  it('rejects an unknown class, and leaves NO account behind', async () => {
+  it('rejects an unknown class among good ones, and leaves NO account behind', async () => {
+    const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
+    const { id: courseId } = await createCourseRecord(ADMIN, { cohortId, name: 'K' });
     await expect(
-      createStudentAccount(ADMIN, { displayName: 'X', email: 'x@example.com', courseId: 'nope' }),
+      createStudentAccount(ADMIN, { displayName: 'X', email: 'x@example.com' }, [courseId, 'nope']),
     ).rejects.toThrow(/No such course/);
     /*
      * THE PROMISE IS "NOTHING WRITTEN". The account was created before the
@@ -449,15 +453,15 @@ describe('validators', () => {
     });
   });
 
-  it('class updates reject a blank rename', () => {
+  it('a class rename rejects a blank name', () => {
     // An empty name would leave a class with no label anywhere in the UI.
-    expect(() => validateUpdateCourse({ courseId: 'c', name: '   ' })).toThrow();
-    expect(validateUpdateCourse({ courseId: 'c', name: '  K  ' }).name).toBe('K');
+    expect(() => validateEditCourse({ courseId: 'c', name: '   ' })).toThrow();
+    expect(validateEditCourse({ courseId: 'c', name: '  K  ' }).name).toBe('K');
   });
 
   it('a rename is held to the length a new class may have', () => {
-    expect(() => validateUpdateCourse({ courseId: 'c', name: 'x'.repeat(121) })).toThrow(/too long/);
-    expect(validateUpdateCourse({ courseId: 'c', name: 'x'.repeat(120) }).name).toHaveLength(120);
+    expect(() => validateEditCourse({ courseId: 'c', name: 'x'.repeat(121) })).toThrow(/too long/);
+    expect(validateEditCourse({ courseId: 'c', name: 'x'.repeat(120) }).name).toHaveLength(120);
   });
 
   it('createCourse requires a cohort and a name', () => {

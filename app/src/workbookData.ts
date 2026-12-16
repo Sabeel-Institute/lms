@@ -12,6 +12,7 @@ import {
   type Query,
 } from 'firebase/firestore';
 import {
+  ACCOUNT_ACTIONS,
   AUDIT_PAGE,
   COLLECTIONS,
   INSTITUTE_TIMEZONE,
@@ -195,22 +196,42 @@ export async function exportStudentWorkbook(
    * that, archived ones included: one query naming them all was refused, and
    * the export with it. Each part names at most QUEUE_SCOPE.manager courses.
    */
-  const parts =
-    scope.length === 0
-      ? []
-      : isAdmin
-        ? [await newest()]
-        : await Promise.all(
-            Array.from({ length: Math.ceil(scope.length / QUEUE_SCOPE.manager) }, (_, i) =>
-              newest(where('courseId', 'in', scope.slice(i * QUEUE_SCOPE.manager, (i + 1) * QUEUE_SCOPE.manager))),
-            ),
-          );
-  const audit = mergeNewestFirst(parts, AUDIT_PAGE);
+  const accountHistory = () =>
+    rows(
+      COLLECTIONS.auditLog,
+      query(
+        collection(db, COLLECTIONS.auditLog),
+        where('targets.studentUid', '==', student.uid),
+        where('action', 'in', [...ACCOUNT_ACTIONS]),
+        orderBy('at', 'desc'),
+        limit(AUDIT_PAGE),
+      ),
+    );
+  const parts = isAdmin
+    ? [await newest()]
+    : [
+        await accountHistory(),
+        ...(await Promise.all(
+          Array.from({ length: Math.ceil(scope.length / QUEUE_SCOPE.manager) }, (_, i) =>
+            newest(where('courseId', 'in', scope.slice(i * QUEUE_SCOPE.manager, (i + 1) * QUEUE_SCOPE.manager))),
+          ),
+        )),
+      ];
+  const merged = mergeNewestFirst(parts, AUDIT_PAGE);
+  const seen = new Set<string>();
+  const audit = {
+    rows: merged.rows.filter((r) => {
+      if (seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    }),
+    complete: merged.complete,
+  };
   const courseLabel = (id: string) => {
     const d = data.find((x) => x.course.id === id);
-    return d ? `${d.course.name} (${d.cohortName})` : id;
+    return d ? `${d.course.name} (${d.cohortName})` : null;
   };
-  const history = workbookHistory(audit.rows, courseLabel, { at: student.createdAt, by: student.createdBy });
+  const history = workbookHistory(audit.rows, courseLabel, student);
   const ctx = context(dir, byUid, isAdmin ? undefined : 'the courses you manage');
   await saveWorkbook(
     workbookFilename(`${student.displayName} — ${ctx.today}`),

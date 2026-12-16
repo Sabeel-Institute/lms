@@ -55,6 +55,7 @@ export async function seedStudentRecords(
           status,
           createdAt: 1,
           createdBy: 'admin',
+          classes: {},
         } satisfies StudentDoc),
       ),
     );
