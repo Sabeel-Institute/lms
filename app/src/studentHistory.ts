@@ -149,13 +149,35 @@ function oneRowPerTap<R extends { at: number; actorUid: string; what: string }>(
  * it, at most `cap` rows, and `complete` only when no part was cut short and
  * nothing had to be left out.
  */
-export function mergeNewestFirst<R extends { at: number }>(parts: readonly (readonly R[])[], cap: number): { rows: R[]; complete: boolean } {
+export function mergeNewestFirst<R extends { at: number }>(
+  parts: readonly (readonly R[])[],
+  cap: number,
+  key?: (row: R) => string | undefined,
+): { rows: R[]; complete: boolean } {
   const cut = parts.filter((p) => p.length >= cap).map((p) => p[p.length - 1].at);
   const from = cut.length ? Math.max(...cut) : -Infinity;
-  const rows = parts
+  const flat = parts
     .flat()
     .filter((r) => r.at >= from)
     .sort((a, b) => b.at - a.at);
+  // The same document can arrive in more than one query part (account history
+  // and a course part overlap). Remove repeats BEFORE the cap, or they take
+  // slots from older rows that belong in the history.
+  let rows: R[];
+  if (key) {
+    const seen = new Set<string>();
+    rows = [];
+    for (const r of flat) {
+      const id = key(r);
+      if (id !== undefined) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      rows.push(r);
+    }
+  } else {
+    rows = flat;
+  }
   return { rows: rows.slice(0, cap), complete: cut.length === 0 && rows.length <= cap };
 }
 

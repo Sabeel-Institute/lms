@@ -225,4 +225,15 @@ describe('mergeNewestFirst', () => {
     expect(mergeNewestFirst([at(10, 9, 8), at(7, 5, 1)], 3)).toEqual({ rows: at(10, 9, 8), complete: false });
     expect(mergeNewestFirst([at(10, 6), at(9, 8)], 3)).toEqual({ rows: at(10, 9, 8), complete: false });
   });
+
+  it('removes a document repeated across parts before the cap takes its slots', () => {
+    const rows = [
+      { id: 'a', at: 10 },
+      { id: 'b', at: 9 },
+      { id: 'c', at: 8 },
+    ];
+    const merged = mergeNewestFirst([rows, rows.slice(0, 2)], 3, (r) => r.id);
+    expect(merged.rows).toEqual(rows);
+    expect(merged.complete).toBe(false);
+  });
 });

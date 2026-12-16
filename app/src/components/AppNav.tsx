@@ -49,7 +49,7 @@ const STUDENT_TABS: Tab[] = [
     label: 'Classes',
     icon: 'school',
     route: 'MyClasses',
-    activeFor: ['MyClasses', 'MyClassRecord'],
+    activeFor: ['MyClasses', 'MyClassRecord', 'Handout'],
   },
 ];
 
@@ -81,6 +81,13 @@ function staffTabs(isAdmin: boolean): Tab[] {
         'CourseAttendance',
         'Sessions',
         'SessionDetail',
+        'Coursework',
+        'CourseworkEdit',
+        'CourseworkDetail',
+        'Grade',
+        'Handouts',
+        'HandoutEdit',
+        'HandoutDetail',
         'ZoomImport',
         'StudentLedger',
       ],
@@ -99,7 +106,7 @@ function staffTabs(isAdmin: boolean): Tab[] {
       label: 'People',
       icon: 'people',
       route: 'Students',
-      activeFor: ['Students', 'StudentDetail'],
+      activeFor: ['Students', 'StudentDetail', 'ImportStudents'],
     },
   ];
 }
@@ -165,7 +172,15 @@ export function AppNav({
       label="More"
       rail={rail}
       testID="tab-more"
-      active={active === 'Notifications' || active === 'Audit' || active === 'Tokens'}
+      active={
+        active === 'Notifications' ||
+        active === 'Audit' ||
+        active === 'MyAudit' ||
+        active === 'Tokens' ||
+        active === 'Help' ||
+        active === 'HelpFilm' ||
+        active === 'Report'
+      }
       onPress={onOpenMore}
     />
   );

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+// App owns offline replay (launch, foreground, reconnect), so deep-linked
+// launches replay too; nothing here mounts it twice.
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Icon } from '../icons';
@@ -25,8 +27,6 @@ import { PushNudge } from '../components/PushNudge';
 import { useMyAssignments, useMyCompletions, useMyGivenRecordings } from '../completion';
 import { useMyDraftIds, useMySubmissions, type CourseworkRow, type SubmissionRow } from '../coursework';
 import { useListenerFailed } from '../liveQuery';
-import { drainCompletionOutbox } from '../completionOutbox';
-import { drainProgressJournal } from '../playback';
 import { useResolvedDocs } from '../resolveDocs';
 import { arrangeTodo, type TodoEntry } from '../todo';
 import { useStudentEnrollmentsState, type CourseRow } from '../structure';
@@ -147,14 +147,6 @@ export function StudentHomeScreen({
     useMemo(() => openGiven.map((g) => g.recordingId), [openGiven]),
     refresh,
   );
-
-  // On launch, replay what this device saved and then lost before it synced:
-  // a completion marked offline (native only), and listening done with the
-  // screen locked or the tab closed offline (progressJournal.ts).
-  useEffect(() => {
-    void drainCompletionOutbox(uid);
-    void drainProgressJournal(uid);
-  }, [uid]);
 
   const items = useMemo((): Item[] => {
     const out: Item[] = [];

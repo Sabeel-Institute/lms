@@ -26,6 +26,7 @@ import { pickSheet } from '../sheetFile';
 import {
   checkStudentImport,
   importStudentsFor,
+  importUnfinished,
   mergeResults,
   planImport,
   reconcileLostAnswer,
@@ -185,7 +186,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
       );
       // A row the server could not finish keeps the list open for Try again or
       // Change the import; Done is only for a run with nothing left to put right.
-      setFinished(!latest.some((r) => r.problem !== null));
+      setFinished(!importUnfinished(latest));
     });
 
   return (
@@ -280,7 +281,9 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
 
           <SectionTitle>Enrol them in</SectionTitle>
           <Card>
-            {courses.options.length === 0 ? (
+            {!courses.ready ? (
+              <Empty>Checking the courses you can enrol into…</Empty>
+            ) : courses.options.length === 0 ? (
               <>
                 <Empty>No course is running that you can enrol into.</Empty>
                 {courses.lost ? <CoursePicker choice={courses} /> : null}
@@ -303,7 +306,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
               testID="import-start"
               label={`Import ${students(toSend?.length ?? good.length - plan.refused.length)}`}
               busy={active === 'import'}
-              disabled={toSend === null || toSend.length === 0}
+              disabled={toSend === null || toSend.length === 0 || !courses.ready}
               onPress={() => start(courses.ids)}
             />
             <Button testID="import-back" label="Back to the list" variant="quiet" disabled={active !== null} onPress={() => setPlan(null)} />

@@ -158,6 +158,7 @@ export const startAttachmentUpload = call<
   FileItem & { target: 'coursework' | 'work' | 'handout'; courseId?: string; name: string; sizeBytes: number },
   { fileId: string; url: string; headers: Record<string, string>; expiresAt: number }
 >('startAttachmentUpload');
+export const cancelAttachmentUpload = call<{ fileId: string }, { cancelled: boolean }>('cancelAttachmentUpload');
 export const finalizeAttachment = call<FileItem & { fileId: string }, { file: AttachmentFile }>(
   'finalizeAttachment',
 );

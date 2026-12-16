@@ -59,9 +59,18 @@ async function read(key: string): Promise<JournalEntry | null> {
 }
 
 async function entries(prefix: string): Promise<JournalEntry[]> {
-  const keys = await AsyncStorage.getAllKeys();
-  const stale = keys.filter((k) => k.startsWith(FIRST_KIND));
-  if (stale.length) await AsyncStorage.multiRemove(stale);
+  let keys: readonly string[];
+  try {
+    keys = await AsyncStorage.getAllKeys();
+    const stale = keys.filter((k) => k.startsWith(FIRST_KIND));
+    if (stale.length) await AsyncStorage.multiRemove(stale);
+  } catch (e) {
+    // Storage blocked (a private window, blocked site data): there is no
+    // journal this device can read. Report it once and treat it as empty, so
+    // playback still opens rather than failing on a storage error.
+    storageRefused(e, 'progressJournal');
+    return [];
+  }
   const out: JournalEntry[] = [];
   for (const key of keys.filter((k) => k.startsWith(prefix))) {
     const entry = await read(key);
@@ -81,8 +90,12 @@ export function journaledProgress(id: string): Promise<JournalEntry[]> {
  * own write.
  */
 export async function forgetProgress(id: string, sitting: string, savedAt: number): Promise<void> {
-  const entry = await read(keyOf(id, sitting));
-  if (entry && entry.updatedAt <= savedAt) await AsyncStorage.removeItem(keyOf(id, sitting));
+  try {
+    const entry = await read(keyOf(id, sitting));
+    if (entry && entry.updatedAt <= savedAt) await AsyncStorage.removeItem(keyOf(id, sitting));
+  } catch (e) {
+    storageRefused(e, 'progressJournal');
+  }
 }
 
 /**

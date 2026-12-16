@@ -253,7 +253,11 @@ function AddStudent({
         keyboardType="email-address"
         placeholder="student@example.com"
       />
-      {courses.options.length > 0 || courses.lost ? (
+      {!courses.ready ? (
+        <View style={styles.picker}>
+          <Text style={styles.pickerLabel}>Checking the courses you can enrol into…</Text>
+        </View>
+      ) : courses.options.length > 0 || courses.lost ? (
         <View style={styles.picker}>
           {courses.options.length > 0 ? <Text style={styles.pickerLabel}>Enrol in courses (optional)</Text> : null}
           <CoursePicker choice={courses} />
@@ -263,7 +267,7 @@ function AddStudent({
         testID="student-create"
         label="Create account"
         busy={busy}
-        disabled={!displayName.trim() || !email.includes('@')}
+        disabled={!displayName.trim() || !email.includes('@') || !courses.ready}
         block
         onPress={() => void create()}
       />

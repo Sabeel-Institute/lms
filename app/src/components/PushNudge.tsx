@@ -21,23 +21,19 @@ export function PushNudge({ uid }: { uid: string }) {
   if (!visible) return null;
   return (
     <Card>
-      {/* The same sentences the notifications screen uses, from the same place.
-          Held as literals here they were a second copy of two strings the layout
-          sweep asserts on — so a reword would have followed on one surface and
-          silently not on the other. */}
-      <Text style={styles.text}>
-        {failed ? PUSH_DEVICE_MESSAGE.unavailable : PUSH_DEVICE_MESSAGE.canAsk}
-      </Text>
-      {/* No Enable button once it has failed — pressing again would do the same
-          nothing. Dismissing is the only useful action left. */}
-      {failed ? null : (
-        <Button
-          testID="nudge-enable-push"
-          label="Enable notifications"
-          busy={busy}
-          onPress={enable}
-        />
-      )}
+      {/* The device-state sentence comes from the shared strings the
+          notifications screen uses and the layout sweep asserts on. */}
+      <Text style={styles.text}>{PUSH_DEVICE_MESSAGE.canAsk}</Text>
+      {/* A token failure is usually transient (offline, a slow service worker):
+          keep the button so the person can retry rather than being told this
+          device can never receive notifications. */}
+      {failed ? <Text style={styles.text}>Could not finish turning notifications on. Try again.</Text> : null}
+      <Button
+        testID="nudge-enable-push"
+        label="Enable notifications"
+        busy={busy}
+        onPress={enable}
+      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Not now"

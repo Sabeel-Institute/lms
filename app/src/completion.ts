@@ -13,7 +13,7 @@ import {
 } from '@sabeel/shared';
 import { db } from './firebase';
 import { useLiveDocState, useLiveQuery } from './liveQuery';
-import { persistCompletionState } from './completionOutbox';
+import { persistCompletionState, usePendingCompletions } from './completionOutbox';
 import { read } from './documents';
 
 export interface AssignmentRow extends AssignmentDoc {
@@ -103,6 +103,7 @@ export function useMyCompletions(uid: string | null): Map<string, CompletionStat
     },
   );
   const overrides = useMyOverrides(uid);
+  const queued = usePendingCompletions(uid);
   /*
    * FOLDED IN HERE, so every student surface gets it at once. The alternative —
    * each screen joining the two itself — is how the staff side and the student
@@ -110,8 +111,16 @@ export function useMyCompletions(uid: string | null): Map<string, CompletionStat
    * on one and not the other, and nobody could see it from either.
    */
   return useMemo(() => {
-    if (overrides.size === 0) return own;
     const merged = new Map(own);
+    // Native outbox entries survive an offline relaunch outside Firestore's
+    // memory cache; show them as pending rather than as not completed.
+    for (const [recordingId, entry] of queued) {
+      merged.set(recordingId, {
+        completed: entry.completed,
+        pending: true,
+        completedAt: entry.completedAt,
+      });
+    }
     for (const [recordingId, override] of overrides) {
       merged.set(recordingId, {
         completed: override.completed,
@@ -128,11 +137,11 @@ export function useMyCompletions(uid: string | null): Map<string, CompletionStat
          */
         pending: false,
         override,
-        completedAt: own.get(recordingId)?.completedAt ?? null,
+        completedAt: queued.get(recordingId)?.completedAt ?? own.get(recordingId)?.completedAt ?? null,
       });
     }
     return merged;
-  }, [own, overrides]);
+  }, [own, overrides, queued]);
 }
 
 /**
@@ -315,10 +324,15 @@ export function useCompletion(uid: string | null, recordingId: string): Completi
   // student — and what the player used to be the last screen not to show.
   const overrides = useMyOverrides(uid);
   const override = overrides.get(recordingId);
-  return useMemo(
-    () => (override ? { completed: override.completed, pending: false, override, completedAt: own.completedAt } : own),
-    [own, override],
-  );
+  const queued = usePendingCompletions(uid).get(recordingId);
+  return useMemo(() => {
+    const base: CompletionState = queued
+      ? { completed: queued.completed, pending: true, completedAt: queued.completedAt }
+      : own;
+    return override
+      ? { completed: override.completed, pending: false, override, completedAt: base.completedAt }
+      : base;
+  }, [own, override, queued]);
 }
 
 /**

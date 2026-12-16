@@ -110,6 +110,28 @@ export function createPlayer(events: PlayerEvents): Player {
   for (const done of ['playing', 'pause', 'emptied', 'error'] as const) {
     el.addEventListener(done, () => events.onBuffering(false));
   }
+  /*
+   * `play()` RETURNS A PROMISE, and a rejected one leaves the session saying
+   * it is playing over silence (and raises an unhandled rejection). A browser
+   * may refuse a play that was not raised by a fresh tap, or abort one when
+   * Pause follows immediately.
+   */
+  const playNow = () => {
+    let started: Promise<void> | undefined;
+    try {
+      started = el.play();
+    } catch (e) {
+      events.onPlayingChanged(false);
+      report(e instanceof Error ? e.message : 'playback failed');
+      return;
+    }
+    void started?.catch((e: unknown) => {
+      const name = (e as { name?: string } | null)?.name;
+      if (name === 'AbortError') return;
+      events.onPlayingChanged(false);
+      report(name === 'NotAllowedError' ? 'playback was blocked' : e instanceof Error ? e.message : 'playback failed');
+    });
+  };
 
   return {
     async load(url, startMs, now, keepPlaying = false) {
@@ -142,9 +164,9 @@ export function createPlayer(events: PlayerEvents): Player {
       });
       el.playbackRate = rate;
       if (startMs > 0 && el.readyState >= 1) el.currentTime = startMs / 1000;
-      if (keepPlaying) void el.play();
+      if (keepPlaying) playNow();
     },
-    play: () => void el.play(),
+    play: playNow,
     pause: () => el.pause(),
     seek: (ms) => {
       el.currentTime = ms / 1000;

@@ -32,6 +32,8 @@ import {
 } from "@sabeel/shared";
 import { useMinVersion } from "./src/minVersion";
 import { isReady, useSession } from "./src/session";
+import { startOfflineReplay } from "./src/offlineReplay";
+import { recordFirstSignIn } from "./src/firstSignIn";
 import { useMyListenReads } from "./src/completion";
 import { SignInScreen } from "./src/screens/SignInScreen";
 import {
@@ -246,6 +248,19 @@ export default function App() {
   useEffect(() => {
     if (outdated) void closePlayback();
   }, [outdated]);
+  // Offline queues replay wherever a student is signed in, including a deep
+  // link that never mounts Home, and again when the connection or app returns.
+  const replayUid =
+    !outdated && session.phase === "signedIn" && session.profile?.kind === "student" && isReady(session.claims, session.profile)
+      ? session.user.uid
+      : null;
+  useEffect(() => {
+    if (!replayUid) return;
+    // Off the blocking sign-in path, so a slow Firestore write can never keep
+    // a student from signing in.
+    void recordFirstSignIn().catch(() => undefined);
+    return startOfflineReplay(replayUid);
+  }, [replayUid]);
 
   let content;
   let headerless = true;

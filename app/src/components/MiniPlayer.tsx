@@ -242,7 +242,7 @@ export function MiniPlayer({
           testID="mini-player-close"
           accessibilityRole="button"
           accessibilityLabel="Stop playing"
-          onPress={closePlayback}
+          onPress={() => void closePlayback()}
           style={styles.close}
         >
           <Text style={styles.closeGlyph}>×</Text>

@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pushPromptState } from './push';
@@ -71,6 +72,16 @@ export function usePushNudge(uid: string): {
       };
     }, [uid]),
   );
+
+  // A foreground return (for example after changing permission in device
+  // settings) gives a token failure another chance instead of leaving the card
+  // saying this device cannot receive notifications for the rest of the visit.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setFailed(false);
+    });
+    return () => sub.remove();
+  }, []);
 
   // registerThisDevice must be the FIRST thing this does — a browser only
   // honours a permission request raised directly from a press, and an await

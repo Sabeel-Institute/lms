@@ -4,7 +4,7 @@ import type { ImportAccount, ImportResult, ImportStudent } from '@sabeel/shared'
 const call = vi.fn();
 vi.mock('./firebase', () => ({ functions: {} }));
 vi.mock('firebase/functions', () => ({ httpsCallable: () => call }));
-const { importStudentsFor, mergeResults, planImport, reconcileLostAnswer, runImport } = await import('./studentImport');
+const { importStudentsFor, importUnfinished, mergeResults, planImport, reconcileLostAnswer, runImport } = await import('./studentImport');
 
 const row = (line: number, name: string, email: string) => ({ line, name, email });
 const account = (email: string, name: string): [string, ImportAccount] => [email, { email, kind: 'student', uid: email, name, classes: {} }];
@@ -68,6 +68,20 @@ describe('running it', () => {
       ['b@example.com', true, true, ['c', 'd']],
       ['c@example.com', true, true, ['c']],
     ]);
+  });
+
+  it('does not keep Try again open for a name a colleague changed meanwhile', () => {
+    const moved = {
+      ...made('a@example.com'),
+      created: false,
+      renamed: false,
+      problem: 'Their name was changed by someone else meanwhile, so it was left as it is.',
+      problemCode: 'name-moved' as const,
+    };
+    expect(importUnfinished([moved])).toBe(false);
+    expect(importUnfinished([{ ...moved, problem: 'No such class.', problemCode: undefined }])).toBe(true);
+    const merged = mergeResults([], [moved]);
+    expect(merged[0].problemCode).toBe('name-moved');
   });
 
   it('reads a lost batch’s effects from what the form knew before it retried', () => {
