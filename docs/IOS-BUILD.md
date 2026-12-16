@@ -1,12 +1,17 @@
 # iOS — building and checking the iPhone app
 
 The app is one Expo codebase on three surfaces: web, Android and iOS. Linux
-builds web and Android; **iOS builds with Xcode**, which needs macOS. The
-project has no Mac of its own: GitHub's macOS runners build every release
-("Builds on GitHub") and run the simulator flows (the Native workflow), and
-the local sections are for a Mac when one is used. This file is the iPhone
-app's runbook, written for whoever builds it, including a Claude Code session
-that has none of the context of the one that set it up.
+builds web and Android, and the iPhone **debug** app and simulator also run on
+Linux through x86Sim: `scripts/dev.sh ios`, `npx sabeel-ci iphone-linux
+doctor|start|build|app` and `x86sim` drive it; the generic machine rules,
+install and commands are `ci-tools` README "An iPhone on Linux" and "This
+machine", and the LMS-specific steps are in `docs/DEV-TOOLING.md` ("The iPhone
+app on Linux"). **Signed release builds** use Xcode on GitHub's macOS runners
+(`ios.yml`, and the Native workflow's simulator flows), and the macOS sections
+below are for that release build or a Mac when one is used. This file is the
+iPhone app's runbook for the Xcode/release side, written for whoever builds it,
+including a Claude Code session that has none of the context of the one that
+set it up.
 
 Bundle id `com.sabeelinstitute.lms`, the same as the Android package
 (`functions/test/unit/projectIdentity.test.ts` holds them equal). Firebase
@@ -125,7 +130,11 @@ of these values.
 The port guards (`sabeel-ci free-emulator-ports`, `preflight-metro`) use
 `lsof` on macOS, where `ss` and `/proc` do not exist.
 
-## The simulator loop
+## The simulator loop (macOS)
+
+On Linux, run the local loop from `docs/DEV-TOOLING.md` ("The iPhone app on
+Linux") and `ci-tools` README "An iPhone on Linux". The steps below are for a
+Mac with Xcode.
 
 ```mermaid
 flowchart LR
@@ -245,7 +254,9 @@ opens the path. A tap from outside the app cannot be driven here (above).
 Store `.ipa` to `build/ios/export` with no Xcode UI, and never uploads.
 GitHub runs it for every build ("Builds on GitHub"), and TestFlight takes
 only the iOS workflow's build of the release tag; on a Mac it runs by hand,
-to check a release builds there.
+to check a release builds there. On Linux, `npx sabeel-ci iphone-linux build`
+(or `native-build ios`) builds the unsigned debug simulator app only; it is
+not a release build.
 
 ```bash
 npm run build:ios -- --check        # every gate, builds nothing, two seconds
