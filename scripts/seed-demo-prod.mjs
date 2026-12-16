@@ -30,7 +30,7 @@
  */
 import { createRequire } from 'node:module';
 import { writeStudentClasses } from './lib/student-facts.mjs';
-import { FIREBASE_PROJECT_ID, mediaFromSingleAudio, mediaStorageKey } from '@sabeel/shared';
+import { FIREBASE_PROJECT_ID, INSTITUTE_TIMEZONE, mediaFromSingleAudio, mediaStorageKey, todayInZone } from '@sabeel/shared';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -66,7 +66,10 @@ const s3 = s3For(media.endpoint, media.write);
 
 const DEMO = { demoSeed: true }; // the wipe key — on every document we create
 const day = 86400000;
-const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+const iso = (ms) => todayInZone(INSTITUTE_TIMEZONE, ms);
+// Noon UTC is morning in the institute's zone on the same calendar day, so
+// weekly steps from it keep their civil date across DST.
+const startOf = (date) => Date.parse(`${date}T12:00:00Z`);
 const now = Date.now();
 const today = iso(now);
 
@@ -246,9 +249,12 @@ for (const s of students) {
   for (const courseId of chosen) {
     roster.get(courseId).push(s.uid);
     const c = courses.find((x) => x.courseId === courseId);
+    // Enrolment starts before the class's first seeded session, not 180 days
+    // before today: a student cannot attend a session held before they joined.
+    const start = startOf(c.start ?? c.cohort.start);
     writes.push((b) => b.set(db.collection('enrollments').doc(`${s.uid}_${courseId}`), {
       studentUid: s.uid, courseId, cohortId: c.cohortId, active: true,
-      stretches: [{ from: now - 180 * day, to: null }], enrolledBy: 'demo-seed', ...DEMO }));
+      stretches: [{ from: start - day, to: null }], enrolledBy: 'demo-seed', ...DEMO }));
   }
 }
 await commitAll(writes);
@@ -267,7 +273,7 @@ let sessionCount = 0, recordingCount = 0, attendanceCount = 0;
 
 for (const c of courses) {
   const enrolled = roster.get(c.courseId);
-  const start = new Date(c.start ?? c.cohort.start).getTime();
+  const start = startOf(c.start ?? c.cohort.start);
   for (let i = 0; i < c.sessions; i++) {
     const date = iso(start + i * 7 * day);
     if (date > today) continue;                       // no future meetings

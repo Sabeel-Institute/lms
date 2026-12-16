@@ -226,7 +226,7 @@ async function sourceObjects() {
  * Testers' uploads, Zoom copies and assignment files go with the wipe, or
  * they would stay in the bucket with nothing pointing at them.
  */
-const WIPED_PREFIXES = ['recordings/', 'media/', 'coursework/', 'work/'];
+const WIPED_PREFIXES = ['recordings/', 'media/', 'coursework/', 'work/', 'handouts/'];
 
 async function targetObjects(prefix = 'recordings/') {
   const out = [];
