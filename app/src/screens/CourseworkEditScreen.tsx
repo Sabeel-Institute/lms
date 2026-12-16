@@ -303,6 +303,11 @@ export function CourseworkEditScreen({
         </Text>
       ) : null}
 
+      {/* THE REFUSAL BESIDE THE BUTTONS that were pressed: at the top of a
+          long form, on a phone, it was above the screen and nothing seemed
+          to happen. Outside the confirmation so a refused Delete is visible
+          while its confirmation is still open. */}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <ConfirmDanger
         enabled={!!existing}
         label="Delete assignment"
@@ -322,10 +327,6 @@ export function CourseworkEditScreen({
           })
         }
       >
-        {/* THE REFUSAL BESIDE THE BUTTONS that were pressed: at the top of a
-            long form, on a phone, it was above the screen and nothing seemed
-            to happen. */}
-        {error ? <Notice tone="error">{error}</Notice> : null}
         <Row>
           {posted ? (
             <Button

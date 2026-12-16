@@ -207,9 +207,7 @@ export function StudentDetailScreen({
             ) : null}
           </Sheet>
 
-          {student.status === 'active' && student.firstSignedInAt === undefined ? (
-            <Notice tone="info">Never signed in.</Notice>
-          ) : null}
+          {student.firstSignedInAt === undefined ? <Notice tone="info">Never signed in.</Notice> : null}
 
           {isAdmin ? (
             <AdminCourses studentUid={studentUid} who={who} deleted={student.status === 'deleted'} onOpenCourse={onOpenCourse} />
@@ -271,8 +269,8 @@ function History({ student, isAdmin, uid }: { student: StudentRow; isAdmin: bool
     };
   }, [courses, cohortNameOf]);
   const rows = useMemo(
-    () => studentHistory(entries, courseLabel),
-    [entries, courseLabel],
+    () => studentHistory(entries, courseLabel, student),
+    [entries, courseLabel, student],
   );
 
   return (

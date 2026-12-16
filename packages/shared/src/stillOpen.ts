@@ -33,9 +33,11 @@ export function stillOpenInClass(
     tallies: ReadonlyMap<string, CourseworkTally>;
     sessions: Pick<SessionDoc, 'attendanceSubmittedAt' | 'date'>[];
     assignments: Pick<AssignmentDoc, 'recordingId' | 'active' | 'dueDate'>[];
-    given: Pick<GivenRecordingDoc, 'recordingId' | 'openUntil'>[];
+    given: Pick<GivenRecordingDoc, 'recordingId' | 'openUntil' | 'studentUid'>[];
     /** The class's published recordings: a given one that is unpublished plays for nobody. */
     published: ReadonlySet<string>;
+    /** The uids enrolled in it now. */
+    enrolled: ReadonlySet<string>;
   },
   today: string,
 ): StillOpen {
@@ -56,7 +58,10 @@ export function stillOpenInClass(
     if (date > (until.get(recordingId) ?? '')) until.set(recordingId, date);
   };
   for (const a of cls.assignments) if (hasRecordingAccess(a, today)) keep(a.recordingId, a.dueDate);
-  for (const g of cls.given) if (cls.published.has(g.recordingId) && !isOverdue(g.openUntil, today)) keep(g.recordingId, g.openUntil);
+  for (const g of cls.given) {
+    // One given to a student who has left stays on record and plays for nobody.
+    if (cls.enrolled.has(g.studentUid) && cls.published.has(g.recordingId) && !isOverdue(g.openUntil, today)) keep(g.recordingId, g.openUntil);
+  }
   out.recordings = until.size;
   out.recordingsUntil = [...until.values()].sort().pop() ?? null;
   out.registers = cls.sessions.filter((s) => registerMissing(s, today)).length;

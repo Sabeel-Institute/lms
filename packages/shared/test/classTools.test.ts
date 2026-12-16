@@ -25,6 +25,7 @@ describe('what archiving a class would cut short', () => {
     assignments: [],
     given: [],
     published: new Set<string>(),
+    enrolled: new Set<string>(),
   };
 
   it('is nothing for a class whose work and dates are all behind it', () => {
@@ -52,9 +53,15 @@ describe('what archiving a class would cut short', () => {
           { recordingId: 'r1', active: true, dueDate: '2026-12-25' },
           { recordingId: 'r2', active: false, dueDate: '2026-12-30' },
         ],
-        // One plays; the other was unpublished and plays for nobody.
-        given: [{ recordingId: 'r3', openUntil: '2026-12-19' }, { recordingId: 'r4', openUntil: '2027-01-19' }],
-        published: new Set(['r1', 'r3']),
+        // One plays. The next was unpublished, and the last given to someone
+        // who has since left: neither plays for anybody.
+        given: [
+          { recordingId: 'r3', openUntil: '2026-12-19', studentUid: 'here' },
+          { recordingId: 'r4', openUntil: '2027-01-19', studentUid: 'here' },
+          { recordingId: 'r5', openUntil: '2027-01-20', studentUid: 'left' },
+        ],
+        published: new Set(['r1', 'r3', 'r5']),
+        enrolled: new Set(['here']),
       },
       today,
     );

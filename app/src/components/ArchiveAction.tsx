@@ -98,7 +98,7 @@ export function ArchiveAction({
           <Text style={styles.line}>Its students stay; only their enrolment in it goes. This can’t be undone.</Text>
         ) : archived ? (
           <Text style={styles.line}>
-            {what === 'cohort' ? 'Each course in it goes back to the state it was in.' : 'Its students can use it again.'}
+            {what === 'cohort' ? 'Each course in it goes back to the state it was in.' : 'Its students can use it again, unless its whole cohort is archived.'}
           </Text>
         ) : found === null ? (
           <Text style={styles.line}>Checking what is still open…</Text>

@@ -1343,6 +1343,8 @@ export function ConfirmDanger({
   warning,
   busy,
   onConfirm,
+  onOpen,
+  onClose,
   testID,
   confirmTestID,
   opened,
@@ -1356,6 +1358,10 @@ export function ConfirmDanger({
   warning: string;
   busy?: boolean;
   onConfirm: () => void;
+  /** When the button opens the confirm, before it does: a value to snapshot while it is open. */
+  onOpen?: () => void;
+  /** When the confirm closes without confirming (Cancel, or the thing stopped being allowed). */
+  onClose?: () => void;
   testID?: string;
   confirmTestID?: string;
   /**
@@ -1369,7 +1375,12 @@ export function ConfirmDanger({
 }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = opened ? opened.open : ownOpen;
-  const close = opened ? opened.close : () => setOwnOpen(false);
+  const close = opened
+    ? opened.close
+    : () => {
+        setOwnOpen(false);
+        onClose?.();
+      };
   const closeNow = useRef(close);
   closeNow.current = close;
 
@@ -1409,7 +1420,15 @@ export function ConfirmDanger({
       {children}
       {opened ? null : (
         <View style={styles.dangerZone}>
-          <Button testID={testID} label={label} variant="danger" onPress={() => setOwnOpen(true)} />
+          <Button
+            testID={testID}
+            label={label}
+            variant="danger"
+            onPress={() => {
+              onOpen?.();
+              setOwnOpen(true);
+            }}
+          />
         </View>
       )}
     </>

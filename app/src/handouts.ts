@@ -18,6 +18,9 @@ export function useClassHandoutsState(courseId: string | null): HandoutRow[] | n
       label: 'classHandouts',
       map: (snap) => snap.docs.map((d) => ({ id: d.id, ...read('handouts', d) })).sort((a, b) => b.createdAt - a.createdAt),
       empty: null,
+      // A class archived while this device was away: its own copy of the class
+      // still says it runs, until the server's arrives and the tab goes.
+      expectDenial: () => true,
     },
   );
 }

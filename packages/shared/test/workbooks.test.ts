@@ -762,4 +762,20 @@ describe('studentWorkbook', () => {
     expect(summary['Catch-up, all courses']).toBe('0 completed · 0 still open · 1 missed deadline');
     expect(table(wb, 'History', 1).map((r) => r.What)).toEqual(['Enrolled in Hikam Foundations', 'Enrolled in Arabic I']);
   });
+
+  it('names a course that no longer resolves, and leaves an unnamed one blank instead of an id', () => {
+    const cut = studentWorkbook(
+      {
+        student: { uid: S.fatima, name: 'Fatima Ahmed', email: 'fatima@example.com', status: 'active', createdAt: T('2026-08-24') },
+        courses: [world],
+        history: [
+          { at: T('2026-08-24'), actorUid: 'mgr', what: 'Removed from Hikam Foundations', courseId: 'gone', courseName: 'Hikam Foundations', detail: '' },
+          { at: T('2026-08-25'), actorUid: 'mgr', what: 'Removed from another class', courseId: 'other-gone', detail: '' },
+        ],
+        historyComplete: true,
+      },
+      ctx,
+    );
+    expect(table(cut, 'History', 1).map((r) => r.Course)).toEqual(['Hikam Foundations', '']);
+  });
 });

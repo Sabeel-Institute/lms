@@ -323,6 +323,8 @@ function AttendanceSection({
   const losingNames = Array.isArray(losing) && who && who !== 'unchecked' ? namesList(losing.map(who.nameOf)) : '';
   /** Open: the register's submitted time as it was when the confirm opened. */
   const [confirm, setConfirm] = useState<{ at: number | null } | null>(null);
+  /** Open: the submission Clear was opened on, refused if a colleague submits meanwhile. */
+  const [clearAt, setClearAt] = useState<number | null>(null);
   const submitNow = () =>
     void once('submit', async () => {
       setError(null);
@@ -456,19 +458,27 @@ function AttendanceSection({
         {/* Back to "not taken", for a register on the wrong session. Gone once
             there is a recording: the marks then decide who may play it. */}
         <ConfirmDanger
-          enabled={session.attendanceSubmittedAt !== null && !session.recordingId && confirm === null}
+          enabled={
+            session.attendanceSubmittedAt !== null &&
+            !session.recordingId &&
+            confirm === null &&
+            (clearAt === null || clearAt === session.attendanceSubmittedAt)
+          }
           label="Clear attendance"
           confirmLabel="Clear it"
           warning={`Clear this attendance? ${taken === 1 ? '1 mark goes' : `${taken} marks go`}, and the session is back to not taken. What was marked stays in the audit history.`}
           busy={active === 'clear'}
           testID="att-clear"
           confirmTestID="att-clear-confirm"
+          onOpen={() => setClearAt(session.attendanceSubmittedAt)}
+          onClose={() => setClearAt(null)}
           onConfirm={() =>
             void once('clear', async () => {
               setError(null);
               setInfo(null);
               try {
-                await clearAttendance({ sessionId: session.id, submittedAt: session.attendanceSubmittedAt as number });
+                const at = clearAt ?? (session.attendanceSubmittedAt as number);
+                await clearAttendance({ sessionId: session.id, submittedAt: at });
                 setInfo('Attendance cleared.');
               } catch (e) {
                 setError(errorText(e));

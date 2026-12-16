@@ -354,9 +354,9 @@ Tap **Classes** in the navigation to see the classes you're enrolled in — each
 one shows your attendance and your assignments at a glance. Classes that have
 finished wait in a closed **Finished** section at the bottom; tap it to open it.
 
-Tap a class to open its page. Where the class meets online, **Join class** at
-the top opens the meeting: the same link every week. A line below says what you
-owe in the class, and it has three tabs:
+Tap a class to open its page. The first line says what you owe in the class.
+Under it, where the class meets online, **Join class** opens the meeting: the
+same link every week. Then come three tabs:
 
 - **Sessions** — **your own attendance**. At the top, one line counts the
   meetings you were **present** for, **absent** from, and **excused** from.
@@ -1003,7 +1003,8 @@ courses.
 
 **Search** by any part of a name. Two filters sit under it: **Not in any class**,
 for students enrolled in nothing now, and **Never signed in**, for students who
-have not used their account yet, who may need their password link again. Both
+have not used their account yet, who may need their password link again. A
+student still enrolled in an archived course counts as being in it. Both
 narrow the **Disabled** and **Deleted** sections too. The staff list has the
 same search.
 

@@ -2339,6 +2339,15 @@ await tap(admin, 'session-edit');
 await admin.getByTestId('session-save').waitFor({ timeout: 10000 });
 check('a session with attendance offers no Delete', !(await shows(admin, 'session-delete')));
 await tap(admin, 'session-cancel');
+// A colleague submits underneath Clear's open confirm: it closes, never
+// clearing the unseen correction with the timestamp it was opened on.
+await tap(admin, 'att-clear');
+await admin.getByTestId('att-clear-confirm').filter({ visible: true }).first().waitFor({ timeout: 10000 });
+await patchField('sessions', gSessionId, 'attendanceSubmittedAt', String(Date.now()), 'integerValue');
+check(
+  'a colleague’s submit closes the clear confirm under it',
+  await until(() => shows(admin, 'att-clear-confirm').then((open) => !open), Boolean, 15000),
+);
 await tap(admin, 'att-clear');
 await tap(admin, 'att-clear-confirm');
 await until(() => readCollection('sessions'), (docs) => docs.some((d) => d.fields.title?.stringValue === 'Session G' && 'nullValue' in (d.fields.attendanceSubmittedAt ?? {})), 30000);
@@ -2421,6 +2430,34 @@ check('checking creates nobody', !beforeImport.some((d) => d.fields.email?.strin
 await tap(mgr, 'import-keep-fatima@example.com');
 await tap(mgr, 'enrol-in-Hikam Foundations');
 await mgr.getByTestId('enrolling-in-Hikam Foundations').waitFor({ timeout: 10000 });
+// The course is archived as the import starts. The server refuses it, and the
+// form's list loses the course; Try again must ask for the same import and be
+// refused again, never make the accounts and enrol nobody.
+const importHikam = (await readCollection('courses')).find((d) => d.fields.name.stringValue === 'Hikam Foundations').name.split('/').pop();
+const askedFor = [];
+await mgr.route('**/importStudents', async (route) => {
+  if (route.request().method() === 'POST') {
+    askedFor.push(route.request().postDataJSON().data.courseIds);
+    if (askedFor.length === 1) await patchField('courses', importHikam, 'effectiveActive', false, 'booleanValue');
+  }
+  return route.continue();
+});
+await tap(mgr, 'import-start');
+await mgr.getByTestId('import-resume').waitFor({ timeout: 30000 });
+await mgr.waitForTimeout(2000);
+await tap(mgr, 'import-resume');
+await until(async () => askedFor.length, (n) => n === 2, 20000).catch(() => {});
+await mgr.getByTestId('import-resume').waitFor({ timeout: 30000 }).catch(() => {});
+check('Try again repeats the import as it was asked for, and makes nobody without the course',
+  askedFor.length === 2 && askedFor.every((ids) => ids.length === 1 && ids[0] === importHikam) &&
+    !(await readCollection('students')).some((d) => d.fields.email?.stringValue === IMPORTED),
+  JSON.stringify(askedFor));
+await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
+await mgr.unroute('**/importStudents');
+// Changed instead: the accounts are checked again, the choice is still there.
+await tap(mgr, 'import-change');
+await mgr.getByTestId('enrolling-in-Hikam Foundations').waitFor({ timeout: 20000 });
+await tap(mgr, 'import-keep-fatima@example.com');
 await tap(mgr, 'import-start');
 await mgr.getByTestId('import-done').waitFor({ timeout: 60000 });
 const imported = (await readCollection('students')).filter((d) => d.fields.email?.stringValue === IMPORTED);
@@ -2437,6 +2474,23 @@ await openHikam(admin);
 await tap(admin, `roster-remove-${IMPORTED}`);
 await tap(admin, `roster-remove-confirm-${IMPORTED}`);
 await admin.getByTestId(`roster-remove-${IMPORTED}`).waitFor({ state: 'detached', timeout: 20000 });
+
+// Add a student with a course ticked, then have that course archived away:
+// the form must say it has left the list, even when it was the only course there.
+await goHome(mgr, 0);
+await tap(mgr, 'tab-people');
+await tap(mgr, 'students-add');
+await mgr.getByTestId('enrol-in-Hikam Foundations').waitFor({ timeout: 20000 });
+await tap(mgr, 'enrol-in-Hikam Foundations');
+await patchField('courses', importHikam, 'effectiveActive', false, 'booleanValue');
+await sawText(mgr, 'A course you ticked is no longer running, so it has left the list.');
+check(
+  'a course archived under an open add form says it has left the list, even when it was the only one',
+  await showsText(mgr, 'A course you ticked is no longer running, so it has left the list.'),
+);
+await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
+await mgr.getByText('Cancel', { exact: true }).filter({ visible: true }).first().click();
+await mgr.waitForTimeout(800);
 
 // ------------------------------------------------------- attendance report --
 console.log('\nAttendance report');

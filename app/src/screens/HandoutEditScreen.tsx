@@ -5,7 +5,7 @@ import { COLLECTIONS, normalizeMarkdown, type AttachmentMap } from '@sabeel/shar
 import { Attachments } from '../components/Attachments';
 import { InstructionsEditor } from '../components/InstructionsEditor';
 import { useLeaveGuard } from '../components/LeaveGuard';
-import { Button, Card, ConfirmDanger, Field, Notice, Screen } from '../components/ui';
+import { Button, Card, ConfirmDanger, Empty, Field, Notice, Screen } from '../components/ui';
 import { removeAttachment } from '../coursework';
 import { errorText } from '../errors';
 import { db } from '../firebase';
@@ -111,6 +111,20 @@ export function HandoutEditScreen({
       }
     });
 
+  if (!cls.effectiveActive) {
+    return (
+      <Screen
+        title={existing ? 'Edit handout' : 'New handout'}
+        parent={{ label: cls.name, testID: 'up-to-course-from-handout-edit', onPress: onOpenCourse }}
+        width="read"
+      >
+        {guard.element}
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        <Empty>This course is archived. Its handouts cannot be changed.</Empty>
+      </Screen>
+    );
+  }
+
   return (
     <Screen
       title={existing ? 'Edit handout' : 'New handout'}
@@ -142,6 +156,7 @@ export function HandoutEditScreen({
           {`Everyone in ${cls.name} sees it, and so does anyone who joins later. Posting notifies them.`}
         </Text>
       )}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <ConfirmDanger
         enabled={!!existing}
         label="Delete handout"
@@ -157,7 +172,6 @@ export function HandoutEditScreen({
           })
         }
       >
-        {error ? <Notice tone="error">{error}</Notice> : null}
         <Button
           testID="handout-save"
           label={existing ? 'Save changes' : 'Post'}

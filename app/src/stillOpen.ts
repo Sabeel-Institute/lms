@@ -19,7 +19,7 @@ export interface ClassContents {
  */
 export async function readClassContents(courseId: string, today: string): Promise<ClassContents> {
   const within = (name: string) => getDocsFromServer(query(collection(db, name), where('courseId', '==', courseId)));
-  const [sessionDocs, courseworkDocs, tallies, recordings, assignments, given, handouts] = await Promise.all([
+  const [sessionDocs, courseworkDocs, tallies, recordings, assignments, given, handouts, enrolments] = await Promise.all([
     within(COLLECTIONS.sessions),
     within(COLLECTIONS.coursework),
     within(COLLECTIONS.courseworkTallies),
@@ -27,6 +27,7 @@ export async function readClassContents(courseId: string, today: string): Promis
     within(COLLECTIONS.assignments),
     within(COLLECTIONS.givenRecordings),
     within(COLLECTIONS.handouts),
+    within(COLLECTIONS.enrollments),
   ]);
   const sessions = sessionDocs.docs.map((d) => read('sessions', d));
   return {
@@ -37,6 +38,7 @@ export async function readClassContents(courseId: string, today: string): Promis
         tallies: new Map(tallies.docs.map((d) => [d.id, read('courseworkTallies', d)])),
         assignments: assignments.docs.map((d) => read('assignments', d)),
         given: given.docs.map((d) => read('givenRecordings', d)),
+        enrolled: new Set(enrolments.docs.map((d) => read('enrollments', d)).filter((e) => e.active).map((e) => e.studentUid)),
         published: new Set(recordings.docs.filter((d) => read('recordings', d).status === 'published').map((d) => d.id)),
       },
       today,
