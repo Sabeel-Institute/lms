@@ -45,6 +45,25 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-16 — Join links, handouts, People and student import — v1.5.0
+
+**For students**
+- **Join class:** a class page shows its join link when a teacher has set one, so you can open the online meeting from the class.
+- **Handouts:** teachers can post notes and files to a class; they stay on the class page, and a notification says when one is posted.
+- **Listening and completions are kept more reliably:** a completion or listening progress saved offline survives closing the app or browser, shows as pending until synced, and is sent when the connection returns.
+- **Smaller fixes:** a rejected play no longer leaves the player saying it is playing; a failed file upload can be retried without using up a place among its attachments.
+
+**For teachers**
+- **Handouts:** post text, files or both to a class. Students see them on the class page, and each handout notification follows the New handouts switch in Notifications.
+- **People:** search the directory, filter for **Not in any class** or **Never signed in**, and see each student's current classes, first sign-in and account history from their page.
+- **Import students:** add a whole class from an `.xlsx` or `.csv` file on the website. Choose the columns, correct rows, settle differing names, and choose the classes before anything is created.
+- **One course list:** importing students and adding one student now use the same list of running classes, each shown with its cohort.
+- **Classes and sessions:** rename a class, set or remove its join link, and delete an empty class or session. Anything holding attendance, recordings, assignments, handouts or work is archived instead, never deleted.
+- **Archiving asks first** when it would close a recording to students who can still play it, and says what stays open.
+- **Saving and uploading:** leaving a session with unsaved changes asks first; failed or cancelled attachment uploads free their place immediately; picker errors are shown instead of ignored.
+
+The phone apps are new builds with the same features. Older versions keep working.
+
 ### 2026-12-07 — Attendance for every class — v1.4.0
 
 - **Every class needs its attendance, recorded or not.** A class marked
