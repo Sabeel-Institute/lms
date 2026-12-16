@@ -67,9 +67,17 @@ export async function deleteAccountRecord(callerUid: string, uid: string): Promi
   ]);
   const withAddress = about.flatMap((q) => q.docs).filter((d) => d.data().detail?.email !== undefined);
   await Promise.all(withAddress.map((d) => d.ref.update({ 'detail.email': FieldValue.delete() })));
-  // And when password links were asked for at that address, which is kept
-  // under a hash of it.
-  if (person.email) await db.collection(COLLECTIONS.passwordLinkLimits).doc(addressKey(person.email)).delete();
+  // Reports they sent carry the address too; the report stays, the address goes.
+  const reports = await db.collection(COLLECTIONS.reports).where('uid', '==', uid).get();
+  await Promise.all(reports.docs.map((d) => d.ref.update({ email: null })));
+  // And when password links were asked for at that address: queued requests
+  // would send to it, and the limits are kept under a hash of it.
+  if (person.email) {
+    const email = person.email.trim().toLowerCase();
+    const requests = await db.collection(COLLECTIONS.passwordLinkRequests).where('email', '==', email).get();
+    await Promise.all(requests.docs.map((d) => d.ref.delete()));
+    await db.collection(COLLECTIONS.passwordLinkLimits).doc(addressKey(email)).delete();
+  }
 
   try {
     await getAuth().deleteUser(uid);

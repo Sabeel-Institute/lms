@@ -9,6 +9,7 @@ import {
   attendanceRecordId,
   describeAuditEntry,
   enrollmentId,
+  submissionId,
   type AuditEntryDoc,
   type CourseDoc,
   type HandoutDoc,
@@ -20,12 +21,13 @@ import { createCohortRecord } from '../../src/cohorts';
 import { applyCourseUpdate, createCourseRecord, deleteCourse, editCourse } from '../../src/courses';
 import { createCoursework, createCourseworkRecord, deleteCourseworkRecord, postCourseworkRecord } from '../../src/coursework';
 import { applyEnrollmentActive, createEnrollmentRecord } from '../../src/enrollments';
-import { noteFirstSignIn } from '../../src/firstSignIn';
+import { noteFirstSignIn, recordFirstSignIn } from '../../src/firstSignIn';
 import { createHandout, deleteHandout, updateHandout } from '../../src/handouts';
 import { finalizeAttachment, getAttachmentUrl, removeAttachment, startAttachmentUpload } from '../../src/attachments';
 import { clearAttendance, createSessionRecord, deleteSession, submitAttendance } from '../../src/sessions';
 import { checkStudentImport, importStudents } from '../../src/studentImport';
 import { createStudent, createStudentAccount } from '../../src/students';
+import { sweepCleanupTasks } from '../../src/recordings';
 import { PDF } from '../mediaSamples';
 import { idTokenFor } from './emulatorToken';
 import { objectExists } from './mediaObjects';
@@ -68,6 +70,8 @@ beforeEach(async () => {
     COLLECTIONS.handouts,
     COLLECTIONS.attachmentUploads,
     COLLECTIONS.auditLog,
+    COLLECTIONS.notifications,
+    COLLECTIONS.cleanupTasks,
   ]) {
     const snap = await db().collection(c).get();
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
@@ -132,6 +136,12 @@ describe('a class’s join link', () => {
     await expect(editCourse.run(await as(TEACHER, 'manager', { courseId, joinUrl: 'javascript:alert(1)' }))).rejects.toThrow();
     expect((await get<CourseDoc>(COLLECTIONS.courses, courseId))?.joinUrl).toBe(link);
   });
+
+  it('takes null as removing the link too, as its interface says', async () => {
+    await editCourse.run(await as(TEACHER, 'manager', { courseId, joinUrl: link }));
+    await editCourse.run(await as(TEACHER, 'manager', { courseId, joinUrl: null }));
+    expect(await get<CourseDoc>(COLLECTIONS.courses, courseId)).not.toHaveProperty('joinUrl');
+  });
 });
 
 describe('taking attendance back', () => {
@@ -158,6 +168,27 @@ describe('taking attendance back', () => {
     await expect(clearAttendance.run(await as(ADMIN, 'admin', { sessionId: id, submittedAt: attendanceSubmittedAt }))).rejects.toThrow(/recording/);
     expect(Object.keys((await get<SessionDoc>(COLLECTIONS.sessions, id))!.attendance)).toHaveLength(2);
   });
+
+  it('keeps its history when the projection cleanup fails', async () => {
+    const { id } = await session();
+    await submit(id, { [AMINAH]: 'present' });
+    const { attendanceSubmittedAt } = (await get<SessionDoc>(COLLECTIONS.sessions, id))!;
+    const fdb = db();
+    const original = fdb.runTransaction.bind(fdb);
+    let calls = 0;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      calls += 1;
+      if (calls === 2) throw new Error('projection unavailable');
+      return original(fn, opts);
+    });
+    try {
+      await clearAttendance.run(await as(TEACHER, 'manager', { sessionId: id, submittedAt: attendanceSubmittedAt }));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await get<SessionDoc>(COLLECTIONS.sessions, id)).toMatchObject({ attendance: {}, attendanceSubmittedAt: null });
+    expect(await entries('clearAttendance')).toHaveLength(1);
+  });
 });
 
 describe('two colleagues submitting attendance at once', () => {
@@ -179,6 +210,23 @@ describe('deleting a session', () => {
     const { id: empty } = await session('Empty');
     await deleteSession.run(await as(TEACHER, 'manager', { sessionId: empty }));
     expect(await get(COLLECTIONS.sessions, empty)).toBeUndefined();
+    // A failure of the post-delete projection cleanup does not lose the audit.
+    const { id: another } = await session('Another empty');
+    const fdb = db();
+    const original = fdb.runTransaction.bind(fdb);
+    let calls = 0;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      calls += 1;
+      if (calls === 2) throw new Error('projection unavailable');
+      return original(fn, opts);
+    });
+    try {
+      await deleteSession.run(await as(TEACHER, 'manager', { sessionId: another }));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await get(COLLECTIONS.sessions, another)).toBeUndefined();
+    expect(await entries('deleteSession')).toHaveLength(2);
 
     const { id: taken } = await session('Taken');
     await submit(taken, { [AMINAH]: 'present', [BILAL]: 'present' });
@@ -228,6 +276,60 @@ describe('deleting a class', () => {
   it('is not a teacher’s to do', async () => {
     await expect(deleteCourse.run(await as(TEACHER, 'manager', { courseId }))).rejects.toThrow();
     expect(await get(COLLECTIONS.courses, courseId)).toBeDefined();
+  });
+});
+
+describe('a class too large for one transaction', () => {
+  async function addRoster(courseId: string, name: string, count: number): Promise<string[]> {
+    const uids = Array.from({ length: count }, (_, i) => `large-${i}`);
+    for (let i = 0; i < uids.length; i += 100) {
+      const batch = db().batch();
+      for (const uid of uids.slice(i, i + 100)) {
+        batch.set(db().collection(COLLECTIONS.students).doc(uid), {
+          displayName: uid,
+          email: `${uid}@example.com`,
+          role: 'student',
+          status: 'active',
+          createdAt: 1,
+          createdBy: ADMIN,
+          classes: { [courseId]: name },
+        });
+        batch.set(db().collection(COLLECTIONS.enrollments).doc(enrollmentId(uid, courseId)), {
+          studentUid: uid,
+          courseId,
+          cohortId,
+          active: true,
+          stretches: [{ from: 1, to: null }],
+          enrolledBy: ADMIN,
+        });
+      }
+      await batch.commit();
+    }
+    return uids;
+  }
+
+  it('renames through chunked student copies and leaves no cleanup behind', async () => {
+    const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Big' });
+    await db().collection(COLLECTIONS.courses).doc(id).update({ managerUids: [TEACHER] });
+    await addRoster(id, 'Big', 205);
+    await editCourse.run(await as(TEACHER, 'manager', { courseId: id, name: 'Bigger' }));
+    expect((await get<CourseDoc>(COLLECTIONS.courses, id))?.name).toBe('Bigger');
+    const students = await db().collection(COLLECTIONS.students).get();
+    const ours = students.docs.filter((d) => d.id.startsWith('large-'));
+    expect(ours).toHaveLength(205);
+    for (const doc of ours) expect((doc.data() as StudentDoc).classes[id]).toBe('Bigger');
+    expect((await db().collection(COLLECTIONS.cleanupTasks).get()).size).toBe(0);
+  });
+
+  it('deletes through chunked cleanup and takes the class off every student', async () => {
+    const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Big' });
+    await addRoster(id, 'Big', 105);
+    await deleteCourse.run(await as(ADMIN, 'admin', { courseId: id }));
+    expect(await get(COLLECTIONS.courses, id)).toBeUndefined();
+    expect((await db().collection(COLLECTIONS.enrollments).where('courseId', '==', id).get()).size).toBe(0);
+    const students = await db().collection(COLLECTIONS.students).get();
+    for (const doc of students.docs) expect((doc.data() as StudentDoc).classes[id]).toBeUndefined();
+    expect((await db().collection(COLLECTIONS.cleanupTasks).get()).size).toBe(0);
   });
 });
 
@@ -288,6 +390,30 @@ describe('a handout', () => {
     await expect(removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId, held: true }))).rejects.toThrow(/saved, with its files/);
     expect((await open(AMINAH, fileId)).url).toBeTruthy();
     await expect(createHandout.run(await as(ADMIN, 'admin', again))).rejects.toThrow(/already posted/);
+  });
+
+  it('replaying a posted handout does not notify a student who joined later', async () => {
+    const post = async () =>
+      createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'Read', id: ID, held: [] }));
+    await post();
+    const late = `tools-late-${Date.now()}`;
+    await getAuth().createUser({ uid: late, email: `${late}@example.com` });
+    await db().collection(COLLECTIONS.enrollments).doc(enrollmentId(late, courseId)).set({
+      studentUid: late,
+      courseId,
+      cohortId,
+      active: true,
+      stretches: [{ from: Date.now(), to: null }],
+      enrolledBy: ADMIN,
+    });
+    await db().collection(COLLECTIONS.notifications).doc(late).collection('devices').doc('tok-late').set({
+      token: 'tok-late',
+      platform: 'web',
+      registeredAt: 1,
+    });
+    await post();
+    expect((await db().collection(COLLECTIONS.notifications).doc(late).collection('sent').get()).size).toBe(0);
+    await getAuth().deleteUser(late);
   });
 
   it('never replays a handout into another class, or over a colleague’s edit, or once archived', async () => {
@@ -469,6 +595,27 @@ describe('an assignment save replayed after a lost answer', () => {
   });
 });
 
+describe('a deferred coursework reconcile', () => {
+  it('is finished by the daily cleanup sweep', async () => {
+    const { id } = await createCourseworkRecord(TEACHER, courseId, {
+      title: 'Reflection',
+      instructions: '',
+      dueDate: '2099-01-01',
+      lateUntil: null,
+      grading: { kind: 'scale' },
+    });
+    await postCourseworkRecord(TEACHER, id);
+    const sub = db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, id));
+    expect((await sub.get()).exists).toBe(true);
+    await sub.delete();
+    const task = db().collection(COLLECTIONS.cleanupTasks).doc();
+    await task.set({ reconcileCoursework: { courseId, studentUid: AMINAH } });
+    await sweepCleanupTasks();
+    expect((await sub.get()).exists).toBe(true);
+    expect((await task.get()).exists).toBe(false);
+  });
+});
+
 describe('a first sign-in', () => {
   it('is kept on the student’s record and in their history, once', async () => {
     await noteFirstSignIn(AMINAH, 1000);
@@ -479,6 +626,16 @@ describe('a first sign-in', () => {
 
   it('never throws, so it never keeps a student out', async () => {
     await expect(noteFirstSignIn('nobody-at-all')).resolves.toBeUndefined();
+  });
+
+  it('is recorded by the signed-in student through the callable, not the auth gate', async () => {
+    await recordFirstSignIn.run(await as(AMINAH, 'student', {}));
+    const student = await get<StudentDoc>(COLLECTIONS.students, AMINAH);
+    expect(typeof student?.firstSignedInAt).toBe('number');
+    expect((await entries('firstSignIn')).map((e) => e.targets?.studentUid)).toEqual([AMINAH]);
+    await expect(recordFirstSignIn.run(await as(TEACHER, 'manager', {}))).rejects.toMatchObject({
+      code: 'permission-denied',
+    });
   });
 });
 
@@ -582,10 +739,14 @@ describe('importing students', () => {
 
   it('keeps a name changed by someone else since the question was asked', async () => {
     await db().collection(COLLECTIONS.students).doc(thereUid).update({ displayName: 'Khadijah Umar' });
-    const [r] = await run([{ email: THERE, name: 'Khadija Omar', renameFrom: 'KHADIJA' }], []);
-    expect(r).toMatchObject({ renamed: false });
+    const [r] = await run([{ email: THERE, name: 'Khadija Omar', renameFrom: 'KHADIJA' }], [courseId]);
+    expect(r).toMatchObject({ renamed: false, problemCode: 'name-moved', enrolled: [courseId] });
     expect(r.problem).toMatch(/changed by someone else/);
     expect((await get<StudentDoc>(COLLECTIONS.students, thereUid))?.displayName).toBe('Khadijah Umar');
+    // Retrying the same import converges: the note stays, but nothing is left
+    // unfinished by it (the class is already joined).
+    const [again] = await run([{ email: THERE, name: 'Khadija Omar', renameFrom: 'KHADIJA' }], [courseId]);
+    expect(again).toMatchObject({ problemCode: 'name-moved', enrolled: [] });
   });
 
   it('leaves a disabled account as it is, and goes on with the rest', async () => {

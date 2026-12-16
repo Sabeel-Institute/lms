@@ -30,6 +30,7 @@ import {
 } from './mediaStore';
 import { UnreadableMedia, judgeProbe, probeObject } from './mediaProbe';
 import { writeItem } from './mediaWrite';
+import { own } from './own';
 import { reportError } from './sentry';
 import { sweepAttachmentUploads } from './attachments';
 
@@ -303,7 +304,7 @@ async function discard(input: { recordingId: string; itemId: string }, upload: U
   await db.runTransaction(async (tx) => {
     const ref = recordingRef(input.recordingId);
     const rec = (await tx.get(ref)).data() as RecordingDoc | undefined;
-    if (rec?.media[input.itemId]) writeItem(tx, ref, rec, input.itemId, null);
+    if (rec && own(rec.media, input.itemId)) writeItem(tx, ref, rec, input.itemId, null);
     tx.delete(uploadRef(input.itemId));
   });
   throw new HttpsError('failed-precondition', reason);
@@ -326,7 +327,7 @@ export async function finalizeUpload(input: FinalizeUploadInput) {
    * app, taking that as a failure, removed the file that had just landed.
    */
   const rec = (await recordingRef(input.recordingId).get()).data() as RecordingDoc | undefined;
-  const item = rec?.media[input.itemId];
+  const item = own(rec?.media, input.itemId);
   if (item?.status === 'ready') {
     return { recordingId: input.recordingId, itemId: input.itemId, sizeBytes: item.sizeBytes, durationSec: item.durationSec };
   }
@@ -375,7 +376,7 @@ export async function finalizeUpload(input: FinalizeUploadInput) {
   const removedMeanwhile = await db.runTransaction(async (tx) => {
     const ref = recordingRef(input.recordingId);
     const fresh = (await tx.get(ref)).data() as RecordingDoc | undefined;
-    const current = fresh?.media[input.itemId];
+    const current = own(fresh?.media, input.itemId);
     tx.delete(uploadRef(input.itemId));
     // CONFIRMED ALREADY, by another call for the same upload: a client, or
     // the HTTP layer under it, sending finalize twice. The file is in place;
@@ -440,18 +441,37 @@ export async function sweepUploads(now: number): Promise<number> {
     .collection(COLLECTIONS.mediaUploads)
     .where('startedAt', '<', now - ABANDONED_AFTER_MS)
     .get();
+  let cleared = 0;
   for (const doc of stale.docs) {
-    const upload = doc.data() as UploadDoc;
-    await abortMultipart(upload.storageKey, upload.uploadId);
-    await deleteObject(upload.storageKey);
-    await db.runTransaction(async (tx) => {
+    /*
+     * SETTLE ITS ITEM IN A TRANSACTION BEFORE ITS BYTES GO. A plain read then
+     * delete removed the object of an upload that was confirmed between them:
+     * the item was `ready` and its media was gone. The transaction either
+     * removes the still-uploading item first or finds a file that became ready
+     * and leaves its bytes alone.
+     */
+    const claimed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      const upload = snap.data() as UploadDoc | undefined;
+      if (!upload || upload.startedAt >= now - ABANDONED_AFTER_MS) return null;
       const ref = recordingRef(upload.recordingId);
       const rec = (await tx.get(ref)).data() as RecordingDoc | undefined;
-      if (rec?.media[doc.id]?.status === 'uploading') writeItem(tx, ref, rec, doc.id, null);
-      tx.delete(doc.ref);
+      const media = own(rec?.media, doc.id);
+      if (media && media.status !== 'uploading') return { upload, removeBytes: false };
+      if (rec && media) writeItem(tx, ref, rec, doc.id, null);
+      return { upload, removeBytes: true };
     });
+    if (!claimed) continue;
+    if (!claimed.removeBytes) {
+      await doc.ref.delete();
+      continue;
+    }
+    await abortMultipart(claimed.upload.storageKey, claimed.upload.uploadId);
+    await deleteObject(claimed.upload.storageKey);
+    await doc.ref.delete();
+    cleared += 1;
   }
-  return stale.size;
+  return cleared;
 }
 
 export const sweepAbandonedUploads = onSchedule(

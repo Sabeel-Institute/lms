@@ -1,15 +1,18 @@
 import { logger } from 'firebase-functions/v2';
 import { getFirestore } from 'firebase-admin/firestore';
 import { COLLECTIONS, type AuditEntryDoc, type StudentDoc } from '@sabeel/shared';
+import { requireStudent } from './guards';
+import { reportedCall } from './reported';
 
 /**
  * The first time a student signs in: the time on their record, and a line in
  * their history, together or not at all.
  *
- * NEVER THE REASON A SIGN-IN FAILS. Firebase refuses the sign-in when this
- * blocking function throws, and a student locked out because a note about them
- * could not be written is far worse than a note written at their second
- * sign-in, which is what happens instead.
+ * NOT IN THE BLOCKING SIGN-IN PATH. Identity Platform gives a blocking
+ * function seven seconds, cold start included, and fails the sign-in if it
+ * does not answer; awaiting Firestore there risked locking a student out over
+ * a note about them. The app records it just after sign-in through
+ * `recordFirstSignIn`, best-effort; a miss is recorded at their next launch.
  */
 export async function noteFirstSignIn(uid: string, now = Date.now()): Promise<void> {
   const db = getFirestore();
@@ -36,3 +39,13 @@ export async function noteFirstSignIn(uid: string, now = Date.now()): Promise<vo
     logger.error('First sign-in not recorded', { uid, error: e instanceof Error ? e.message : String(e) });
   }
 }
+
+/**
+ * A signed-in student records their first sign-in, off the auth blocking path.
+ * Idempotent: once the record has the time, this is a single read and a no-op.
+ */
+export const recordFirstSignIn = reportedCall(async (req) => {
+  const uid = requireStudent(req);
+  await noteFirstSignIn(uid);
+  return {};
+});

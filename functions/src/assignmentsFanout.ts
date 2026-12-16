@@ -245,20 +245,40 @@ export async function applySessionFanout(
   await reconcileSessionAssignments(db, sessionId);
 }
 
-/** Turn off a student's obligations in a course (unenrolment), keeping history. */
+/**
+ * Turn off a student's obligations in a course (unenrolment), keeping history.
+ *
+ * `onlyIfRemoved` makes each batch check the enrolment in its own transaction:
+ * the removal in `applyEnrollmentActive` uses it because a re-enrolment between
+ * the removal's transaction and its batches restored the grants, only for the
+ * removal's stale batch to switch them off over it — leaving an enrolled
+ * student with no audio. The unconditional default is for a caller deliberately
+ * turning a student's grants off while they remain enrolled.
+ */
 export async function deactivateStudentAssignmentsInCourse(
   db: Firestore,
   courseId: string,
   studentUid: string,
+  { onlyIfRemoved = false }: { onlyIfRemoved?: boolean } = {},
 ): Promise<void> {
-  const snap = await db
-    .collection(COLLECTIONS.assignments)
-    .where('studentUid', '==', studentUid)
-    .where('courseId', '==', courseId)
-    .get();
-  for (const group of chunked(snap.docs)) {
-    const batch = db.batch();
-    for (const d of group) batch.update(d.ref, { active: false });
-    await batch.commit();
+  const enrollmentRef = db.collection(COLLECTIONS.enrollments).doc(enrollmentId(studentUid, courseId));
+  for (;;) {
+    const done = await db.runTransaction(async (tx) => {
+      if (onlyIfRemoved) {
+        const enrolSnap = await tx.get(enrollmentRef);
+        if ((enrolSnap.data() as EnrollmentDoc | undefined)?.active === true) return true;
+      }
+      const snap = await tx.get(
+        db
+          .collection(COLLECTIONS.assignments)
+          .where('studentUid', '==', studentUid)
+          .where('courseId', '==', courseId)
+          .where('active', '==', true)
+          .limit(CHUNK),
+      );
+      for (const d of snap.docs) tx.update(d.ref, { active: false });
+      return snap.empty;
+    });
+    if (done) break;
   }
 }

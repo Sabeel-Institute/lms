@@ -363,6 +363,30 @@ describe('an upload that does not finish', () => {
     expect((await item(id, recent.itemId))?.status).toBe('uploading');
     expect(await uploadDoc(recent.itemId)).toBeDefined();
   });
+
+  /*
+   * A STALE UPLOAD RECORD WHOSE FILE BECAME READY. The sweep read the old
+   * record and then deleted its object from that snapshot; a confirmation
+   * landing in between left a ready file pointing at deleted bytes.
+   */
+  it('never deletes the bytes of a file that became ready while it was stale', async () => {
+    const id = await newDraft();
+    const old = await uploadFile(ADMIN, id, sample('m4a'), 'audio/mp4', { finalize: false });
+    const upload = (await uploadDoc(old.itemId)) as UploadDoc;
+    await finalizeUpload({ recordingId: id, itemId: old.itemId, parts: old.parts });
+    expect((await item(id, old.itemId))?.status).toBe('ready');
+    // The stale record an older sweep's query would still be holding.
+    await getFirestore()
+      .collection(COLLECTIONS.mediaUploads)
+      .doc(old.itemId)
+      .set({ ...upload, startedAt: Date.now() - ABANDONED_AFTER_MS - 1000 });
+    expect(await objectExists(upload.storageKey)).toBe(true);
+
+    await sweepUploads(Date.now());
+    expect(await objectExists(upload.storageKey)).toBe(true);
+    expect((await item(id, old.itemId))?.status).toBe('ready');
+    expect(await uploadDoc(old.itemId)).toBeUndefined();
+  });
 });
 
 describe('who may upload', () => {

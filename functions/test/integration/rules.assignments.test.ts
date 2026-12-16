@@ -394,6 +394,42 @@ describe('completions: self-only client writes', () => {
     );
   });
 
+  it('a stale offline completion cannot overwrite a newer state from another device', async () => {
+    const ref = doc(student().firestore(), COLLECTIONS.completions, completionId(STUDENT, REC));
+    // The seeded row is at updatedAt: 1. A newer state landed at 2; an older
+    // queued write at 1 must be refused, while an equal or newer one stands.
+    await assertFails(
+      setDoc(ref, {
+        studentUid: STUDENT,
+        recordingId: REC,
+        courseId: CLASS_MINE,
+        completed: false,
+        completedAt: null,
+        updatedAt: 0,
+      }),
+    );
+    await assertSucceeds(
+      setDoc(ref, {
+        studentUid: STUDENT,
+        recordingId: REC,
+        courseId: CLASS_MINE,
+        completed: false,
+        completedAt: null,
+        updatedAt: 2,
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        studentUid: STUDENT,
+        recordingId: REC,
+        courseId: CLASS_MINE,
+        completed: true,
+        completedAt: 1,
+        updatedAt: 1,
+      }),
+    );
+  });
+
   /*
    * THE ID IS PART OF THE ROW — see the matching case in
    * `rules.recordings.test.ts` for the shape of the attack. A create under

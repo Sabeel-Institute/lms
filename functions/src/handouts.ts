@@ -109,8 +109,12 @@ export const createHandout = auditedCall(
     audit.targets = { handoutId: res.id };
     audit.detail = { title: fields.title };
     audit.noop = !res.created;
-    // It is posted whether or not anyone could be told, and says so.
-    await notifyHandoutPosted(db(), res.id).catch((e: unknown) => reportError(e, { source: 'notifyHandoutPosted' }));
+    // Only on the post that created it. A retried Post whose first answer was
+    // lost is already posted; notifying again would tell students who joined
+    // since (or a newly registered device) about an old handout.
+    if (res.created) {
+      await notifyHandoutPosted(db(), res.id).catch((e: unknown) => reportError(e, { source: 'notifyHandoutPosted' }));
+    }
     return { id: res.id };
   },
   PUSH_SECRETS,

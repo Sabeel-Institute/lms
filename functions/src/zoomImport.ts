@@ -25,6 +25,7 @@ import { reportError } from './sentry';
 import { requireCourseScope, requireStaff } from './guards';
 import { draftInTransaction } from './recordings';
 import { writeItem } from './mediaWrite';
+import { own } from './own';
 import { MEDIA_WRITE_SECRETS, deleteObject, head } from './mediaStore';
 import { MAX_COPY_BYTES } from './mediaCopier';
 import { ZOOM_SECRETS, zoomClient, type ZoomClient } from './zoom';
@@ -220,7 +221,7 @@ export async function applyImportZoomFiles(
       const owner = await tx.get(db.collection(COLLECTIONS.recordings).doc(prior.recordingId));
       // A claim whose item is gone was left by a delete that did not finish;
       // this import takes it over.
-      if (owner.exists && (owner.data() as RecordingDoc).media?.[prior.itemId]) {
+      if (owner.exists && own((owner.data() as RecordingDoc).media, prior.itemId)) {
         throw new HttpsError('already-exists', 'One of the chosen files is already imported. Load the list again.');
       }
     }
@@ -338,7 +339,7 @@ async function markFailed(recordingId: string, itemId: string, reason: string): 
   const ref = db.collection(COLLECTIONS.recordings).doc(recordingId);
   await db.runTransaction(async (tx) => {
     const rec = (await tx.get(ref)).data() as RecordingDoc | undefined;
-    const item = rec?.media[itemId];
+    const item = own(rec?.media, itemId);
     if (!rec || item?.status !== 'copying') return;
     writeItem(tx, ref, rec, itemId, { ...item, status: 'failed', failReason: reason });
   });
@@ -362,7 +363,7 @@ export async function runCopyTask(task: CopyTask, finalAttempt: boolean, client:
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.recordings).doc(task.recordingId);
   const rec = (await ref.get()).data() as RecordingDoc | undefined;
-  const item = rec?.media[task.itemId];
+  const item = own(rec?.media, task.itemId);
   if (!rec || !item) {
     await deleteObject(mediaStorageKey(task.recordingId, task.itemId));
     return;
@@ -409,7 +410,7 @@ async function settleCopy(recordingId: string, itemId: string, durationSec: numb
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.recordings).doc(recordingId);
   const key = mediaStorageKey(recordingId, itemId);
-  const item = ((await ref.get()).data() as RecordingDoc | undefined)?.media[itemId];
+  const item = own(((await ref.get()).data() as RecordingDoc | undefined)?.media, itemId);
   if (!item) {
     await deleteObject(key);
     return;
@@ -421,7 +422,7 @@ async function settleCopy(recordingId: string, itemId: string, durationSec: numb
   if (tooLarge) await deleteObject(key);
   const removed = await db.runTransaction(async (tx) => {
     const fresh = (await tx.get(ref)).data() as RecordingDoc | undefined;
-    const current = fresh?.media[itemId];
+    const current = own(fresh?.media, itemId);
     if (!fresh || !current) return true;
     if (current.status === 'ready') return false;
     writeItem(tx, ref, fresh, itemId, tooLarge

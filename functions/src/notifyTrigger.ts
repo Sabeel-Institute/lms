@@ -52,7 +52,7 @@ import { PUSH_SECRETS } from './messaging';
  * staying registered to a previous account.
  */
 export const onDeviceRegistered = onDocumentWritten(
-  { document: `${COLLECTIONS.notifications}/{uid}/devices/{token}`, secrets: [SENTRY_DSN] },
+  { document: `${COLLECTIONS.notifications}/{uid}/devices/{token}`, secrets: [SENTRY_DSN], retry: true },
   async (event) => {
     try {
       /*

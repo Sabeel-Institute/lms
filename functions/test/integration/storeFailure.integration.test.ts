@@ -18,9 +18,9 @@ import { createCohortRecord } from '../../src/cohorts';
 import { createCourseRecord } from '../../src/courses';
 import { createEnrollmentRecord } from '../../src/enrollments';
 import { createCourseworkRecord, deleteCourseworkRecord, handInWork, postCourseworkRecord, saveGradeRecord } from '../../src/coursework';
-import { removeAttachment, sweepAttachmentUploads } from '../../src/attachments';
+import { removeAttachment, sweepAttachmentUploads, type AttachmentUploadDoc } from '../../src/attachments';
 import { deleteHandout } from '../../src/handouts';
-import { applyDeleteRecording } from '../../src/recordings';
+import { applyDeleteRecording, removeRecordingMedia } from '../../src/recordings';
 import { idTokenFor } from './emulatorToken';
 
 /*
@@ -69,6 +69,7 @@ beforeEach(async () => {
     COLLECTIONS.submissionEvents,
     COLLECTIONS.attachmentUploads,
     COLLECTIONS.recordings,
+    COLLECTIONS.auditLog,
   ]) {
     const snap = await db().collection(c).get();
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
@@ -174,6 +175,45 @@ describe('a delete the media store refuses', () => {
     expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m2').get()).exists).toBe(false);
   });
 
+  it('removing one recording file queues bytes the store refused, so its audit row is still written', async () => {
+    const item = {
+      id: 'm1',
+      part: 1,
+      version: 'audio' as const,
+      kind: 'audio' as const,
+      label: null,
+      status: 'ready' as const,
+      failReason: null,
+      hidden: false,
+      storageKey: 'media/rec-sf/m1',
+      contentType: 'audio/mp4',
+      sizeBytes: 10,
+      durationSec: 1,
+      width: null,
+      height: null,
+      source: 'manual' as const,
+      zoom: null,
+      addedAt: 1,
+      addedBy: TEACHER,
+    };
+    await db().collection(COLLECTIONS.recordings).doc('rec-sf').set({
+      sessionId: 'session-sf',
+      courseId,
+      status: 'draft',
+      media: { m1: item },
+    });
+    storeRefuses();
+    await removeRecordingMedia.run(await as(TEACHER, { recordingId: 'rec-sf', itemId: 'm1' }));
+    expect((await db().collection(COLLECTIONS.recordings).doc('rec-sf').get()).data()?.media).toEqual({});
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m1').get()).exists).toBe(true);
+    expect((await db().collection(COLLECTIONS.auditLog).where('action', '==', 'removeRecordingMedia').get()).size).toBe(1);
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith('media/rec-sf/m1');
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m1').get()).exists).toBe(false);
+  });
+
   it('a recording: media that arrives before the delete transaction is queued too', async () => {
     const item = (id: string) => ({
       id,
@@ -221,6 +261,122 @@ describe('a delete the media store refuses', () => {
     await sweepAttachmentUploads(Date.now());
     expect(vi.mocked(deleteObject)).toHaveBeenCalledWith(sheet('f1').storageKey);
     expect((await db().collection(COLLECTIONS.attachmentUploads).doc('f1').get()).exists).toBe(false);
+  });
+
+  /** A file confirmed for an unsaved form's reserved id: held, with no item yet. */
+  async function held(reservedId: string): Promise<{ fileId: string; file: AttachmentFile }> {
+    const ref = db().collection(COLLECTIONS.attachmentUploads).doc();
+    const fileId = ref.id;
+    const file = { ...sheet(fileId), storageKey: `coursework/${reservedId}/${fileId}` };
+    const upload: AttachmentUploadDoc = {
+      target: 'coursework',
+      courseworkId: reservedId,
+      courseId,
+      studentUid: null,
+      uploadedBy: TEACHER,
+      name: file.name,
+      contentType: file.contentType,
+      sizeBytes: file.sizeBytes,
+      storageKey: file.storageKey,
+      startedAt: Date.now(),
+      reserved: true,
+      held: file,
+    };
+    await ref.set(upload);
+    return { fileId, file };
+  }
+
+  it('a held file the store refuses to delete still leaves the form, and its bytes are swept', async () => {
+    const reservedId = db().collection(COLLECTIONS.coursework).doc().id;
+    const { fileId, file } = await held(reservedId);
+    storeRefuses();
+    await removeAttachment.run(await as(TEACHER, { courseworkId: reservedId, fileId }));
+    const queued = (await db().collection(COLLECTIONS.attachmentUploads).doc(fileId).get()).data() as AttachmentUploadDoc | undefined;
+    expect(queued?.held).toBeNull();
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith(file.storageKey);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc(fileId).get()).exists).toBe(false);
+  });
+
+  /*
+   * REMOVING A HELD FILE AND SAVING THE FORM AT ONCE. A plain read of the
+   * upload record followed by deleting its bytes let the save adopt the file
+   * between the two: the assignment kept pointing at bytes the removal then
+   * deleted. The removal must settle in a transaction with the adoption.
+   */
+  it('a held file swept while its form is being saved never leaves the item pointing at deleted bytes', async () => {
+    const reservedId = db().collection(COLLECTIONS.coursework).doc().id;
+    const { fileId } = await held(reservedId);
+    // Older than the thirty days a form's held files wait.
+    await db().collection(COLLECTIONS.attachmentUploads).doc(fileId).update({ startedAt: 1 });
+    let reached!: () => void;
+    const atDelete = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let unblock!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    vi.mocked(deleteObject).mockImplementation(async () => {
+      reached();
+      await blocked;
+    });
+    const sweeping = sweepAttachmentUploads(Date.now());
+    await atDelete;
+    await createCourseworkRecord(
+      TEACHER,
+      courseId,
+      { title: 'Week 2', instructions: '', dueDate: addDays(today, 7), lateUntil: null, grading: { kind: 'scale' } },
+      { id: reservedId, held: [fileId] },
+    );
+    unblock();
+    await sweeping;
+    const saved = (await db().collection(COLLECTIONS.coursework).doc(reservedId).get()).data() as
+      | { files?: Record<string, AttachmentFile> }
+      | undefined;
+    expect(saved).toBeDefined();
+    if (saved?.files?.[fileId]) {
+      expect(vi.mocked(deleteObject)).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a held file removed while its form is being saved never leaves the item pointing at deleted bytes', async () => {
+    const reservedId = db().collection(COLLECTIONS.coursework).doc().id;
+    const { fileId } = await held(reservedId);
+    let reached!: () => void;
+    const atDelete = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let unblock!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    vi.mocked(deleteObject).mockImplementation(async () => {
+      reached();
+      await blocked;
+    });
+    const removing = removeAttachment.run(await as(TEACHER, { courseworkId: reservedId, fileId }));
+    await atDelete;
+    // The form saves while the removal is between its check and the delete.
+    await createCourseworkRecord(
+      TEACHER,
+      courseId,
+      { title: 'Week 2', instructions: '', dueDate: addDays(today, 7), lateUntil: null, grading: { kind: 'scale' } },
+      { id: reservedId, held: [fileId] },
+    );
+    unblock();
+    await removing;
+    const saved = (await db().collection(COLLECTIONS.coursework).doc(reservedId).get()).data() as
+      | { files?: Record<string, AttachmentFile> }
+      | undefined;
+    expect(saved).toBeDefined();
+    // Either the removal refused and the file stayed in the assignment, or it
+    // won and the assignment was saved without a file whose bytes went.
+    if (saved?.files?.[fileId]) {
+      expect(vi.mocked(deleteObject)).not.toHaveBeenCalled();
+    }
   });
 });
 

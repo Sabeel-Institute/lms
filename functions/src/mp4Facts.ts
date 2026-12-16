@@ -39,21 +39,35 @@ const CONTAINERS = new Set(['mdia', 'minf', 'stbl']);
 
 /** The facts, or null for a file that is not an MP4 or whose boxes do not add up. */
 export async function mp4Facts(read: ReadRange, size: number): Promise<Mp4Facts | null> {
+  let readFailed = false;
+  let readError: unknown;
+  const safeRead: ReadRange = async (first, last) => {
+    try {
+      return await read(first, last);
+    } catch (e) {
+      readFailed = true;
+      readError = e;
+      throw e;
+    }
+  };
   try {
     let at = 0;
     while (at + 8 <= size) {
-      const top = boxAt(await read(at, Math.min(at + 15, size - 1)), 0, size - at);
+      const top = boxAt(await safeRead(at, Math.min(at + 15, size - 1)), 0, size - at);
       if (!top) return null;
       if (top.type === 'moov') {
         if (top.size > MOOV_LIMIT) return null;
-        const moov = await read(at, at + top.size - 1);
+        const moov = await safeRead(at, at + top.size - 1);
         return factsIn(moov, top.header, top.size);
       }
       at += top.size;
     }
     return null;
   } catch {
-    // A box running past its file, a header cut short: not one to judge by.
+    // A failed bucket read is not a malformed file: callers must retry it
+    // rather than refuse the recording as unplayable. A box running past its
+    // file or a header cut short is the file's own shape.
+    if (readFailed) throw readError;
     return null;
   }
 }
@@ -132,8 +146,15 @@ function factsIn(moov: Uint8Array, from: number, to: number): Mp4Facts {
 function movieLength(view: DataView, body: number): number | null {
   const v1 = view.getUint8(body) === 1;
   const timescale = view.getUint32(body + (v1 ? 20 : 12));
-  const duration = v1 ? Number(view.getBigUint64(body + 24)) : view.getUint32(body + 16);
+  if (!timescale) return null;
+  if (v1) {
+    const duration = view.getBigUint64(body + 24);
+    // All 64 bits ones is "unknown", which a fragmented file writes.
+    if (duration === 0n || duration === 0xffffffffffffffffn) return null;
+    return Math.round(Number(duration) / timescale);
+  }
+  const duration = view.getUint32(body + 16);
   // All ones is "unknown", which a fragmented file writes.
-  if (!timescale || !duration || duration === 0xffffffff) return null;
+  if (!duration || duration === 0xffffffff) return null;
   return Math.round(duration / timescale);
 }

@@ -152,7 +152,10 @@ async function importOne(req: CallableRequest, callerUid: string, s: ImportStude
       if (s.renameFrom !== null) {
         const outcome = await renameStudentRecord(uid, s.renameFrom, s.name);
         out.renamed = outcome === 'renamed';
-        if (outcome === 'moved') out.problem = 'Their name was changed by someone else meanwhile, so it was left as it is.';
+        if (outcome === 'moved') {
+          out.problem = 'Their name was changed by someone else meanwhile, so it was left as it is.';
+          out.problemCode = 'name-moved';
+        }
         if (out.renamed) {
           await recordAudit(req, {
             action: 'renameStudent',
@@ -194,7 +197,10 @@ async function importOne(req: CallableRequest, callerUid: string, s: ImportStude
     return out;
   } catch (e) {
     if (!(e instanceof HttpsError)) await reportError(e, { source: 'importStudents' });
-    return { ...out, problem: e instanceof HttpsError ? e.message : 'Something went wrong with this one. Import the file again to finish it.' };
+    // A later error replaces any earlier name-kept note, so the row is not
+    // mistaken for finished while something else still needs another run.
+    const { problemCode: _kept, ...rest } = out;
+    return { ...rest, problem: e instanceof HttpsError ? e.message : 'Something went wrong with this one. Import the file again to finish it.' };
   }
 }
 

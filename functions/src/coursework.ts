@@ -16,6 +16,7 @@ import {
   normalizeMarkdown,
   receivesOnJoining,
   returnsOnComingBack,
+  enrollmentId,
   submissionId,
   todayInZone,
   workState,
@@ -24,6 +25,7 @@ import {
   type CourseworkDoc,
   type CourseworkGrading,
   type DraftDoc,
+  type EnrollmentDoc,
   type Grade,
   type GradeDoc,
   type SubmissionDoc,
@@ -223,10 +225,18 @@ async function inBatches<T>(items: T[], write: (batch: FirebaseFirestore.WriteBa
  */
 export async function reconcileStudentCoursework(courseId: string, studentUid: string): Promise<void> {
   const todayIs = today();
-  // ONE TRANSACTION, two reads: the class's posted work and the student's in
-  // it. One transaction per assignment, in turn, kept Add a student waiting
-  // three seconds in a class a term old.
+  const enrollmentRef = db().collection(COLLECTIONS.enrollments).doc(enrollmentId(studentUid, courseId));
+  // ONE TRANSACTION, reading the enrolment, the class's posted work and the
+  // student's in it. One transaction per assignment, in turn, kept Add a
+  // student waiting three seconds in a class a term old.
   await db().runTransaction(async (tx) => {
+    // THE ENROLMENT IS STILL ACTIVE. A removal between this reconcile's
+    // enrolment transaction and this one commits `active: false` and switches
+    // the work off; without reading it here the stale reconcile gave the
+    // removed student their work back (or created it) with no conflict. The
+    // read makes the removal win or makes this start again after it.
+    const enrollment = (await tx.get(enrollmentRef)).data() as EnrollmentDoc | undefined;
+    if (enrollment?.active !== true) return;
     const posted = await tx.get(
       db().collection(COLLECTIONS.coursework).where('courseId', '==', courseId).where('status', '==', 'posted'),
     );
@@ -247,17 +257,35 @@ export async function reconcileStudentCoursework(courseId: string, studentUid: s
   });
 }
 
-/** A student left the course: their assignments leave To do; their work stays as record. */
+/**
+ * A student left the course: their assignments leave To do; their work stays
+ * as record.
+ *
+ * EACH BATCH CHECKS THE ENROLMENT IN ITS OWN TRANSACTION, for the reason
+ * `deactivateStudentAssignmentsInCourse` gives: a re-enrolment between the
+ * removal and its batches restored the work, and the stale batch switched it
+ * off again while the student was back in the class.
+ */
 export async function deactivateStudentCoursework(courseId: string, studentUid: string): Promise<void> {
-  const snap = await db()
-    .collection(COLLECTIONS.submissions)
-    .where('courseId', '==', courseId)
-    .where('studentUid', '==', studentUid)
-    .get();
-  await inBatches(
-    snap.docs.filter((d) => d.data().active === true),
-    (batch, d) => batch.update(d.ref, { active: false }),
-  );
+  const fdb = db();
+  const enrollmentRef = fdb.collection(COLLECTIONS.enrollments).doc(enrollmentId(studentUid, courseId));
+  for (;;) {
+    const done = await fdb.runTransaction(async (tx) => {
+      const enrolSnap = await tx.get(enrollmentRef);
+      if ((enrolSnap.data() as EnrollmentDoc | undefined)?.active === true) return true;
+      const snap = await tx.get(
+        fdb
+          .collection(COLLECTIONS.submissions)
+          .where('courseId', '==', courseId)
+          .where('studentUid', '==', studentUid)
+          .where('active', '==', true)
+          .limit(400),
+      );
+      for (const d of snap.docs) tx.update(d.ref, { active: false });
+      return snap.empty;
+    });
+    if (done) break;
+  }
 }
 
 // ---------------------------------------------------------------- create --

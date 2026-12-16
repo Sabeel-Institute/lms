@@ -1,4 +1,4 @@
-import { describe, it, beforeAll, beforeEach, expect } from 'vitest';
+import { describe, it, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
@@ -28,6 +28,7 @@ import {
   giveMoreTimeRecord,
   handInWork,
   postCourseworkRecord,
+  reconcileStudentCoursework,
   reopenCourseworkRecord,
   returnWorkRecord,
   saveGradeRecord,
@@ -220,6 +221,53 @@ describe('who receives an assignment', () => {
     const back = (await sub(AMINAH, id))!;
     expect(back).toMatchObject({ active: true, state: 'open', dueDate: inDays(10) });
     expect(back.attempts[0]).toMatchObject({ attempt: 1, returned: { grade: { points: 4 } } });
+  });
+
+  /*
+   * A REMOVAL AND A RETURN A MOMENT APART. The removal commits its flag, then
+   * switches the work off after it; the staff member re-adds the student in
+   * between. The return restores the work, and the removal's batch then wrote
+   * `active: false` over it, leaving an enrolled student with nothing on To do.
+   */
+  /*
+   * A RECONCILE THAT FINISHES AFTER A REMOVAL. `reconcileStudentCoursework`
+   * runs after an enrolment transaction; if a removal commits in between, the
+   * stale reconcile must neither give a removed student their old work back
+   * nor create work for someone no longer in the class.
+   */
+  it('a reconcile after removal gives nothing back, and opens nothing new', async () => {
+    const id = await posted();
+    await applyEnrollmentActive({ studentUid: BILAL, courseId, active: false });
+    expect((await sub(BILAL, id))?.active).toBe(false);
+
+    await reconcileStudentCoursework(courseId, BILAL);
+    expect((await sub(BILAL, id))?.active).toBe(false);
+
+    await reconcileStudentCoursework(courseId, LATECOMER);
+    expect(await sub(LATECOMER, id)).toBeUndefined();
+  });
+
+  it('a removal that races coming back leaves the returning student’s work active', async () => {
+    const id = await posted();
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let injected = false;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      const result = await original(fn, opts);
+      if (!injected) {
+        injected = true;
+        await applyEnrollmentActive({ studentUid: AMINAH, courseId, active: true });
+      }
+      return result;
+    });
+    try {
+      await applyEnrollmentActive({ studentUid: AMINAH, courseId, active: false });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(injected).toBe(true);
+    expect((await db().collection(COLLECTIONS.enrollments).doc(enrollmentId(AMINAH, courseId)).get()).data()?.active).toBe(true);
+    expect((await sub(AMINAH, id))?.active).toBe(true);
   });
 });
 

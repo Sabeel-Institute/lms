@@ -57,6 +57,12 @@ export async function recomputeCourseworkTally(db: Firestore, courseworkId: stri
 const courseworkOf = (event: { data?: { before: { data(): unknown }; after: { data(): unknown } } }) =>
   ((event.data?.after.data() ?? event.data?.before.data()) as { courseworkId?: string } | undefined)?.courseworkId;
 
+/*
+ * RETRIED. The tally is derived state, and a transient failure with the v2
+ * default of no retry left the assignment's figures stale until its work or
+ * grade happened to change again. The recompute is idempotent and reads stored
+ * truth, so a retry converges to the same answer.
+ */
 async function recompute(source: string, courseworkId: string | undefined): Promise<void> {
   if (!courseworkId) return;
   try {
@@ -68,17 +74,17 @@ async function recompute(source: string, courseworkId: string | undefined): Prom
 }
 
 export const onSubmissionTallied = onDocumentWritten(
-  { document: `${COLLECTIONS.submissions}/{submissionId}`, secrets: [SENTRY_DSN] },
+  { document: `${COLLECTIONS.submissions}/{submissionId}`, secrets: [SENTRY_DSN], retry: true },
   (event) => recompute('onSubmissionTallied', courseworkOf(event)),
 );
 
 export const onGradeTallied = onDocumentWritten(
-  { document: `${COLLECTIONS.grades}/{gradeId}`, secrets: [SENTRY_DSN] },
+  { document: `${COLLECTIONS.grades}/{gradeId}`, secrets: [SENTRY_DSN], retry: true },
   (event) => recompute('onGradeTallied', courseworkOf(event)),
 );
 
 /** How it is graded, and the assignment's own existence, decide its tally too. */
 export const onCourseworkTallied = onDocumentWritten(
-  { document: `${COLLECTIONS.coursework}/{courseworkId}`, secrets: [SENTRY_DSN] },
+  { document: `${COLLECTIONS.coursework}/{courseworkId}`, secrets: [SENTRY_DSN], retry: true },
   (event) => recompute('onCourseworkTallied', event.params.courseworkId),
 );

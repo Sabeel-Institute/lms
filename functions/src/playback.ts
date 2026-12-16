@@ -21,6 +21,7 @@ import {
   type TokenClaims,
 } from '@sabeel/shared';
 import { MEDIA_READ_SECRETS, signGet } from './mediaStore';
+import { own } from './own';
 
 export type PlaybackDenial =
   | 'not-published'
@@ -124,7 +125,7 @@ export const getPlaybackUrl = reportedCall(async (req) => {
     const recSnap = await db.collection(COLLECTIONS.recordings).doc(recordingId).get();
     if (!recSnap.exists) throw new HttpsError('not-found', 'No such recording.');
     const recording = recSnap.data() as RecordingDoc;
-    const item = recording.media[itemId] ?? null;
+    const item = own(recording.media, itemId) ?? null;
 
     const [clsSnap, asgSnap, givenSnap] = await Promise.all([
       db.collection(COLLECTIONS.courses).doc(recording.courseId).get(),

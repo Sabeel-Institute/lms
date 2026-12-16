@@ -13,6 +13,7 @@ import {
 import { auditedCall, type AuditContext } from './audited';
 import { requireCourseScope } from './guards';
 import { reconcileAttendanceRecords } from './attendanceMirror';
+import { reportError } from './sentry';
 
 const ATTENDANCE: AttendanceStatus[] = ['present', 'absent', 'excused'];
 
@@ -340,12 +341,6 @@ export async function applySubmitAttendance(
     const currentSnap = await tx.get(ref);
     if (!currentSnap.exists) throw new HttpsError('not-found', 'No such session.');
     const session = currentSnap.data() as SessionDoc;
-    if (addsExcusal(raw, session.attendance) && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
-      throw new HttpsError(
-        'failed-precondition',
-        "This session's due date has passed. Move it before excusing anyone new.",
-      );
-    }
     const rosterSnap = await tx.get(
       db
         .collection(COLLECTIONS.enrollments)
@@ -353,10 +348,20 @@ export async function applySubmitAttendance(
         .where('active', '==', true),
     );
     const roster = new Set(rosterSnap.docs.map((e) => (e.data() as EnrollmentDoc).studentUid));
-    const attendance: Record<string, AttendanceStatus> = { ...session.attendance };
+    const submitted: Record<string, AttendanceStatus> = {};
     for (const [studentUid, status] of Object.entries(raw)) {
-      if (roster.has(studentUid)) attendance[studentUid] = status as AttendanceStatus;
+      if (roster.has(studentUid)) submitted[studentUid] = status as AttendanceStatus;
     }
+    // Checked on the marks that will actually be applied: a non-roster
+    // excusal in the payload is dropped, not a new mark to refuse after the
+    // deadline.
+    if (addsExcusal(submitted, session.attendance) && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
+      throw new HttpsError(
+        'failed-precondition',
+        "This session's due date has passed. Move it before excusing anyone new.",
+      );
+    }
+    const attendance: Record<string, AttendanceStatus> = { ...session.attendance, ...submitted };
     const now = Date.now();
     tx.update(ref, {
       attendance,
@@ -370,7 +375,7 @@ export async function applySubmitAttendance(
      * the merged map also holds marks for anybody who has left the class since —
      * so counting it reported thirteen over a register of ten.
      */
-    return { sessionId, marked: Object.keys(raw).filter((u) => roster.has(u)).length };
+    return { sessionId, marked: Object.keys(submitted).length };
   });
 }
 
@@ -413,7 +418,14 @@ async function applyClearAttendance(sessionId: string, submittedAt: number) {
     return session;
   });
   // HERE and not only in `onSessionWritten`, for the reason `deleteSession` gives.
-  await reconcileAttendanceRecords(db, sessionId, { ...cleared, attendance: {}, attendanceSubmittedAt: null });
+  // A failed projection cleanup must not lose the history this call returned
+  // (the clear has already committed and a retry would say nothing was taken):
+  // it is reported, and the retried session trigger finishes the rows.
+  try {
+    await reconcileAttendanceRecords(db, sessionId);
+  } catch (e) {
+    await reportError(e, { source: 'clearAttendance:attendanceRecords' });
+  }
   const who = (status: AttendanceStatus) => Object.keys(cleared.attendance).filter((uid) => cleared.attendance[uid] === status);
   return { wasPresent: who('present'), wasAbsent: who('absent'), wasExcused: who('excused') };
 }
@@ -464,10 +476,15 @@ async function applyDeleteSession(sessionId: string): Promise<void> {
     tx.delete(ref);
   });
   // The students' own copies of their marks go HERE and not only in
-  // `onSessionWritten`: that trigger has no retry, so one failed invocation
-  // after a clear would leave rows a student still saw listed under a session
-  // that no longer existed, with nothing to reconcile them ever again.
-  await reconcileAttendanceRecords(db, sessionId, undefined);
+  // `onSessionWritten`: the delete callable answers once they are gone instead
+  // of leaving a failed trigger's rows until something rewrites the session.
+  // A failure is reported, not thrown: the session is already deleted and its
+  // retry would find nothing to delete, losing the audit row.
+  try {
+    await reconcileAttendanceRecords(db, sessionId);
+  } catch (e) {
+    await reportError(e, { source: 'deleteSession:attendanceRecords' });
+  }
 }
 
 export const deleteSession = auditedCall('deleteSession', async (req, audit) => {

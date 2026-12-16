@@ -22,11 +22,14 @@ import {
   type SessionDoc,
 } from '@sabeel/shared';
 import { isAdminCaller, requireAdmin, requireCourseScope } from './guards';
-import { MEDIA_WRITE_SECRETS, deleteObject } from './mediaStore';
+import { MEDIA_WRITE_SECRETS } from './mediaStore';
 import { abortUpload } from './uploads';
 import { writeItem } from './mediaWrite';
+import { own } from './own';
 import { reportError } from './sentry';
 import { letGo } from './attachments';
+import { finishCourseDelete, syncCourseNameToStudents } from './courses';
+import { reconcileStudentCoursework } from './coursework';
 
 // ---------------------------------------------------------------- create --
 
@@ -178,42 +181,53 @@ export function validateSetStatus(data: unknown): SetStatusInput {
 export async function applyRecordingStatus(input: SetStatusInput) {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.recordings).doc(input.recordingId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'No such recording.');
-  const current = snap.data() as RecordingDoc;
+  /*
+   * ONE TRANSACTION over the state checked and the state written. A plain
+   * read then update let an upload finish, a file be removed, or another
+   * status change land between them: a recording that had just become
+   * unplayable was still published from the stale snapshot, and a concurrent
+   * unpublish or archive could be overwritten by the transition it raced.
+   */
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'No such recording.');
+    const current = snap.data() as RecordingDoc;
 
-  if (!canTransition(current.status, input.status)) {
-    throw new HttpsError(
-      'failed-precondition',
-      `A ${current.status} recording cannot become ${input.status}.`,
-    );
-  }
-
-  if (input.status === 'published') {
-    const blockers = publishBlockers({ ...current, status: current.status });
-    if (blockers.length > 0) {
-      throw new HttpsError('failed-precondition', `Not ready to publish: ${blockers.join(', ')}.`);
-    }
-    // Publishing onto a session whose deadline has gone would grant the excused
-    // a recording that closed before it existed — an obligation nobody can
-    // fulfil and a ledger row nobody can clear. The deadline lives on the
-    // session, so it is checked here rather than in the pure publishBlockers.
-    const session = (
-      await db.collection(COLLECTIONS.sessions).doc(current.sessionId).get()
-    ).data() as SessionDoc | undefined;
-    if (session && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
+    if (!canTransition(current.status, input.status)) {
       throw new HttpsError(
         'failed-precondition',
-        "This session's due date has passed. Move it before publishing, or the students you excused will not be able to open it.",
+        `A ${current.status} recording cannot become ${input.status}.`,
       );
     }
-  }
 
-  const update: Record<string, unknown> = { status: input.status, updatedAt: Date.now() };
-  if (input.status === 'published' && !current.publishedAt) update.publishedAt = Date.now();
-  if (input.status === 'needsAttention') update.attentionReason = input.attentionReason ?? '';
-  await ref.update(update);
-  return { recordingId: input.recordingId, status: input.status };
+    if (input.status === 'published') {
+      const blockers = publishBlockers({ ...current, status: current.status });
+      if (blockers.length > 0) {
+        throw new HttpsError('failed-precondition', `Not ready to publish: ${blockers.join(', ')}.`);
+      }
+      // Publishing onto a session whose deadline has gone would grant the excused
+      // a recording that closed before it existed — an obligation nobody can
+      // fulfil and a ledger row nobody can clear. The deadline lives on the
+      // session, so it is read here rather than in the pure publishBlockers.
+      const session = (
+        await tx.get(db.collection(COLLECTIONS.sessions).doc(current.sessionId))
+      ).data() as SessionDoc | undefined;
+      if (!session) throw new HttpsError('not-found', 'No such session.');
+      if (session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
+        throw new HttpsError(
+          'failed-precondition',
+          "This session's due date has passed. Move it before publishing, or the students you excused will not be able to open it.",
+        );
+      }
+    }
+
+    const now = Date.now();
+    const update: Record<string, unknown> = { status: input.status, updatedAt: now };
+    if (input.status === 'published' && !current.publishedAt) update.publishedAt = now;
+    if (input.status === 'needsAttention') update.attentionReason = input.attentionReason ?? '';
+    tx.update(ref, update);
+    return { recordingId: input.recordingId, status: input.status };
+  });
 }
 
 export const setRecordingStatus = auditedCall('setRecordingStatus', async (req, audit) => {
@@ -257,7 +271,7 @@ export async function removeMedia(recordingId: string, itemId: string, asAdmin =
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError('not-found', 'No such recording.');
     const rec = snap.data() as RecordingDoc;
-    const item = rec.media[itemId];
+    const item = own(rec.media, itemId);
     if (!item) throw new HttpsError('not-found', 'No such file on that recording.');
     if (item.status === 'ready') {
       if (rec.status === 'published') {
@@ -269,10 +283,29 @@ export async function removeMedia(recordingId: string, itemId: string, asAdmin =
     }
     writeItem(tx, ref, rec, itemId, null);
     if (item.zoom) tx.delete(db.collection(COLLECTIONS.zoomImports).doc(item.zoom.fileId));
-    return item;
+    // The bytes are named by a queued deletion in the same transaction as the
+    // item goes. A store failure after the commit then leaves the file for the
+    // daily sweep instead of orphaning it with nothing naming it, and the
+    // callable returns so its audit row is written.
+    const file: AttachmentFile = {
+      id: itemId,
+      name: itemLabel(item),
+      contentType: item.contentType as AttachmentFile['contentType'],
+      sizeBytes: item.sizeBytes ?? 0,
+      durationSec: item.durationSec,
+      storageKey: item.storageKey,
+      addedAt: item.addedAt,
+    };
+    return { clear: letGo(tx, rec.courseId, [file]) };
   });
-  await abortUpload(itemId);
-  await deleteObject(removed.storageKey);
+  // Aborting a multipart upload can fail independently of the stored object;
+  // whichever fails is reported, and neither prevents the other.
+  try {
+    await abortUpload(itemId);
+  } catch (e) {
+    await reportError(e, { source: 'removeMedia:abortUpload' });
+  }
+  await removed.clear();
   return { recordingId, itemId };
 }
 
@@ -341,7 +374,7 @@ export async function applyMediaEdit(recordingId: string, edit: MediaEdit) {
     const rec = snap.data() as RecordingDoc;
     const media: MediaMap = { ...rec.media };
     if (edit.op === 'hide' || edit.op === 'show') {
-      const item = media[edit.itemId];
+      const item = own(media, edit.itemId);
       if (!item) throw new HttpsError('not-found', 'No such file on that recording.');
       media[edit.itemId] = { ...item, hidden: edit.op === 'hide' };
       if (rec.status === 'published' && !Object.values(media).some(isPlayable)) {
@@ -472,15 +505,31 @@ async function clearRecordingDependents(recordingId: string): Promise<number> {
   return cleared;
 }
 
-/** Retry the work a committed delete could not finish; daily sweep. */
+/** Retry the work a committed write could not finish; daily sweep. */
 export async function sweepCleanupTasks(): Promise<number> {
   const db = getFirestore();
   const tasks = await db.collection(COLLECTIONS.cleanupTasks).get();
   let done = 0;
   for (const doc of tasks.docs) {
-    const task = doc.data() as { recordingId?: unknown };
+    const task = doc.data() as {
+      recordingId?: unknown;
+      deleteCourse?: { courseId?: unknown };
+      syncCourseName?: { courseId?: unknown };
+      reconcileCoursework?: { courseId?: unknown; studentUid?: unknown };
+    };
     try {
-      if (typeof task.recordingId === 'string' && task.recordingId) await clearRecordingDependents(task.recordingId);
+      if (typeof task.recordingId === 'string' && task.recordingId) {
+        await clearRecordingDependents(task.recordingId);
+      } else if (typeof task.deleteCourse?.courseId === 'string') {
+        await finishCourseDelete(task.deleteCourse.courseId);
+      } else if (typeof task.syncCourseName?.courseId === 'string') {
+        await syncCourseNameToStudents(task.syncCourseName.courseId);
+      } else if (
+        typeof task.reconcileCoursework?.courseId === 'string' &&
+        typeof task.reconcileCoursework?.studentUid === 'string'
+      ) {
+        await reconcileStudentCoursework(task.reconcileCoursework.courseId, task.reconcileCoursework.studentUid);
+      }
       await doc.ref.delete();
       done += 1;
     } catch (e) {

@@ -239,7 +239,7 @@ export async function applyEnrollmentActive(input: SetEnrollmentActiveInput) {
     await reconcileCourseAssignments(db, input.courseId);
     await reconcileStudentCoursework(input.courseId, input.studentUid);
   } else {
-    await deactivateStudentAssignmentsInCourse(db, input.courseId, input.studentUid);
+    await deactivateStudentAssignmentsInCourse(db, input.courseId, input.studentUid, { onlyIfRemoved: true });
     await deactivateStudentCoursework(input.courseId, input.studentUid);
   }
   return { studentUid: input.studentUid, courseId: input.courseId, active: input.active, changed };

@@ -1,7 +1,7 @@
-import { describe, it, beforeAll, beforeEach, expect } from 'vitest';
+import { describe, it, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { DocumentReference, Firestore, getFirestore } from 'firebase-admin/firestore';
 import {
   COLLECTIONS,
   EMULATOR_PROJECT_ID,
@@ -116,6 +116,27 @@ describe('cohort archive cascade', () => {
     await applyCohortArchived({ cohortId, archived: true });
     const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Late' });
     expect((await classDoc(id)).effectiveActive).toBe(false);
+  });
+
+  it('reads the cohort inside the transaction that creates the class', async () => {
+    const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let intercepted = false;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (!intercepted) {
+        intercepted = true;
+        await fdb.collection(COLLECTIONS.cohorts).doc(cohortId).update({ archived: true });
+      }
+      return original(fn, opts);
+    });
+    try {
+      const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Late' });
+      expect(intercepted).toBe(true);
+      expect((await classDoc(id)).effectiveActive).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('keeps a class inactive when it is archived inside an archived cohort', async () => {
@@ -235,6 +256,45 @@ describe('setCourseManagers', () => {
     expect(
       validateSetCourseManagers({ courseId: 'c', managerUids: ['a', 'a', 'b'] }).managerUids,
     ).toEqual(['a', 'b']);
+  });
+
+  it('checks added staff and writes the list inside one transaction', async () => {
+    const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
+    const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'K' });
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let intercepted = false;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (!intercepted) {
+        intercepted = true;
+        await fdb.collection(COLLECTIONS.staffUsers).doc(MGR).update({ status: 'disabled' });
+      }
+      return original(fn, opts);
+    });
+    try {
+      await expect(applyCourseManagers({ courseId: id, managerUids: [MGR] })).rejects.toThrow(
+        /not an active staff member/,
+      );
+      expect(intercepted).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await classDoc(id)).managerUids).toEqual([]);
+  });
+
+  it('reads nothing outside the transaction when changing managers', async () => {
+    const { id: cohortId } = await createCohortRecord(ADMIN, 'C');
+    const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'K' });
+    const outside = [vi.spyOn(DocumentReference.prototype, 'get')];
+    const transactions = vi.spyOn(Firestore.prototype, 'runTransaction');
+    try {
+      await applyCourseManagers({ courseId: id, managerUids: [MGR] });
+      expect(transactions).toHaveBeenCalledTimes(1);
+      for (const read of outside) expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect((await classDoc(id)).managerUids).toEqual([MGR]);
   });
 });
 
@@ -457,6 +517,11 @@ describe('validators', () => {
     // An empty name would leave a class with no label anywhere in the UI.
     expect(() => validateEditCourse({ courseId: 'c', name: '   ' })).toThrow();
     expect(validateEditCourse({ courseId: 'c', name: '  K  ' }).name).toBe('K');
+  });
+
+  it('a join link can be removed with null or an empty string', () => {
+    expect(validateEditCourse({ courseId: 'c', joinUrl: null })).toEqual({ courseId: 'c', joinUrl: null });
+    expect(validateEditCourse({ courseId: 'c', joinUrl: '  ' })).toEqual({ courseId: 'c', joinUrl: null });
   });
 
   it('a rename is held to the length a new class may have', () => {
