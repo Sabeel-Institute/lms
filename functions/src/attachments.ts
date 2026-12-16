@@ -31,10 +31,11 @@ import {
 } from '@sabeel/shared';
 import { auditedCall } from './audited';
 import { reportedCall } from './reported';
-import { requireCourseScope, requireStudent } from './guards';
+import { requireCourseScope, requireMember, requireStudent } from './guards';
 import { reportError } from './sentry';
 import { MEDIA_READ_SECRETS, MEDIA_WRITE_SECRETS, deleteObject, head, signGet, signPut } from './mediaStore';
 import { UnreadableMedia, judgeProbe, objectTokenizer, probeObject } from './mediaProbe';
+import { own } from './own';
 
 /**
  * Files a teacher puts on an assignment or a handout, and a student's on their
@@ -148,20 +149,23 @@ export function queuedDeletionRecord(courseId: string, f: Pick<AttachmentFile, '
   };
 }
 
-/** Delete bytes whose records are already gone; a failure is reported and left for the daily sweep. */
-export async function clearQueuedFiles(files: readonly Pick<AttachmentFile, 'id' | 'storageKey'>[]): Promise<void> {
+/** Delete bytes whose records are already gone; a failure is reported and left for the daily sweep. Returns how many were removed. */
+export async function clearQueuedFiles(files: readonly Pick<AttachmentFile, 'id' | 'storageKey'>[]): Promise<number> {
+  let cleared = 0;
   for (const f of files) {
     try {
       await deleteObject(f.storageKey);
       await uploadRef(f.id).delete();
+      cleared += 1;
     } catch (e) {
       // The sweep's, then: the file has left its item either way.
       await reportError(e, { source: 'letGo' });
     }
   }
+  return cleared;
 }
 
-export function letGo(tx: Transaction, courseId: string, files: readonly AttachmentFile[]): () => Promise<void> {
+export function letGo(tx: Transaction, courseId: string, files: readonly AttachmentFile[]): () => Promise<number> {
   for (const f of files) tx.set(uploadRef(f.id), queuedDeletionRecord(courseId, f));
   return () => clearQueuedFiles(files);
 }
@@ -291,6 +295,43 @@ export const startAttachmentUpload = reportedCall(async (req) => {
   return beginAttachment(input, uid, uid, cw.courseId, false);
 }, MEDIA_WRITE_SECRETS);
 
+/**
+ * Discard an upload that never became a file. A failed or abandoned upload
+ * otherwise counts against the ten-file limit until the daily sweep; this
+ * frees the place at once. Only the uploader may cancel it, and a confirmed
+ * held file is refused because removing that is `removeAttachment`'s job.
+ */
+export const cancelAttachmentUpload = reportedCall(
+  async (req) => {
+    const uid = requireMember(req).uid;
+    const fileId = idOf((req.data as { fileId?: unknown } | null)?.fileId, 'fileId');
+    const taken = await db().runTransaction(async (tx) => {
+      const ref = uploadRef(fileId);
+      const up = (await tx.get(ref)).data() as AttachmentUploadDoc | undefined;
+      if (!up) return null;
+      // A queued deletion record has no uploader: cancelling it again is a
+      // no-op, not someone else's file.
+      if (up.uploadedBy === '') return null;
+      if (up.uploadedBy !== uid) throw new HttpsError('permission-denied', 'That file is not yours to cancel.');
+      if (up.held) return null;
+      tx.set(ref, queuedDeletionRecord(up.courseId, up));
+      return { storageKey: up.storageKey };
+    });
+    if (taken) {
+      // Delete what arrived now, but leave the queued record for the sweep:
+      // the signed PUT URL is good for half an hour, so a late PUT could
+      // recreate the object after this returns.
+      try {
+        await deleteObject(taken.storageKey);
+      } catch (e) {
+        await reportError(e, { source: 'cancelAttachmentUpload' });
+      }
+    }
+    return { cancelled: taken !== null };
+  },
+  MEDIA_WRITE_SECRETS,
+);
+
 // -------------------------------------------------------------- finalize --
 
 const ZIP_FAMILY = ['zip', 'docx', 'xlsx', 'pptx'];
@@ -397,7 +438,10 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
       if (mine?.held) return;
       if (up.target !== 'work') {
         const doc = (await tx.get(itemRef(input.item))).data() as ItemDoc | undefined;
-        if (doc?.files[input.fileId]) return;
+        if (own(doc?.files, input.fileId)) return;
+        if (!mine || !isFor(mine, input.item) || mine.uploadedBy !== callerUid) {
+          throw new HttpsError('failed-precondition', 'That file is not on its way in. Add it again.');
+        }
         if (input.item.kind === 'handout') {
           const courseId = doc?.courseId ?? up.courseId;
           const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(courseId))).data() as CourseDoc | undefined;
@@ -425,8 +469,12 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
         const uid = up.studentUid as string;
         const cwId = input.item.id;
         const draft = (await tx.get(draftRef(uid, cwId))).data() as DraftDoc | undefined;
-        if (draft?.files[input.fileId]) return;
+        if (own(draft?.files, input.fileId)) return;
         const sub = (await tx.get(subRef(uid, cwId))).data() as SubmissionDoc | undefined;
+        if (own(sub?.files, input.fileId) || sub?.attempts.some((a) => own(a.files, input.fileId))) return;
+        if (!mine || !isFor(mine, input.item) || mine.uploadedBy !== callerUid) {
+          throw new HttpsError('failed-precondition', 'That file is not on its way in. Add it again.');
+        }
         if (sub?.state !== 'open' || !sub.active) throw new HttpsError('failed-precondition', 'This work is not open for changes.');
         if (Object.keys(draft?.files ?? {}).length >= MAX_ATTACHMENTS) {
           throw new HttpsError('failed-precondition', `There can be ${MAX_ATTACHMENTS} files at most.`);
@@ -448,12 +496,64 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
       tx.delete(uploadRef(input.fileId));
     });
   } catch (e) {
-    // Refused at the last moment: nothing points at the object, so it goes.
-    await deleteObject(up.storageKey);
-    await uploadRef(input.fileId).delete();
+    /*
+     * A TRANSACTION THAT COMMITTED CAN STILL REJECT: the answer was lost on
+     * the way back, so the file is already in place. Deleting its bytes here
+     * then removed a file the item or the student's work now names. Look
+     * first; only a file that is nowhere is refused and cleaned up.
+     */
+    let settled: 'in-place' | { id: string; storageKey: string } | null;
+    try {
+      settled = await settleFailedFinalize(input, up, callerUid);
+    } catch {
+      // No safe answer about whether it landed: leave the upload and its bytes
+      // for the retry or the sweep rather than risk deleting a live file.
+      throw e;
+    }
+    if (settled === 'in-place') return { file, target: up.target };
+    if (settled) await clearQueuedFiles([settled]);
     throw e;
   }
   return { file, target: up.target };
+}
+
+/**
+ * After a finalize error, settle in a transaction whether the file landed or
+ * its upload may be discarded. A plain check-then-delete let a concurrent
+ * confirmation attach the file after the check, and the delete then removed
+ * bytes the item now named. Returns `in-place` when the destination or a held
+ * record names this file, `null` when the upload record is gone or belongs to
+ * someone else, or the queued deletion record to clear immediately.
+ */
+async function settleFailedFinalize(
+  input: FinalizeInput,
+  up: AttachmentUploadDoc,
+  callerUid: string,
+): Promise<'in-place' | { id: string; storageKey: string } | null> {
+  return db().runTransaction(async (tx) => {
+    const upload = (await tx.get(uploadRef(input.fileId))).data() as AttachmentUploadDoc | undefined;
+    let referenced = upload?.held?.storageKey === up.storageKey;
+    if (!referenced && up.target !== 'work') {
+      const doc = (await tx.get(itemRef(input.item))).data() as ItemDoc | undefined;
+      referenced = own(doc?.files, input.fileId)?.storageKey === up.storageKey;
+    } else if (!referenced) {
+      const uid = up.studentUid as string;
+      const draft = (await tx.get(draftRef(uid, input.item.id))).data() as DraftDoc | undefined;
+      referenced = own(draft?.files, input.fileId)?.storageKey === up.storageKey;
+      if (!referenced) {
+        const sub = (await tx.get(subRef(uid, input.item.id))).data() as SubmissionDoc | undefined;
+        referenced = [sub?.files, ...(sub?.attempts ?? []).map((a) => a.files)].some(
+          (files) => own(files, input.fileId)?.storageKey === up.storageKey,
+        );
+      }
+    }
+    if (referenced) return 'in-place' as const;
+    if (!upload || !isFor(upload, input.item) || upload.uploadedBy !== callerUid || upload.storageKey !== up.storageKey) {
+      return null;
+    }
+    tx.set(uploadRef(input.fileId), queuedDeletionRecord(up.courseId, up));
+    return { id: input.fileId, storageKey: up.storageKey };
+  });
 }
 
 /** A teacher's file is in the audit history; a student's work is not. */
@@ -527,13 +627,29 @@ export const removeAttachment = auditedCall(
     const fileId = idOf(d.fileId, 'fileId');
     const snap = await itemRef(item).get();
     if (!snap.exists) {
-      // Held for an item not saved yet: it goes, bytes and all.
-      const up = await heldFile(req, item, fileId);
-      audit.courseId = up.courseId;
-      audit.targets = aboutItem(item, up.courseId, false);
-      audit.detail = { file: up.held.name };
-      await deleteObject(up.storageKey);
-      await uploadRef(fileId).delete();
+      /*
+       * Held for an item not saved yet: it goes, bytes and all — in a
+       * transaction with the item absent and the record still held. A plain
+       * read followed by a delete let the form's save adopt the file in
+       * between, leaving the saved item pointing at bytes this then removed.
+       * The queued record makes a store failure the sweep's to finish.
+       */
+      const checked = await heldFile(req, item, fileId);
+      audit.courseId = checked.courseId;
+      audit.targets = aboutItem(item, checked.courseId, false);
+      const taken = await db().runTransaction(async (tx) => {
+        const [itemSnap, upSnap] = await tx.getAll(itemRef(item), uploadRef(fileId));
+        if (itemSnap.exists) {
+          throw new HttpsError('failed-precondition', `That ${ITEM_KINDS[item.kind].word} is saved, with its files.`);
+        }
+        const up = upSnap.data() as AttachmentUploadDoc | undefined;
+        if (isStudentCaller(req) || !up?.held || !isFor(up, item)) {
+          throw new HttpsError('not-found', 'That file is not available.');
+        }
+        return { file: up.held, clear: letGo(tx, up.courseId, [up.held]) };
+      });
+      await taken.clear();
+      audit.detail = { file: taken.file.name };
       return { removed: fileId };
     }
     if (d.held === true) throw new HttpsError('failed-precondition', `That ${ITEM_KINDS[item.kind].word} is saved, with its files.`);
@@ -555,7 +671,7 @@ export const removeAttachment = auditedCall(
           throw new HttpsError('failed-precondition', 'This work is not open for changes.');
         }
         const draft = (await tx.get(draftRef(uid, cwId))).data() as DraftDoc | undefined;
-        const file = draft?.files[fileId];
+        const file = own(draft?.files, fileId);
         if (!draft || !file) throw new HttpsError('not-found', 'No such file on your work.');
         tx.update(draftRef(uid, cwId), { [`files.${fileId}`]: FieldValue.delete(), updatedAt: Date.now() });
         return { clear: letGo(tx, draft.courseId, [file]) };
@@ -569,7 +685,7 @@ export const removeAttachment = auditedCall(
       // was left with nothing.
       const taken = await db().runTransaction(async (tx) => {
         const now = (await tx.get(itemRef(item))).data() as ItemDoc | undefined;
-        const file = now?.files[fileId];
+        const file = own(now?.files, fileId);
         if (!now || !file) throw new HttpsError('not-found', `No such file on the ${ITEM_KINDS[item.kind].word}.`);
         if (item.kind === 'handout') {
           const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(now.courseId))).data() as CourseDoc | undefined;
@@ -594,7 +710,7 @@ export const removeAttachment = auditedCall(
 /** A student's file, wherever it is kept: the work handed in, an earlier attempt, or (for them alone) the draft. */
 function findWorkFile(sub: SubmissionDoc | undefined, draft: DraftDoc | undefined, fileId: string): AttachmentFile | undefined {
   const maps: AttachmentMap[] = [sub?.files ?? {}, ...(sub?.attempts ?? []).map((a) => a.files), draft?.files ?? {}];
-  return maps.map((m) => m[fileId]).find(Boolean);
+  return maps.map((m) => own(m, fileId)).find(Boolean);
 }
 
 /**
@@ -623,7 +739,7 @@ export const getAttachmentUrl = reportedCall(async (req) => {
     if (!handout) throw new HttpsError('not-found', 'No such handout.');
     if (isStudentCaller(req)) await assertReadsHandouts(requireStudent(req), handout.courseId);
     else await requireCourseScope(req, handout.courseId);
-    file = handout.files[fileId];
+    file = own(handout.files, fileId);
     return linkTo(file);
   }
   const cw = await readCoursework(cwId);
@@ -631,12 +747,12 @@ export const getAttachmentUrl = reportedCall(async (req) => {
     const uid = requireStudent(req);
     const sub = (await subRef(uid, cwId).get()).data() as SubmissionDoc | undefined;
     if (!sub?.active || cw.status !== 'posted') throw new HttpsError('permission-denied', 'That assignment is not yours.');
-    if (studentUid === null) file = cw.files[fileId];
+    if (studentUid === null) file = own(cw.files, fileId);
     else if (studentUid === uid) file = findWorkFile(sub, (await draftRef(uid, cwId).get()).data() as DraftDoc | undefined, fileId);
     else throw new HttpsError('permission-denied', 'That is not your work.');
   } else {
     await requireCourseScope(req, cw.courseId);
-    if (studentUid === null) file = cw.files[fileId];
+    if (studentUid === null) file = own(cw.files, fileId);
     else file = findWorkFile((await subRef(studentUid, cwId).get()).data() as SubmissionDoc | undefined, undefined, fileId);
   }
   return linkTo(file);
@@ -738,11 +854,27 @@ export async function sweepAttachmentUploads(now: number): Promise<number> {
     .get();
   let cleared = 0;
   for (const doc of stale.docs) {
-    const up = doc.data() as AttachmentUploadDoc;
-    if (up.held && up.startedAt >= now - HELD_FOR_MS && !(await itemRef(itemOf({ ...up })).get()).exists) continue;
-    await deleteObject(up.storageKey);
-    await doc.ref.delete();
-    cleared += 1;
+    /*
+     * SETTLE EACH STALE RECORD IN A TRANSACTION BEFORE ITS BYTES GO. Deleting
+     * the object from a plain read let a form save adopt a held file — or a
+     * confirmation finish an upload — between the read and the delete, leaving
+     * the saved item naming bytes this had just removed. Replacing the record
+     * with a queued deletion also keeps a failed store delete for the next
+     * sweep, instead of losing the only thing naming the object.
+     */
+    const queued = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      const up = snap.data() as AttachmentUploadDoc | undefined;
+      if (!up) return null;
+      if (up.held && up.startedAt >= now - HELD_FOR_MS) {
+        const itemSnap = await tx.get(itemRef(itemOf({ ...up })));
+        if (!itemSnap.exists) return null;
+      }
+      tx.set(doc.ref, queuedDeletionRecord(up.courseId, up));
+      return { id: doc.id, storageKey: up.storageKey };
+    });
+    if (!queued) continue;
+    cleared += await clearQueuedFiles([queued]);
   }
   return cleared;
 }

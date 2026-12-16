@@ -170,6 +170,44 @@ describe('a manager’s student workbook', () => {
     expect(built[0].history.map((h) => h.what)).toContain('Account re-enabled');
   });
 
+  /*
+   * THE SAME AUDIT DOCUMENT ARRIVES IN TWO QUERIES. Account history and the
+   * course-pinned part both return the enrollment row. Flattening and capping
+   * before removing the repeat let it take a slot from the oldest row that
+   * belonged in the file.
+   */
+  it('keeps every recent row when overlapping history parts repeat a document at the cap', async () => {
+    world(1);
+    put('auditLog', 'a-0', {
+      at: 20_000_000,
+      actorUid: MANAGER,
+      actorRole: 'manager',
+      action: 'createEnrollment',
+      courseId: 'course-00',
+      targets: { studentUid: STUDENT, courseId: 'course-00' },
+    });
+    for (let i = 0; i < 200; i += 1) {
+      put('auditLog', `link-${i}`, {
+        at: 1_000_000 + i * 70_000,
+        actorUid: MANAGER,
+        actorRole: 'manager',
+        action: 'sendPasswordLink',
+        courseId: null,
+        targets: { studentUid: STUDENT },
+        detail: { kind: 'set', mail: 'sent' },
+      });
+    }
+    const { exportStudentWorkbook } = await import('./workbookData');
+    await exportStudentWorkbook(
+      { uid: STUDENT, displayName: 'Fatima Ahmed', email: 'f@example.com', role: 'student', status: 'active', createdAt: 1, createdBy: 'adm', classes: {} },
+      MANAGER,
+      false,
+    );
+    // Account created + the enrollment + all 199 links the capped query kept.
+    expect(built[0].history).toHaveLength(201);
+    expect(built[0].historyComplete).toBe(false);
+  });
+
   it('is made for a student in more of their classes than one query may name, with every class’s history in it', async () => {
     world(35);
     const { exportStudentWorkbook } = await import('./workbookData');

@@ -29,12 +29,18 @@ export interface Probe {
 export class UnreadableMedia extends Error {}
 
 /** A tokenizer that reads one stored object a range at a time, for the parsers. */
-export function objectTokenizer(key: string, sizeBytes: number) {
+export function objectTokenizer(key: string, sizeBytes: number, onReadError?: (e: unknown) => void) {
   const client: IRangeRequestClient = {
     async getResponse(_method, range) {
       const [first, last] = range ?? [0, sizeBytes - 1];
       const end = Math.min(last, sizeBytes - 1);
-      const bytes = await readRange(key, first, end);
+      let bytes: Uint8Array;
+      try {
+        bytes = await readRange(key, first, end);
+      } catch (e) {
+        onReadError?.(e);
+        throw e;
+      }
       return {
         size: sizeBytes,
         acceptPartialRequests: true,
@@ -70,9 +76,22 @@ const NEITHER = new Set(['text', 'tx3g', 'wvtt', 'stpp', 'c608', 'c708', 'tmcd',
  */
 export async function probeObject(key: string, sizeBytes: number): Promise<Probe> {
   let format;
+  let readFailed = false;
+  let readError: unknown;
   try {
-    format = (await parseFromTokenizer(await objectTokenizer(key, sizeBytes), { skipCovers: true })).format;
+    const parsed = await parseFromTokenizer(
+      await objectTokenizer(key, sizeBytes, (e) => {
+        readFailed = true;
+        readError = e;
+      }),
+      { skipCovers: true },
+    );
+    if (readFailed) throw readError;
+    format = parsed.format;
   } catch (e) {
+    // A bucket that did not answer is not an unreadable file: callers refuse
+    // only UnreadableMedia, and a failed read must reach them as itself.
+    if (readFailed) throw readError;
     throw new UnreadableMedia((e as Error).message);
   }
   const container = format.container ?? '';

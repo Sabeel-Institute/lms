@@ -54,6 +54,14 @@ export function toImportSheet(grid: readonly (readonly string[])[]): ImportSheet
     if (cells.length < 2 || cells.some((c) => isEmailAddress(cleanEmail(c)))) return false;
     return cells.every((c) => looksLikeNameHeading(c) || looksLikeEmailHeading(c));
   };
+  // A real header can carry columns this app does not guess (Order ID,
+  // Amount) beside the student's name and address. At least one name heading
+  // and one email heading, with no address-like data cell, marks such a row.
+  const pairedHeadingRow = (r: readonly string[]) => {
+    const cells = r.map(clean).filter(Boolean);
+    if (cells.length < 2 || cells.some((c) => isEmailAddress(cleanEmail(c)))) return false;
+    return cells.some(looksLikeNameHeading) && cells.some(looksLikeEmailHeading);
+  };
   let table = grid.findIndex((r) => filled(r) >= 2);
   // A title above the table can fill two cells ("Autumn 2026" and a list
   // name, or an address). If that row is not the headings and the next filled
@@ -61,7 +69,7 @@ export function toImportSheet(grid: readonly (readonly string[])[]): ImportSheet
   // one-cell title.
   if (table >= 0 && !headingRow(grid[table])) {
     const next = grid.findIndex((r, k) => k > table && filled(r) > 0);
-    if (next > table && headingRow(grid[next])) table = next;
+    if (next > table && (headingRow(grid[next]) || pairedHeadingRow(grid[next]))) table = next;
   }
   const top = table >= 0 ? table : grid.findIndex((r) => filled(r) > 0);
   if (top < 0) return { headers: [], rows: [] };
@@ -206,7 +214,7 @@ function looksLikeNameHeading(h: string): boolean {
 const EMAIL_HEADING_WORDS = new Set([
   'email', 'emails', 'emailaddress', 'e', 'mail', 'address', 'addresses', 'student', 'students', 'parent', 'parents',
   'guardian', 'guardians', 'personal', 'work', 'school', 'contact', 'primary', 'secondary', 'alternate', 'alternative',
-  'preferred', 'other', 'official',
+  'preferred', 'other', 'official', 'billing', 'shipping', 'payer', 'purchaser',
 ]);
 /** A cell of a real heading row asking for an address, not "No email" in a data cell. */
 function looksLikeEmailHeading(h: string): boolean {
@@ -361,6 +369,8 @@ export interface ImportStudent {
   renameFrom: string | null;
 }
 
+export type ImportProblemCode = 'name-moved';
+
 export interface ImportResult {
   email: string;
   created: boolean;
@@ -371,4 +381,9 @@ export interface ImportResult {
   emailSent: boolean | null;
   /** What was not done, in a sentence. */
   problem: string | null;
+  /**
+   * A problem that is a colleague's change kept, not unfinished work: telling
+   * the importer is useful, but repeating the import can never clear it.
+   */
+  problemCode?: ImportProblemCode;
 }

@@ -18,3 +18,16 @@ export async function persistCompletionState(state: CompletionDoc): Promise<void
 
 // Nothing queued outside Firestore's own cache, so nothing to drain.
 export async function drainCompletionOutbox(_studentUid: string): Promise<void> {}
+
+/** One queued completion; web's IndexedDB cache reports its own pending state. */
+export interface PendingCompletion {
+  completed: boolean;
+  completedAt: number | null;
+  updatedAt: number;
+}
+
+const NONE = new Map<string, PendingCompletion>();
+
+export function usePendingCompletions(_uid: string | null): Map<string, PendingCompletion> {
+  return NONE;
+}

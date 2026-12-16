@@ -169,8 +169,9 @@ function fileSpan(f: ZoomFile, m: ZoomMeeting): { startTime: string; durationSec
 /** One of a meeting's files as an importable file, or null if it is not media the import takes. */
 export function zoomFileInfo(m: ZoomMeeting, f: ZoomFile): ZoomFileInfo | null {
   // An M4A with no `recording_type` is the audio: older listings left it off.
+  const recordedType = f.recording_type ?? '';
   const format: ZoomFormat | undefined =
-    FORMAT_OF[f.recording_type ?? ''] ??
+    (Object.hasOwn(FORMAT_OF, recordedType) ? FORMAT_OF[recordedType] : undefined) ??
     (!f.recording_type && (f.file_extension ?? f.file_type) === 'M4A' ? 'audio' : undefined);
   if (!format || !f.id) return null;
   const span = fileSpan(f, m);

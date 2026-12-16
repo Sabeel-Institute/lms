@@ -25,6 +25,7 @@ import {
   postCourseworkRecord,
 } from '../../src/coursework';
 import {
+  cancelAttachmentUpload,
   finalizeAttachment,
   getAttachmentUrl,
   removeAttachment,
@@ -240,6 +241,55 @@ describe('a student’s files', () => {
     await expect(attach(AMINAH, 'student', 'eleven.txt', TEXT)).rejects.toThrow(/10 files at most/);
   });
 
+  it('does not treat a prototype key as a file id', async () => {
+    const page = await attach(AMINAH, 'student', 'page.txt', TEXT);
+    for (const fileId of ['constructor', 'toString', 'valueOf']) {
+      await expect(
+        getAttachmentUrl.run(await as(AMINAH, 'student', { courseworkId: cwId, fileId, studentUid: AMINAH })),
+      ).rejects.toMatchObject({ code: 'not-found' });
+      await expect(
+        removeAttachment.run(await as(TEACHER, 'manager', { courseworkId: cwId, fileId })),
+      ).rejects.toMatchObject({ code: 'not-found' });
+    }
+    expect(await open(AMINAH, 'student', page.id, AMINAH)).toEqual(TEXT);
+  });
+
+  it('cancelling a failed upload frees its place toward the ten', async () => {
+    const starts = [];
+    for (let i = 0; i < 10; i++) {
+      starts.push(
+        await startAttachmentUpload.run(
+          await as(AMINAH, 'student', { target: 'work', courseworkId: cwId, name: `failed ${i}.txt`, sizeBytes: TEXT.length }),
+        ),
+      );
+    }
+    await expect(
+      startAttachmentUpload.run(
+        await as(AMINAH, 'student', { target: 'work', courseworkId: cwId, name: 'eleven.txt', sizeBytes: TEXT.length }),
+      ),
+    ).rejects.toThrow(/10 files at most/);
+
+    // Someone else cannot cancel someone else's upload.
+    await expect(
+      cancelAttachmentUpload.run(await as(TEACHER, 'manager', { fileId: starts[0].fileId })),
+    ).rejects.toMatchObject({ code: 'permission-denied' });
+
+    expect(
+      (await cancelAttachmentUpload.run(await as(AMINAH, 'student', { fileId: starts[0].fileId }))).cancelled,
+    ).toBe(true);
+    const queued = (await db().collection(COLLECTIONS.attachmentUploads).doc(starts[0].fileId).get()).data();
+    expect(queued).toMatchObject({ held: null, startedAt: 0 });
+    await expect(
+      startAttachmentUpload.run(
+        await as(AMINAH, 'student', { target: 'work', courseworkId: cwId, name: 'eleven.txt', sizeBytes: TEXT.length }),
+      ),
+    ).resolves.toMatchObject({ fileId: expect.any(String) });
+    // Cancelling an upload already gone is idempotent.
+    expect(
+      (await cancelAttachmentUpload.run(await as(AMINAH, 'student', { fileId: starts[0].fileId }))).cancelled,
+    ).toBe(false);
+  });
+
   /*
    * THE TENTH, CONFIRMED TWICE AT ONCE. The second call found ten files, the
    * tenth its own, refused, and deleted the bytes the first had attached.
@@ -253,6 +303,100 @@ describe('a student’s files', () => {
     const files = (await draft(AMINAH))?.files ?? {};
     expect(Object.keys(files)).toHaveLength(10);
     expect(await open(AMINAH, 'student', start.fileId, AMINAH)).toEqual(TEXT);
+  });
+
+  /*
+   * A CONFIRMATION WHOSE ANSWER WAS LOST. The transaction committed the file
+   * to the assignment and the response never reached the server, so the call
+   * looked failed. The cleanup in its catch deleted bytes the committed file
+   * names.
+   */
+  it('a file confirmed when the transaction answer is lost keeps its place and its bytes', async () => {
+    const start = await startAttachmentUpload.run(
+      await as(TEACHER, 'manager', { target: 'coursework', courseworkId: cwId, name: 'Lost.pdf', sizeBytes: PDF.length }),
+    );
+    expect((await fetch(start.url, { method: 'PUT', headers: start.headers, body: PDF })).status).toBe(200);
+    const req = await as(TEACHER, 'manager', { courseworkId: cwId, fileId: start.fileId });
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let lost = false;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      const result = await original(fn, opts);
+      if (!lost) {
+        lost = true;
+        throw new Error('answer lost after commit');
+      }
+      return result;
+    });
+    let confirmed;
+    try {
+      confirmed = await finalizeAttachment.run(req);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lost).toBe(true);
+    expect(confirmed.file.id).toBe(start.fileId);
+    expect((await cw()).files[start.fileId]).toMatchObject({ name: 'Lost.pdf' });
+    expect(await open(TEACHER, 'manager', start.fileId)).toEqual(PDF);
+  });
+
+  /*
+   * THE FILE'S CONFIRMATION SENT TWICE, AND THE STUDENT HANDS IN BETWEEN.
+   * Both calls read the upload record before either committed. The first put
+   * the file on the draft; the hand-in moved it to the submission; the second
+   * saw no draft and a handed-in submission, called the work closed, and its
+   * catch deleted the bytes of the file the student had just handed in.
+   */
+  it('a second confirmation after the work is handed in does not delete the handed-in file', async () => {
+    const start = await startAttachmentUpload.run(
+      await as(AMINAH, 'student', { target: 'work', courseworkId: cwId, name: 'one.txt', sizeBytes: TEXT.length }),
+    );
+    expect((await fetch(start.url, { method: 'PUT', headers: start.headers, body: TEXT })).status).toBe(200);
+    const req = await as(AMINAH, 'student', { courseworkId: cwId, fileId: start.fileId });
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let calls = 0;
+    let inHandIn = false;
+    let secondAtTx!: () => void;
+    const secondReachedTx = new Promise<void>((resolve) => {
+      secondAtTx = resolve;
+    });
+    let firstCommitted!: () => void;
+    const firstDone = new Promise<void>((resolve) => {
+      firstCommitted = resolve;
+    });
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (inHandIn) return original(fn, opts);
+      const mine = (calls += 1);
+      if (mine === 1) {
+        await secondReachedTx;
+        const result = await original(fn, opts);
+        firstCommitted();
+        return result;
+      }
+      if (mine === 2) {
+        secondAtTx();
+        await firstDone;
+        inHandIn = true;
+        try {
+          await handInWork(AMINAH, cwId);
+        } finally {
+          inHandIn = false;
+        }
+        return original(fn, opts);
+      }
+      throw new Error(`unexpected transaction call ${mine}`);
+    });
+    let outcomes;
+    try {
+      outcomes = await Promise.allSettled([finalizeAttachment.run(req), finalizeAttachment.run(req)]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(outcomes.map((o) => o.status)).toEqual(['fulfilled', 'fulfilled']);
+    const handed = (await db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, cwId)).get()).data();
+    expect(Object.keys(handed?.files ?? {})).toEqual([start.fileId]);
+    expect(await open(TEACHER, 'manager', start.fileId, AMINAH)).toEqual(TEXT);
   });
 
   it('are listed in the order they were chosen, whatever order they arrive in', async () => {

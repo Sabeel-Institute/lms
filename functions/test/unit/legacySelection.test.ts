@@ -225,6 +225,7 @@ describe('keptHere', () => {
       doc('sessions/as1', { cohortId: 'app-review', courseId: 'arc', attendance: { rev: 'excused' } }),
       doc('recordings/ar1', { cohortId: 'app-review', courseId: 'arc' }),
       doc('coursework/acw', { cohortId: 'app-review', courseId: 'arc' }),
+      doc('handouts/ah1', { cohortId: 'app-review', courseId: 'arc' }),
       doc('courseworkTallies/acw', { courseId: 'arc' }),
       doc('enrollments/rev_arc', { studentUid: 'rev', courseId: 'arc', cohortId: 'app-review' }),
       doc('students/rev', { displayName: 'Reviewer' }),
@@ -249,6 +250,7 @@ describe('keptHere', () => {
       'sessions/as1',
       'recordings/ar1',
       'coursework/acw',
+      'handouts/ah1',
       'courseworkTallies/acw',
       'enrollments/rev_arc',
       'students/rev',
@@ -268,9 +270,11 @@ describe('keptHere', () => {
     const { keepsObject } = sel.keptHere(docs, accounts, plan);
     expect(keepsObject('media/ar1/item1')).toBe(true);
     expect(keepsObject('coursework/acw/file1')).toBe(true);
+    expect(keepsObject('handouts/ah1/file1')).toBe(true);
     expect(keepsObject('work/rev/acw/file1')).toBe(true);
     expect(keepsObject('media/hunt-rec/item1')).toBe(false);
     expect(keepsObject('work/alpha/hcw/file1')).toBe(false);
+    expect(keepsObject('handouts/hunt-handout/file1')).toBe(false);
   });
 
   it('refuses to keep a class whose student the wipe would delete', () => {

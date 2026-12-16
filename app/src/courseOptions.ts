@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAllCourses, useCohorts, useMyCourses } from './structure';
+import { useAllCoursesState, useCohortsState, useMyCoursesState } from './structure';
 
 export interface CourseOption {
   id: string;
@@ -24,20 +24,26 @@ export interface CourseOption {
  * switched off by its cohort's archiving goes too. Enrolling into an archived
  * course is still possible, deliberately, from the course's own page.
  */
-function useCourseOptions(isAdmin: boolean, uid: string): CourseOption[] {
-  const cohorts = useCohorts(true);
-  const adminCourses = useAllCourses(isAdmin);
-  const myCourses = useMyCourses(isAdmin ? null : uid);
+function useCourseOptions(isAdmin: boolean, uid: string): { options: CourseOption[]; ready: boolean } {
+  const cohorts = useCohortsState(true);
+  const adminCourses = useAllCoursesState(isAdmin);
+  const myCourses = useMyCoursesState(isAdmin ? null : uid);
   const courses = isAdmin ? adminCourses : myCourses;
-  const cohortName = (id: string) => cohorts.find((c) => c.id === id)?.name ?? '';
-  return courses
-    .filter((c) => c.effectiveActive)
-    .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId) }))
-    .sort((a, b) => a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name));
+  const ready = cohorts !== null && courses !== null;
+  const cohortName = (id: string) => cohorts?.find((c) => c.id === id)?.name ?? '';
+  return {
+    ready,
+    options: (courses ?? [])
+      .filter((c) => c.effectiveActive)
+      .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId) }))
+      .sort((a, b) => a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name)),
+  };
 }
 
 export interface CourseChoice {
   options: CourseOption[];
+  /** Both the courses and their cohorts have answered. Until then, "no courses" is not known. */
+  ready: boolean;
   /** Those ticked, of the courses there are to tick. */
   ids: string[];
   /** A course ticked here has since been archived, or is no longer this person's. */
@@ -51,8 +57,8 @@ export interface CourseChoice {
  * so it leaves the choice with it, and the form says so.
  */
 export function useCourseChoice(isAdmin: boolean, uid: string): CourseChoice {
-  const options = useCourseOptions(isAdmin, uid);
+  const { options, ready } = useCourseOptions(isAdmin, uid);
   const [ticked, setTicked] = useState<string[]>([]);
-  const ids = ticked.filter((id) => options.some((c) => c.id === id));
-  return { options, ids, lost: ids.length < ticked.length, set: setTicked };
+  const ids = ready ? ticked.filter((id) => options.some((c) => c.id === id)) : ticked;
+  return { options, ready, ids, lost: ready && ids.length < ticked.length, set: setTicked };
 }

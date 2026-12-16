@@ -1,6 +1,6 @@
-import { describe, it, beforeAll, beforeEach, expect } from 'vitest';
+import { describe, it, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { initializeApp, getApps } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { DocumentReference, Firestore, getFirestore } from 'firebase-admin/firestore';
 import {
   COLLECTIONS,
   EMULATOR_PROJECT_ID,
@@ -40,7 +40,7 @@ const ADMIN = 'admin-uid';
 
 async function clearAll() {
   const db = getFirestore();
-  for (const c of [COLLECTIONS.cohorts, COLLECTIONS.courses, COLLECTIONS.sessions, COLLECTIONS.recordings, COLLECTIONS.mediaUploads]) {
+  for (const c of [COLLECTIONS.cohorts, COLLECTIONS.courses, COLLECTIONS.sessions, COLLECTIONS.recordings, COLLECTIONS.mediaUploads, COLLECTIONS.attachmentUploads, COLLECTIONS.cleanupTasks]) {
     const snap = await db.collection(c).get();
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
   }
@@ -260,6 +260,44 @@ describe('publishing', () => {
     await applyRecordingStatus({ recordingId: id, status: 'published' });
     expect((await rec(id)).publishedAt).toBe(first);
   });
+
+  it('publishes from the recording as it stands inside one transaction', async () => {
+    const id = await ready();
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let intercepted = false;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (!intercepted) {
+        intercepted = true;
+        await fdb.collection(COLLECTIONS.recordings).doc(id).update({ media: {} });
+      }
+      return original(fn, opts);
+    });
+    try {
+      await expect(applyRecordingStatus({ recordingId: id, status: 'published' })).rejects.toThrow(/media/);
+      expect(intercepted).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await rec(id)).status).toBe('draft');
+  });
+
+  it('reads nothing outside the transaction when changing status', async () => {
+    const id = await ready();
+    const outside = [
+      vi.spyOn(DocumentReference.prototype, 'get'),
+      vi.spyOn(Firestore.prototype, 'getAll'),
+    ];
+    const transactions = vi.spyOn(Firestore.prototype, 'runTransaction');
+    try {
+      await applyRecordingStatus({ recordingId: id, status: 'published' });
+      expect(transactions).toHaveBeenCalledTimes(1);
+      for (const read of outside) expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect((await rec(id)).status).toBe('published');
+  });
 });
 
 describe('removeMedia', () => {
@@ -280,6 +318,15 @@ describe('removeMedia', () => {
     await expect(removeMedia(id, itemId)).rejects.toThrow(/hidden, not removed/);
     expect(await objectExists(storageKey)).toBe(true);
     expect(Object.keys((await rec(id)).media)).toEqual([itemId]);
+  });
+
+  it('does not mistake a prototype key for a file', async () => {
+    const id = await ready();
+    const before = await rec(id);
+    for (const itemId of ['constructor', 'toString', 'valueOf']) {
+      await expect(removeMedia(id, itemId)).rejects.toMatchObject({ code: 'not-found' });
+    }
+    expect((await rec(id)).media).toEqual(before.media);
   });
 });
 
@@ -344,6 +391,15 @@ describe('editing a recording’s media', () => {
     expect(() => validateMediaEdit({ recordingId: 'r', op: 'hide' })).toThrow(/itemId/);
     expect(() => validateMediaEdit({ recordingId: 'r', op: 'moveUp', part: 0 })).toThrow(/part/);
     expect(() => validateMediaEdit({ recordingId: 'r', op: 'defaultVersion', version: 'hd' })).toThrow(/version/);
+  });
+
+  it('does not write a prototype key into the media map', async () => {
+    const id = await twoParts();
+    const before = await rec(id);
+    for (const itemId of ['constructor', 'toString', 'valueOf']) {
+      await expect(applyMediaEdit(id, { op: 'hide', itemId })).rejects.toMatchObject({ code: 'not-found' });
+    }
+    expect(await rec(id)).toEqual(before);
   });
 });
 
@@ -413,7 +469,7 @@ describe('applyDeleteRecording', () => {
   /*
    * NOT TESTED HERE, and said so: `deleteSession` also drops the students'
    * own copies of their marks (`reconcileAttendanceRecords`) before it
-   * returns, because `onSessionWritten` — which drops them too — has no retry.
+   * returns rather than only through the retried `onSessionWritten` trigger.
    * Under the emulator that trigger lands before a read issued after the
    * callable answers, so a test of "gone by the time it returns" passed with
    * the callable's cascade deleted (tried, 2026-09-11). The trigger's own

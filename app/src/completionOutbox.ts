@@ -19,14 +19,61 @@
 // best-effort audit: a force-kill may drop one event, but the state — which
 // carries `completedAt` — is preserved, and replaying events would duplicate
 // them (they have generated ids).
+import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, runTransaction, setDoc } from 'firebase/firestore';
 import { COLLECTIONS, completionId, type CompletionDoc } from '@sabeel/shared';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { captureError } from './sentry';
 import { readIfExists } from './documents';
 
 const KEY = 'sabeel.completionOutbox.v1';
+
+/** One queued completion, as the UI needs it before the server has confirmed it. */
+export interface PendingCompletion {
+  completed: boolean;
+  completedAt: number | null;
+  updatedAt: number;
+}
+
+const watchers = new Set<() => void>();
+const watch = () => watchers.forEach((fn) => fn());
+
+/** Every queued completion for one student, by recording id. */
+async function pendingCompletions(studentUid: string | null): Promise<Map<string, PendingCompletion>> {
+  const out = new Map<string, PendingCompletion>();
+  if (!studentUid) return out;
+  for (const state of Object.values(await readAll())) {
+    if (state.studentUid !== studentUid) continue;
+    out.set(state.recordingId, {
+      completed: state.completed,
+      completedAt: state.completedAt,
+      updatedAt: state.updatedAt,
+    });
+  }
+  return out;
+}
+
+/** Queued completions, live, for projecting over Firestore after an offline relaunch. */
+export function usePendingCompletions(uid: string | null): Map<string, PendingCompletion> {
+  const [pending, setPending] = useState<Map<string, PendingCompletion>>(() => new Map());
+  useEffect(() => {
+    let live = true;
+    const refresh = () => {
+      void pendingCompletions(uid).then((map) => {
+        if (live) setPending(map);
+      });
+    };
+    refresh();
+    watchers.add(refresh);
+    return () => {
+      live = false;
+      watchers.delete(refresh);
+    };
+  }, [uid]);
+  return pending;
+}
+
 
 async function readAll(): Promise<Record<string, CompletionDoc>> {
   try {
@@ -52,7 +99,9 @@ let mutations: Promise<void> = Promise.resolve();
 function mutate(fn: (map: Record<string, CompletionDoc>) => boolean): Promise<void> {
   const next = mutations.then(async () => {
     const map = await readAll();
-    if (fn(map)) await writeAll(map);
+    if (!fn(map)) return;
+    await writeAll(map);
+    watch();
   });
   mutations = next.catch(() => undefined);
   return next;
@@ -116,6 +165,9 @@ function fireAndForget(id: string, state: CompletionDoc, write: () => Promise<vo
        * the entry, which is the whole point of the outbox.
        */
       if (e?.code !== 'permission-denied') return;
+      // A credential that ended or changed hands is not a lapsed grant: keep
+      // the entry for the student it belongs to on their next sign-in.
+      if (auth.currentUser?.uid !== state.studentUid) return;
       /*
        * REPORTED, because this is the one path that throws away a student's own
        * record of having finished a lecture. Silent, it looks to them like the

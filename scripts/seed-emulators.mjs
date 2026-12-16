@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from '@sabeel-institute/ci-tools/lib/config.mjs';
 import { emulatorProject, ports } from '@sabeel-institute/ci-tools/lib/ports.mjs';
 import { createRequire } from 'node:module';
+import { INSTITUTE_TIMEZONE, todayInZone } from '@sabeel/shared';
 import { resetEmulators, seedWorld } from './lib/seed-world.mjs';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
@@ -57,6 +58,6 @@ console.log('sessions     ', sessions.size);
 const recs = await db.collection('recordings').get();
 console.log('recordings   ', recs.size, '| published:', recs.docs.filter((d) => d.data().status === 'published').length);
 const asn = await db.collection('assignments').get();
-const today = new Date().toISOString().slice(0, 10);
+const today = todayInZone(INSTITUTE_TIMEZONE);
 console.log('assignments  ', asn.size, '| open:', asn.docs.filter((d) => d.data().active && (d.data().dueDate ?? '') >= today).length);
 process.exit(0);

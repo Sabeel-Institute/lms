@@ -22,18 +22,14 @@ import {
  * wrote the session (callable, seed script or test). It writes only
  * `attendanceRecords`, so it cannot re-trigger `onSessionWritten`.
  *
- * Firestore batches cap at 500 writes; a roster is far smaller, but the helpers
- * chunk at 400 so a pathologically large one cannot throw. Same shape as
- * `assignmentsFanout`.
+ * ONE TRANSACTION reads the session and its existing rows, then writes the
+ * projection. Two reconciles of one session at once — the session trigger
+ * after one submission and the callable's own reconcile after clearing
+ * attendance — could otherwise each read, then write in the opposite order,
+ * restoring marks the newer call had just removed. The session is never taken
+ * from a caller's snapshot, and both sides of the diff are read in the same
+ * transaction; a roster is far inside a transaction's 500 writes.
  */
-
-const CHUNK = 400;
-
-function chunked<T>(items: T[], size = CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
 
 /**
  * Reconcile one session's attendance projections to its submitted snapshot.
@@ -49,31 +45,28 @@ function chunked<T>(items: T[], size = CHUNK): T[][] {
 export async function reconcileAttendanceRecords(
   db: Firestore,
   sessionId: string,
-  session: SessionDoc | undefined,
 ): Promise<void> {
-  const submittedAt = session?.attendanceSubmittedAt ?? null;
-  const target = session && submittedAt !== null ? session.attendance : {};
+  await db.runTransaction(async (tx) => {
+    const session = (
+      await tx.get(db.collection(COLLECTIONS.sessions).doc(sessionId))
+    ).data() as SessionDoc | undefined;
+    const submittedAt = session?.attendanceSubmittedAt ?? null;
+    const target = session && submittedAt !== null ? session.attendance : {};
 
-  const existing = await db
-    .collection(COLLECTIONS.attendanceRecords)
-    .where('sessionId', '==', sessionId)
-    .get();
+    const existing = await tx.get(
+      db.collection(COLLECTIONS.attendanceRecords).where('sessionId', '==', sessionId),
+    );
+    const byUid = new Map(
+      existing.docs.map((d) => [(d.data() as AttendanceRecordDoc).studentUid, d]),
+    );
 
-  const stale = existing.docs.filter(
-    (d) => target[(d.data() as AttendanceRecordDoc).studentUid] === undefined,
-  );
-  for (const group of chunked(stale)) {
-    const batch = db.batch();
-    for (const d of group) batch.delete(d.ref);
-    await batch.commit();
-  }
+    for (const d of existing.docs) {
+      const uid = (d.data() as AttendanceRecordDoc).studentUid;
+      if (!Object.hasOwn(target, uid)) tx.delete(d.ref);
+    }
+    if (!session || submittedAt === null) return;
 
-  if (!session || submittedAt === null) return;
-
-  const uids = Object.keys(target);
-  for (const group of chunked(uids)) {
-    const batch = db.batch();
-    for (const studentUid of group) {
+    for (const [studentUid, status] of Object.entries(target)) {
       const doc: AttendanceRecordDoc = {
         studentUid,
         sessionId,
@@ -81,14 +74,25 @@ export async function reconcileAttendanceRecords(
         cohortId: session.cohortId,
         date: session.date,
         title: session.title,
-        status: target[studentUid],
+        status,
         submittedAt,
       };
-      batch.set(
+      const prior = byUid.get(studentUid)?.data() as AttendanceRecordDoc | undefined;
+      if (
+        prior &&
+        prior.courseId === doc.courseId &&
+        prior.cohortId === doc.cohortId &&
+        prior.date === doc.date &&
+        prior.title === doc.title &&
+        prior.status === doc.status &&
+        prior.submittedAt === doc.submittedAt
+      ) {
+        continue;
+      }
+      tx.set(
         db.collection(COLLECTIONS.attendanceRecords).doc(attendanceRecordId(studentUid, sessionId)),
         doc,
       );
     }
-    await batch.commit();
-  }
+  });
 }

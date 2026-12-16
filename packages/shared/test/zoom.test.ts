@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { zoomRecordingDate, zoomRecordingHours } from '../src';
+import { zoomFileInfo, zoomRecordingDate, zoomRecordingHours } from '../src';
 
 describe('zoomRecordingDate', () => {
   /*
@@ -23,6 +23,20 @@ describe('zoomRecordingDate', () => {
 
   it('leaves a daytime class on its own date', () => {
     expect(zoomRecordingDate({ startTime: '2026-10-08T15:00:00Z' })).toBe('2026-10-08');
+  });
+
+  it('does not mistake an inherited-object key for a Zoom format', () => {
+    const meeting = { uuid: 'm1', topic: 'Class', start_time: '2026-10-08T23:00:00Z' };
+    for (const recording_type of ['constructor', 'toString', 'valueOf']) {
+      expect(
+        zoomFileInfo(meeting, {
+          id: 'f1',
+          recording_type,
+          recording_start: '2026-10-08T23:00:00Z',
+          recording_end: '2026-10-08T23:10:00Z',
+        }),
+      ).toBeNull();
+    }
   });
 });
 

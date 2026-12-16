@@ -54,9 +54,10 @@
  * those references would put ghost rows on a real class's ledger — the ledger
  * deliberately keeps marks for departed students, so a uid with no student
  * behind it would sit there as "departed" for good. This script therefore also
- * edits real documents, in exactly two ways, both listed by name in the plan:
- * it removes demo uids from a real session's `attendance` map, and from a real
- * course's `managerUids`. Real students' marks are untouched.
+ * edits real documents, in exactly three ways, all listed by name in the plan:
+ * it removes demo uids from a real session's `attendance` map, from a real
+ * course's `managerUids`, and demo course ids from a real student's `classes`.
+ * Real students' marks are untouched.
  */
 import { createRequire } from 'node:module';
 import { FIREBASE_PROJECT_ID } from '@sabeel/shared';
@@ -105,18 +106,22 @@ const chunk = (items, size) => {
 
 const FLAGGED = ['cohorts','courses','sessions','recordings','students','enrollments',
   'completions','listeningProgress','completionOverrides','completionEvents','auditLog','staffUsers',
-  'coursework','submissions','grades','submissionEvents'];
+  'coursework','handouts','submissions','grades','submissionEvents'];
 const BY_REFERENCE = ['sessions','recordings','enrollments','attendanceRecords','assignments','givenRecordings',
   'completions','completionEvents','listeningProgress','bookmarks','completionOverrides','auditLog',
-  'submissions','grades','submissionEvents','drafts','attachmentUploads','cleanupTasks','courseworkTallies'];
+  'submissions','grades','submissionEvents','drafts','attachmentUploads','cleanupTasks','courseworkTallies',
+  'handouts','zoomImports','mediaUploads'];
 
 /** The fields the app joins on. A document pointing at demo data through any of
  *  them is orphaned the moment that data goes. */
 const isDemoRef = (d) => {
   const v = d.data();
   return (
-    ['recordingId', 'studentUid', 'courseId', 'sessionId', 'cohortId', 'courseworkId'].some((f) => isDemoId(v[f])) ||
-    Object.values(v.targets ?? {}).some(isDemoId)
+    ['recordingId', 'studentUid', 'courseId', 'sessionId', 'cohortId', 'courseworkId', 'handoutId'].some((f) => isDemoId(v[f])) ||
+    Object.values(v.targets ?? {}).some(isDemoId) ||
+    [v.deleteCourse, v.syncCourseName, v.reconcileCoursework].some(
+      (task) => task && typeof task === 'object' && [task.courseId, task.studentUid].some(isDemoId),
+    )
   );
 };
 
@@ -155,6 +160,12 @@ for (const d of (await db.collection('courses').get()).docs) {
   const uids = (d.data().managerUids ?? []).filter(isDemoId);
   if (uids.length) courseFixes.push({ ref: d.ref, name: d.data().name, uids });
 }
+const studentClassFixes = [];  // { ref, name, keys }
+for (const d of (await db.collection('students').get()).docs) {
+  if (seen.has(d.ref.path)) continue;
+  const keys = Object.keys(d.data().classes ?? {}).filter(isDemoId);
+  if (keys.length) studentClassFixes.push({ ref: d.ref, name: d.data().displayName, keys });
+}
 
 // `listDocuments` rather than `get`: a parent whose own document was never
 // written still shows up here when it has subcollections, and a device
@@ -172,17 +183,23 @@ const strayMarkers = (await db.collectionGroup('sent').get()).docs.filter(
   (d) => !isDemoId(d.ref.parent.parent?.id) && (isDemoId(d.id) || mentionsDemo(d.data())),
 );
 
-const removedRecordingIds = new Set(
-  plan.filter((p) => p.label.startsWith('recordings')).flatMap((p) => p.docs.map((d) => d.id)),
-);
+const removedIds = (collection) =>
+  new Set(plan.filter((p) => p.label.startsWith(`${collection} `)).flatMap((p) => p.docs.map((d) => d.id)));
+const removedRecordingIds = removedIds('recordings');
+const removedCourseworkIds = removedIds('coursework');
+const removedHandoutIds = removedIds('handouts');
 // Both layouts: `media/{recordingId}/{itemId}`, and `recordings/{recordingId}/…`
 // for files stored before parts existed.
 const orphanFiles = [
   ...[...(await listKeys('media/')), ...(await listKeys('recordings/'))].filter((k) => removedRecordingIds.has(k.split('/')[1])),
   // Files attached to a demo assignment, or to the work handed in on one:
-  // `coursework/{courseworkId}/…` and `work/{uid}/{courseworkId}/…`.
-  ...(await listKeys('coursework/')).filter((k) => isDemoId(k.split('/')[1])),
-  ...(await listKeys('work/')).filter((k) => isDemoId(k.split('/')[2])),
+  // `coursework/{courseworkId}/…` and `work/{uid}/{courseworkId}/…`. A
+  // user-made assignment inside a demo course has a random id selected by
+  // reference, so match the plan's ids as well as the demo prefix.
+  ...(await listKeys('coursework/')).filter((k) => removedCourseworkIds.has(k.split('/')[1]) || isDemoId(k.split('/')[1])),
+  ...(await listKeys('work/')).filter((k) => isDemoId(k.split('/')[1]) || removedCourseworkIds.has(k.split('/')[2])),
+  // Handout files: `handouts/{handoutId}/{fileId}`.
+  ...(await listKeys('handouts/')).filter((k) => removedHandoutIds.has(k.split('/')[1]) || isDemoId(k.split('/')[1])),
 ];
 const seedTmp = await listKeys('demo-seed/');
 
@@ -212,10 +229,11 @@ if (yoursInDemo.length) {
   console.log('\n   NOT seed data — you created these inside a demo course, so they go with it:');
   for (const y of yoursInDemo) console.log(`      ${y}`);
 }
-if (sessionFixes.length || courseFixes.length) {
-  console.log('\n   REAL documents edited, not deleted — demo accounts removed from them:');
+if (sessionFixes.length || courseFixes.length || studentClassFixes.length) {
+  console.log('\n   REAL documents edited, not deleted — demo references removed from them:');
   for (const f of sessionFixes) console.log(`      sessions/${f.ref.id} “${f.title}”: ${f.keys.length} demo marks off the register`);
   for (const f of courseFixes) console.log(`      courses/${f.ref.id} “${f.name}”: managers ${f.uids.join(', ')}`);
+  for (const f of studentClassFixes) console.log(`      students/${f.ref.id} “${f.name}”: classes ${f.keys.join(', ')}`);
 }
 
 // -------------------------------------------------------------- what stays --
@@ -250,7 +268,10 @@ for (const f of sessionFixes) {
 for (const f of courseFixes) {
   await f.ref.update({ managerUids: FieldValue.arrayRemove(...f.uids) });
 }
-console.log(`   edited ${sessionFixes.length} sessions and ${courseFixes.length} courses`);
+for (const f of studentClassFixes) {
+  await f.ref.update(...f.keys.flatMap((k) => [new FieldPath('classes', k), FieldValue.delete()]));
+}
+console.log(`   edited ${sessionFixes.length} sessions, ${courseFixes.length} courses and ${studentClassFixes.length} students`);
 for (const t of notificationTrees) await db.recursiveDelete(t.ref);
 console.log(`   removed ${notificationTrees.length} notification trees`);
 for (const group of chunk(strayMarkers, 400)) {

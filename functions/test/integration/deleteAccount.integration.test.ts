@@ -47,6 +47,9 @@ beforeEach(async () => {
     COLLECTIONS.submissions,
     COLLECTIONS.auditLog,
     COLLECTIONS.notifications,
+    COLLECTIONS.reports,
+    COLLECTIONS.passwordLinkRequests,
+    COLLECTIONS.passwordLinkLimits,
   ]) {
     await db().recursiveDelete(db().collection(c));
   }
@@ -107,6 +110,12 @@ describe('deleting a student’s account', () => {
     const record = (studentUid: string) => ({ studentUid, recordingId: 'rec-del', courseId, openUntil: '2099-01-01', givenAt: 1, givenBy: ADMIN });
     await given(uid).set(record(uid));
     await given('a-classmate').set(record('a-classmate'));
+    // A report they sent and a password link they asked for both carry the
+    // address; a classmate's report and another address's request stay.
+    await db().collection(COLLECTIONS.reports).doc('rep-1').set({ uid, email, displayName: 'Aminah', text: 'Help', createdAt: 1 });
+    await db().collection(COLLECTIONS.reports).doc('rep-2').set({ uid: 'someone-else', email: 'other@example.com', displayName: 'Other', text: 'Help', createdAt: 1 });
+    await db().collection(COLLECTIONS.passwordLinkRequests).doc('req-1').set({ email, requestedAt: 1 });
+    await db().collection(COLLECTIONS.passwordLinkRequests).doc('req-2').set({ email: 'other@example.com', requestedAt: 1 });
     await setStudentAccess.run(await as(ADMIN, 'admin', { uid, status: 'disabled' }));
 
     await deleteAccount.run(await as(ADMIN, 'admin', { uid }));
@@ -117,6 +126,10 @@ describe('deleting a student’s account', () => {
     expect(await signInGone(uid)).toBe(true);
     expect(await studentDoc(uid)).toMatchObject({ displayName: 'Aminah', email: null, status: 'deleted' });
     expect(await rowsWithAddress(email)).toBe(0);
+    expect((await db().collection(COLLECTIONS.reports).doc('rep-1').get()).data()).toMatchObject({ email: null, text: 'Help' });
+    expect((await db().collection(COLLECTIONS.reports).doc('rep-2').get()).data()).toMatchObject({ email: 'other@example.com' });
+    expect((await db().collection(COLLECTIONS.passwordLinkRequests).doc('req-1').get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.passwordLinkRequests).doc('req-2').get()).exists).toBe(true);
     expect((await db().collection(COLLECTIONS.notifications).doc(uid).get()).exists).toBe(false);
     expect((await db().collection(COLLECTIONS.notifications).doc(uid).collection('devices').get()).size).toBe(0);
     // They leave the class; their enrolment and their work stay as record.

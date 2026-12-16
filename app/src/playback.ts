@@ -15,7 +15,7 @@ import {
   type MediaVersion,
 } from '@sabeel/shared';
 import { audioErrorText, errorText } from './errors';
-import { db, functions } from './firebase';
+import { auth, db, functions } from './firebase';
 import { createPlayer } from './player';
 import { forgetProgress, journaledFor, journaledProgress, journalProgress, type JournalEntry } from './progressJournal';
 import { keepPlace, keptPlace } from './placeStore';
@@ -228,6 +228,8 @@ let sitting = '';
 let listened = 0;
 /** What every other sitting had played, as last read. */
 let others = 0;
+/** Journal records this device holds for other sittings, counted until sent. */
+let localJournal: JournalEntry[] = [];
 let position = 0;
 let lastTick: number | null = null;
 let lastWrite = 0;
@@ -308,6 +310,8 @@ interface Save {
   sitting: string;
   listenedMs: number;
   updatedAt: number;
+  /** Written when the account ends: keep the journal if the server refuses it. */
+  keepOnRefusal?: boolean;
 }
 
 /** A new sitting's id: Firestore's own random id, made on the device. */
@@ -381,23 +385,33 @@ async function writeProgress(save: Save): Promise<void> {
       return next;
     });
     void forgetProgress(id, save.sitting, save.updatedAt);
-    // What the other sittings have played, as the server now has it: another
-    // device's listening shows here as soon as this one next saves.
+    // What the other sittings have played, as the server now has it plus any
+    // this device still holds unsent for another sitting. Reading the server
+    // row alone dropped a sitting whose queued replay had failed offline, and
+    // the percentage fell on the next save.
     if (generation === gen && save.sitting === sitting) {
-      others = row.listenedMs - (row.sittings[sitting] ?? 0);
+      const stored = { ...row.sittings };
+      delete stored[sitting];
+      others = otherSittings(stored, localJournal.filter((e) => e.sitting !== sitting));
       set({ listenedMs: others + listened });
     }
   } catch (e) {
-    // A REFUSAL IS FINAL. The grant the rules check on every write has gone —
-    // the student un-excused, the recording unpublished or deleted — and a
-    // journal record kept for it would be refused on every launch for the life
-    // of the install.
+    // A REFUSAL IS FINAL only when this still is the student and the refusal
+    // is a lapsed grant. If the credential ended (sign-out, disabled, token
+    // revoked), or the refusal is unexpected while the window is open, the
+    // journal entry written by `keepHere` is the only copy of that listening:
+    // keep it for the next sign-in rather than deleting it here.
     if ((e as { code?: string } | null)?.code === 'permission-denied') {
-      void forgetProgress(id, save.sitting, save.updatedAt);
-      if (listenOpenFor === who.recordingId && !refusalsReported.has(save.sitting)) {
-        refusalsReported.add(save.sitting);
-        captureError(e, { source: 'progress-refused-while-open', recordingId: who.recordingId });
+      const signedInAsWho = auth.currentUser?.uid === who.studentUid;
+      if (!signedInAsWho || save.keepOnRefusal) return;
+      if (listenOpenFor === who.recordingId) {
+        if (!refusalsReported.has(save.sitting)) {
+          refusalsReported.add(save.sitting);
+          captureError(e, { source: 'progress-refused-while-open', recordingId: who.recordingId });
+        }
+        return;
       }
+      void forgetProgress(id, save.sitting, save.updatedAt);
       return;
     }
     // A failed write must not break playback. The next tick retries — but only
@@ -546,6 +560,7 @@ export function openPlayback(req: OpenRequest): void {
   sitting = newSitting();
   listened = 0;
   others = 0;
+  localJournal = [];
   position = 0;
   lastTick = null;
   lastWrite = 0;
@@ -701,6 +716,7 @@ export function openPlayback(req: OpenRequest): void {
       const kept = now.studentUid ? await keptPlace(now.studentUid, now.recordingId) : null;
       const journaled = id ? await journaledProgress(id) : [];
       if (generation !== gen) return;
+      localJournal = journaled.filter((e) => e.sitting !== sitting);
       // RESUME WHERE THIS DEVICE WAS: its file, or that file's part in the
       // same version when staff have hidden it — unless a particular file was
       // asked for.
@@ -708,7 +724,7 @@ export function openPlayback(req: OpenRequest): void {
       const item = resumed ?? provisional;
       if (item.id !== now.itemId) set({ now: { ...now, itemId: item.id, durationMs: itemMs(item) } });
       position = resumed && kept ? within(item, kept.positionMs) : 0;
-      others = otherSittings({}, journaled);
+      others = otherSittings({}, localJournal);
       // THE PLACE IS KNOWN, and a version or part tapped from here on starts
       // from it. The open then gives way to that switch: both loading, the
       // open's file won, and one file played under the other's label.
@@ -749,7 +765,9 @@ async function countOthers(gen: number, id: string, journaled: JournalEntry[]): 
   try {
     const stored = readIfExists('listeningProgress', await getDoc(doc(db, COLLECTIONS.listeningProgress, id)));
     if (generation !== gen) return;
-    others = otherSittings(stored?.sittings ?? {}, journaled);
+    const local = journaled.filter((e) => e.sitting !== sitting);
+    others = otherSittings(stored?.sittings ?? {}, local);
+    localJournal = local;
     set({ listenedMs: others + listened });
   } catch {
     // Offline with nothing cached: the device's own figure stands until the
@@ -921,7 +939,7 @@ function renew(fromMs: number, play: boolean): void {
  * one caller that must not race it — signing out drops the credential, and a
  * write still in flight is refused. Fire and forget everywhere else.
  */
-export function closePlayback(): Promise<void> {
+export function closePlayback(keepOnRefusal = false): Promise<void> {
   const p = player;
   const who = subject();
   // Closing is access ending, or the student choosing to: a save refused from
@@ -948,6 +966,7 @@ export function closePlayback(): Promise<void> {
   player = null;
   owner = null;
   dirty = false;
+  localJournal = [];
   lastTick = null;
   seekTarget = null;
   seekAt = 0;
@@ -966,7 +985,14 @@ export function closePlayback(): Promise<void> {
   // Nothing new since the last throttled save — but one may still be in flight,
   // and the caller that awaits this is about to drop the credential.
   if (!unsent) return settled();
-  return enqueue({ gen, who, sitting: finalSitting, listenedMs: finalListened, updatedAt: Date.now() });
+  return enqueue({
+    gen,
+    who,
+    sitting: finalSitting,
+    listenedMs: finalListened,
+    updatedAt: Date.now(),
+    keepOnRefusal,
+  });
 }
 
 /**

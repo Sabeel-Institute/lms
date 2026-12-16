@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   INSTITUTE_TIMEZONE,
@@ -175,62 +175,112 @@ function SessionEditor({ session, onDeleted, onClose }: { session: SessionRow; o
   const [notes, setNotes] = useState(session.notes);
   const { active: busy, run: once } = useOneAtATime();
   const [error, setError] = useState<string | null>(null);
+  const dirty =
+    title.trim() !== session.title ||
+    date !== session.date ||
+    dueDate.trim() !== session.dueDate ||
+    notes !== session.notes;
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const leaveRequested = useRef(false);
+  const guard = useLeaveGuard({
+    when: dirty || busy !== null,
+    settle: async () => {
+      const flight = inFlight.current;
+      if (!flight) return false;
+      leaveRequested.current = true;
+      return flight;
+    },
+    prompt: busy !== null
+      ? {
+          title: 'The change has not saved yet',
+          message: 'Leave this session and lose the change?',
+          stay: 'Stay',
+          leave: 'Leave',
+        }
+      : {
+          title: 'Discard your changes?',
+          message: 'Your changes to this session are not saved.',
+          stay: 'Keep editing',
+          leave: 'Discard',
+        },
+  });
 
-  const run = (key: string, fn: () => Promise<unknown>) =>
+  const run = (key: string, fn: () => Promise<(() => void) | void>) =>
     void once(key, async () => {
       setError(null);
+      let done!: (ok: boolean) => void;
+      inFlight.current = new Promise<boolean>((resolve) => {
+        done = resolve;
+      });
       try {
-        await fn();
-        onClose();
+        const then = await fn();
+        done(true);
+        if (!leaveRequested.current) {
+          guard.leaveFreely();
+          then?.();
+        }
       } catch (e) {
         setError(errorText(e));
+        done(false);
+      } finally {
+        inFlight.current = null;
+        leaveRequested.current = false;
       }
     });
 
   return (
-    <Card>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      <Field label="Title" value={title} onChangeText={setTitle} autoCapitalize="words" />
-      <DateField label="Date" value={date} onChange={setDate} />
-      <DateField label="Due by" value={dueDate} onChange={setDueDate} />
-      <Field label="Notes (everyone with access sees these)" value={notes} onChangeText={setNotes} multiline />
-      <ConfirmDanger
-        // Only an EMPTY session: one with a recording is never deleted, and one
-        // with attendance has it cleared first.
-        enabled={!session.recordingId && session.attendanceSubmittedAt === null}
-        label="Delete session"
-        confirmLabel="Delete permanently"
-        warning="Delete this session? It has no attendance and no recording. This can't be undone."
-        busy={busy === 'del'}
-        testID="session-delete"
-        confirmTestID="session-delete-confirm"
-        onConfirm={() => run('del', () => deleteSession({ sessionId: session.id }).then(onDeleted))}
-      >
-        <Row>
-          <Button
-            // The editor's own handle: nothing else on this screen identifies
-            // the editing state to a test.
-            testID="session-save"
-            label="Save"
-            busy={busy === 'save'}
-            onPress={() =>
-              run('save', () =>
-                updateSession({
-                  sessionId: session.id,
-                  title: title.trim(),
-                  date,
-                  dueDate: dueDate.trim(),
-                  notes,
-                }),
-              )
-            }
-          />
-          {/* Quiet, like a sheet's dismiss. Filled, it was the loudest control
-              in an editor whose Save is the reason the editor is open. */}
-          <Button testID="session-cancel" label="Cancel" variant="quiet" onPress={onClose} />
-        </Row>
-      </ConfirmDanger>
-    </Card>
+    <>
+      {guard.element}
+      <Card>
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        <Field label="Title" value={title} onChangeText={setTitle} autoCapitalize="words" />
+        <DateField label="Date" value={date} onChange={setDate} />
+        <DateField label="Due by" value={dueDate} onChange={setDueDate} />
+        <Field label="Notes (everyone with access sees these)" value={notes} onChangeText={setNotes} multiline />
+        <ConfirmDanger
+          // Only an EMPTY session: one with a recording is never deleted, and one
+          // with attendance has it cleared first.
+          enabled={!session.recordingId && session.attendanceSubmittedAt === null}
+          label="Delete session"
+          confirmLabel="Delete permanently"
+          warning="Delete this session? It has no attendance and no recording. This can't be undone."
+          busy={busy === 'del'}
+          testID="session-delete"
+          confirmTestID="session-delete-confirm"
+          onConfirm={() =>
+            run('del', async () => {
+              await deleteSession({ sessionId: session.id });
+              return onDeleted;
+            })
+          }
+        >
+          <Row>
+            <Button
+              // The editor's own handle: nothing else on this screen identifies
+              // the editing state to a test.
+              testID="session-save"
+              label="Save"
+              busy={busy === 'save'}
+              onPress={() =>
+                run('save', async () => {
+                  await updateSession({
+                    sessionId: session.id,
+                    title: title.trim(),
+                    date,
+                    dueDate: dueDate.trim(),
+                    notes,
+                  });
+                  return onClose;
+                })
+              }
+            />
+            {/* Quiet, like a sheet's dismiss. Filled, it was the loudest control
+                in an editor whose Save is the reason the editor is open. */}
+            <Button testID="session-cancel" label="Cancel" variant="quiet" onPress={onClose} />
+          </Row>
+        </ConfirmDanger>
+      </Card>
+    </>
   );
 }
 
@@ -548,6 +598,7 @@ function RecordingSection({
       <SectionTitle>Recording</SectionTitle>
       <Card>
         {error ? <Notice tone="error">{error}</Notice> : null}
+        {uploads.pickError ? <Notice tone="error">{uploads.pickError}</Notice> : null}
 
         {checking ? (
           /*

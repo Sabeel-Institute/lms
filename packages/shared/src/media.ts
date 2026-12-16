@@ -216,7 +216,7 @@ export type UploadContentType = (typeof UPLOAD_TYPES)[keyof typeof UPLOAD_TYPES]
 /** The content type a file is stored under, from its name; null if it is not one staff may upload. */
 export function uploadContentType(fileName: string): UploadContentType | null {
   const ext = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  return ext && ext in UPLOAD_TYPES ? UPLOAD_TYPES[ext as keyof typeof UPLOAD_TYPES] : null;
+  return ext && Object.hasOwn(UPLOAD_TYPES, ext) ? UPLOAD_TYPES[ext as keyof typeof UPLOAD_TYPES] : null;
 }
 
 /** Whether a stored content type is a video's. */

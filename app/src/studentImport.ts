@@ -88,11 +88,17 @@ export function mergeResults(before: readonly ImportResult[], now: readonly Impo
             enrolled: [...new Set([...b.enrolled, ...r.enrolled])],
             emailSent: r.emailSent ?? b.emailSent,
             problem: r.problem,
+            ...(r.problemCode ? { problemCode: r.problemCode } : {}),
           }
         : r,
     );
   }
   return [...all.values()];
+}
+
+/** Whether anything is still owed another run; a kept name from a colleague is not. */
+export function importUnfinished(results: readonly ImportResult[]): boolean {
+  return results.some((r) => r.problem !== null && r.problemCode !== 'name-moved');
 }
 
 /** What to call a student whose account has another name: keep theirs, or this. */

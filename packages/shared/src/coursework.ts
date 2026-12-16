@@ -101,7 +101,7 @@ export const MAX_TEACHER_AUDIO_SEC = 15 * 60;
 /** The content type a file is stored under, from its name; null if it may not be attached. */
 export function attachmentContentType(fileName: string): AttachmentContentType | null {
   const ext = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  return ext && ext in ATTACHMENT_TYPES ? ATTACHMENT_TYPES[ext as keyof typeof ATTACHMENT_TYPES] : null;
+  return ext && Object.hasOwn(ATTACHMENT_TYPES, ext) ? ATTACHMENT_TYPES[ext as keyof typeof ATTACHMENT_TYPES] : null;
 }
 
 export function attachmentKind(contentType: string): AttachmentKind {

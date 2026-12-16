@@ -12,7 +12,7 @@ import { putLocalObject } from './lib/media-store.mjs';
 import { AUDIO_FIXTURE, MEDIA_FIXTURES, ensureAudioFixture, ensureSlideVideo } from './lib/media-fixtures.mjs';
 import { namedAuditEntry } from './lib/audit-names.mjs';
 import { writeStudentClasses } from './lib/student-facts.mjs';
-import { FIRST_ADMIN_EMAIL, NEW_STAFF_ACCESS, RULES_VERSION, deriveDurationSec, mediaFromSingleAudio, mediaStorageKey } from '@sabeel/shared';
+import { FIRST_ADMIN_EMAIL, INSTITUTE_TIMEZONE, NEW_STAFF_ACCESS, RULES_VERSION, deriveDurationSec, mediaFromSingleAudio, mediaStorageKey, todayInZone } from '@sabeel/shared';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
 const STACK = config(fileURLToPath(new URL('..', import.meta.url)));
@@ -23,7 +23,7 @@ process.env.FIREBASE_AUTH_EMULATOR_HOST=`127.0.0.1:${PORTS.auth}`;
 initializeApp({ projectId: EMULATOR_PROJECT_ID });
 const auth=getAuth(), db=getFirestore();
 const now=Date.now(), day=86400000;
-const iso=(ms)=>new Date(ms).toISOString().slice(0,10);
+const iso=(ms)=>todayInZone(INSTITUTE_TIMEZONE,ms);
 // The institute's rules, accepted long ago by every account the guide signs in
 // as: the manual's screens and the help films are of the app, which an account
 // in use reaches without the rules screen.
@@ -46,6 +46,9 @@ const ADMIN=adminUser.uid;
 // ---- students ----
 const NAMES=['Fatima Ahmed','Bilal Khan','Omar Siddiqui','Ayesha Rahman','Yusuf Ali','Maryam Iqbal','Zainab Hassan','Ibrahim Malik'];
 const students=[];
+// Students signed up later than the admin: their acceptance and first sign-in
+// must follow their own creation, not reuse the admin's older acceptance.
+const STUDENT_ACCEPTED={ rulesAcceptedAt:now-39*day, rulesVersion:RULES_VERSION };
 // The last one is DISABLED, so the Students screen has something in its
 // "Disabled" section to photograph — an empty collapsible documents nothing.
 for (const name of NAMES){
@@ -54,7 +57,7 @@ for (const name of NAMES){
   let u; try { u=await auth.getUserByEmail(email); } catch { u=await auth.createUser({ email, displayName:name }); }
   await new Promise(r=>setTimeout(r,300));
   await auth.setCustomUserClaims(u.uid,{ role:'student', status });
-  await db.collection('students').doc(u.uid).set({ email, displayName:name, role:'student', status, createdAt:now-40*day, createdBy:ADMIN, firstSignedInAt:ACCEPTED.rulesAcceptedAt, ...ACCEPTED });
+  await db.collection('students').doc(u.uid).set({ email, displayName:name, role:'student', status, createdAt:now-40*day, createdBy:ADMIN, firstSignedInAt:now-39*day, ...STUDENT_ACCEPTED });
   students.push({ uid:u.uid, name, email });
 }
 // Fatima gets a password so she can be shown signing in for the STUDENT screenshots.

@@ -175,8 +175,20 @@ export async function createStudentAccount(
   // and starts from enrolment onward, so nothing published earlier is
   // retroactively granted. ASSIGNMENTS are different — they are the class's
   // current work, so a student created into a course gets every posted one not
-  // yet past its due date.
-  for (const id of courseIds) await reconcileStudentCoursework(id, user.uid);
+  // yet past its due date. A failure here must not make the committed account
+  // look uncreated (its retry would say the email already has an account): it
+  // is reported and queued for the daily sweep.
+  for (const id of courseIds) {
+    try {
+      await reconcileStudentCoursework(id, user.uid);
+    } catch (e) {
+      await reportError(e, { source: 'createStudentAccount:coursework', courseId: id });
+      await db
+        .collection(COLLECTIONS.cleanupTasks)
+        .add({ reconcileCoursework: { courseId: id, studentUid: user.uid } })
+        .catch((err: unknown) => reportError(err, { source: 'createStudentAccount:cleanupTask' }));
+    }
+  }
   return { uid: user.uid, email: input.email };
 }
 

@@ -47,7 +47,15 @@ vi.mock('firebase/firestore', () => ({
     });
   },
 }));
-vi.mock('./firebase', () => ({ db: {} }));
+let signedInUid: string | null = 'stu-1';
+vi.mock('./firebase', () => ({
+  db: {},
+  auth: {
+    get currentUser() {
+      return signedInUid ? { uid: signedInUid } : null;
+    },
+  },
+}));
 vi.mock('./sentry', () => ({ captureError: vi.fn() }));
 
 const KEY = 'sabeel.completionOutbox.v1';
@@ -67,6 +75,7 @@ beforeEach(() => {
   docs.clear();
   held.length = 0;
   holdSet = false;
+  signedInUid = 'stu-1';
   vi.resetModules();
 });
 
@@ -134,5 +143,22 @@ describe('the completion outbox', () => {
     await flush();
     expect(outbox()['stu-1_rec-2']).toBeUndefined();
     expect(captureError).toHaveBeenCalled();
+  });
+
+  it('keeps an entry refused after the credential ended or changed hands', async () => {
+    holdSet = true;
+    const { persistCompletionState } = await import('./completionOutbox');
+    await persistCompletionState(state(true, 100));
+    signedInUid = null;
+    held[0].reject({ code: 'permission-denied' });
+    await flush();
+    await flush();
+    expect(outbox()['stu-1_rec-1']).toBeDefined();
+    signedInUid = 'stu-1';
+    const { drainCompletionOutbox } = await import('./completionOutbox');
+    await drainCompletionOutbox('stu-1');
+    await flush();
+    await flush();
+    expect(docs.get('completions/stu-1_rec-1')).toMatchObject({ completed: true, updatedAt: 100 });
   });
 });

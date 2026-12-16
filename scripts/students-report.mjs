@@ -218,7 +218,7 @@ if (email) {
     console.log(`  ${when(h.at)}  ${h.action.padEnd(20)} ${String(h.actorRole).padEnd(8)} ${h.courseId ? titles.get(h.courseId) : ''}`.trimEnd());
   }
   if (history.length === 0) console.log('  (none)');
-  console.log('  Password links are never in it: every send is a client-side call that no callable sees.');
+  console.log('  Password links sent by staff or the student are listed; requests from the sign-in screen are not.');
   process.exit(0);
 }
 

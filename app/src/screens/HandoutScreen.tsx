@@ -24,12 +24,24 @@ export function HandoutScreen({
   /** Staff only. */
   onEdit?: () => void;
 }) {
-  if (!onEdit && !cls.effectiveActive) return <Empty>This handout is not available: the class is archived.</Empty>;
+  const subtitle = `Posted ${unbreakableDate(todayInZone(INSTITUTE_TIMEZONE, handout.createdAt))}`;
+  if (!onEdit && !cls.effectiveActive) {
+    return (
+      <Screen
+        title={handout.title}
+        subtitle={subtitle}
+        parent={{ label: cls.name, testID: 'up-to-course-from-handout', onPress: onOpenCourse }}
+        width="read"
+      >
+        <Empty>This handout is not available: the class is archived.</Empty>
+      </Screen>
+    );
+  }
   const hasFiles = Object.keys(handout.files).length > 0;
   return (
     <Screen
       title={handout.title}
-      subtitle={`Posted ${unbreakableDate(todayInZone(INSTITUTE_TIMEZONE, handout.createdAt))}`}
+      subtitle={subtitle}
       parent={{ label: cls.name, testID: 'up-to-course-from-handout', onPress: onOpenCourse }}
       width="read"
       actions={

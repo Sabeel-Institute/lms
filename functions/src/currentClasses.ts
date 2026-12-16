@@ -7,8 +7,10 @@ import { COLLECTIONS, type EnrollmentDoc } from '@sabeel/shared';
  * them, and no rule could let a teacher read a colleague's enrolments or
  * class to find out.
  *
- * A copy, so it is written ONLY in the transaction that changes what it
- * copies: an enrolment made, ended or restored, a class renamed or deleted.
+ * A copy, so it is written only where what it copies changes: an enrolment
+ * made, ended or restored; a class renamed or deleted. A class too large for
+ * one transaction's writes copies across chunked transactions, each reading
+ * the enrolment and current class name it writes from.
  */
 const students = () => getFirestore().collection(COLLECTIONS.students);
 

@@ -57,7 +57,7 @@ export async function signOut(): Promise<void> {
   // is long enough for a write on a working connection and short enough that
   // nobody waits on a broken one.
   await Promise.race([
-    closePlayback().catch(() => undefined),
+    closePlayback(true).catch(() => undefined),
     new Promise((resolve) => setTimeout(resolve, SIGN_OUT_WRITE_GRACE_MS)),
   ]);
   // The signed-URL cache outlives a credential otherwise: a 12-hour URL minted
@@ -258,7 +258,7 @@ export function useSession(): Session {
         // recording, not to an account — stayed in the cache for whoever signed
         // in next. Fire and forget: the final write is refused once the
         // credential is gone, and stopping is the point.
-        void closePlayback();
+        void closePlayback(true);
         forgetPlaybackUrls();
         setSession({ phase: 'signedOut', ended });
         return;
@@ -312,7 +312,7 @@ export function useSession(): Session {
          * service running with nothing on screen to stop it.
          */
         if (!ready) {
-          void closePlayback();
+          void closePlayback(true);
           forgetPlaybackUrls();
           /*
            * Every tick is a forced token refresh and a document read, and the

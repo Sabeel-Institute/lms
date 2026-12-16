@@ -302,7 +302,9 @@ export function keptHere(targetDocs, targetAccounts, plan) {
     if (student && !keptAccounts.has(student)) throw new Error(`${d.rel} is kept, but its student ${student} is not in keepHere.accounts`);
   }
   const mediaIds = new Set(
-    docs.filter((d) => [COLLECTIONS.recordings, COLLECTIONS.coursework].includes(shapeOf(d.rel))).map((d) => idOf(d.rel)),
+    docs
+      .filter((d) => [COLLECTIONS.recordings, COLLECTIONS.coursework, COLLECTIONS.handouts].includes(shapeOf(d.rel)))
+      .map((d) => idOf(d.rel)),
   );
   return { docs, accounts: keptAccounts, keepsObject: (key) => key.split('/').some((s) => mediaIds.has(s)) };
 }

@@ -7,6 +7,7 @@ import {
   COLLECTIONS,
   canPlayFromCourse,
   deriveEffectiveActive,
+  enrollmentId,
   joinLinkProblem,
   recordingsClosedAfter,
   type CourseDoc,
@@ -16,6 +17,12 @@ import {
   type StaffUserDoc,
 } from '@sabeel/shared';
 import { requireAdmin, requireCourseScope } from './guards';
+import { reportError } from './sentry';
+
+/** Writes a single transaction can carry, with margin under Firestore's 500. */
+const TX_WRITES = 200;
+/** Enrolments or student rows moved together in one chunked follow-up. */
+const CHUNK = 150;
 
 export interface CreateCourseInput {
   cohortId: string;
@@ -40,28 +47,37 @@ export function validateCreateCourse(data: unknown): CreateCourseInput {
 
 export async function createCourseRecord(callerUid: string, input: CreateCourseInput) {
   const db = getFirestore();
-  const cohortSnap = await db.collection(COLLECTIONS.cohorts).doc(input.cohortId).get();
-  if (!cohortSnap.exists) throw new HttpsError('not-found', 'No such cohort.');
-  const cohort = cohortSnap.data() as CohortDoc;
-  const now = Date.now();
-  // Seeded from the cohort: a class created inside an archived cohort is
-  // inactive from birth, without anyone having to remember to run a cascade.
-  const effectiveActive = deriveEffectiveActive(cohort.archived, false);
+  const cohortRef = db.collection(COLLECTIONS.cohorts).doc(input.cohortId);
+  const ref = db.collection(COLLECTIONS.courses).doc();
+  /*
+   * ONE TRANSACTION over the cohort read and the class written: a cohort
+   * archived at the same moment must be seen here, so a class born in it is
+   * inactive from birth rather than switched on under a finished cohort.
+   */
+  await db.runTransaction(async (tx) => {
+    const cohortSnap = await tx.get(cohortRef);
+    if (!cohortSnap.exists) throw new HttpsError('not-found', 'No such cohort.');
+    const cohort = cohortSnap.data() as CohortDoc;
+    const now = Date.now();
+    // Seeded from the cohort: a class created inside an archived cohort is
+    // inactive from birth, without anyone having to remember to run a cascade.
+    const effectiveActive = deriveEffectiveActive(cohort.archived, false);
 
-  const doc: CourseDoc = {
-    cohortId: input.cohortId,
-    name: input.name,
-    archived: false,
-    effectiveActive,
-    // Archiving turns student access off unless staff explicitly say otherwise.
-    archivedAccess: false,
-    // Closed from birth, then, in an archived cohort.
-    recordingsClosed: effectiveActive ? [] : [{ from: now, to: null }],
-    managerUids: [],
-    createdAt: now,
-    createdBy: callerUid,
-  };
-  const ref = await db.collection(COLLECTIONS.courses).add(doc);
+    const doc: CourseDoc = {
+      cohortId: input.cohortId,
+      name: input.name,
+      archived: false,
+      effectiveActive,
+      // Archiving turns student access off unless staff explicitly say otherwise.
+      archivedAccess: false,
+      // Closed from birth, then, in an archived cohort.
+      recordingsClosed: effectiveActive ? [] : [{ from: now, to: null }],
+      managerUids: [],
+      createdAt: now,
+      createdBy: callerUid,
+    };
+    tx.set(ref, doc);
+  });
   return { id: ref.id };
 }
 
@@ -169,9 +185,9 @@ export function validateEditCourse(data: unknown): EditCourseInput {
   if (typeof d.courseId !== 'string' || !d.courseId) throw new HttpsError('invalid-argument', 'courseId is required.');
   const out: EditCourseInput = { courseId: d.courseId };
   if (d.name !== undefined && d.name !== null) out.name = courseName(d.name, 'A class name cannot be empty.');
-  if (d.joinUrl !== undefined && d.joinUrl !== null) {
-    if (typeof d.joinUrl !== 'string') throw new HttpsError('invalid-argument', 'joinUrl must be a link.');
-    const url = d.joinUrl.trim();
+  if (d.joinUrl !== undefined) {
+    if (d.joinUrl !== null && typeof d.joinUrl !== 'string') throw new HttpsError('invalid-argument', 'joinUrl must be a link.');
+    const url = typeof d.joinUrl === 'string' ? d.joinUrl.trim() : '';
     const problem = url ? joinLinkProblem(url) : null;
     if (problem) throw new HttpsError('invalid-argument', problem);
     out.joinUrl = url || null;
@@ -181,30 +197,83 @@ export function validateEditCourse(data: unknown): EditCourseInput {
 }
 
 /**
+ * Copy a class's current name onto every active student's `classes` record,
+ * in chunks. Called when a rename was too large to write in its own
+ * transaction, and by the daily cleanup sweep if that call failed part-way.
+ */
+export async function syncCourseNameToStudents(courseId: string): Promise<void> {
+  const db = getFirestore();
+  const courseRef = db.collection(COLLECTIONS.courses).doc(courseId);
+  if (!(await courseRef.get()).exists) return;
+  const enrolled = await db
+    .collection(COLLECTIONS.enrollments)
+    .where('courseId', '==', courseId)
+    .where('active', '==', true)
+    .select('studentUid')
+    .get();
+  const uids = enrolled.docs.map((d) => (d.data() as EnrollmentDoc).studentUid);
+  for (let i = 0; i < uids.length; i += CHUNK) {
+    const group = uids.slice(i, i + CHUNK);
+    await db.runTransaction(async (tx) => {
+      // The name is read in each chunk's transaction: a second rename while
+      // this one runs is picked up rather than overwritten with an old name.
+      const courseSnap = await tx.get(courseRef);
+      if (!courseSnap.exists) return;
+      const name = (courseSnap.data() as CourseDoc).name;
+      const enrolments = await tx.getAll(
+        ...group.map((uid) =>
+          db.collection(COLLECTIONS.enrollments).doc(enrollmentId(uid, courseId)),
+        ),
+      );
+      for (const snap of enrolments) {
+        const e = snap.data() as EnrollmentDoc | undefined;
+        if (!snap.exists || !e || e.active !== true) continue;
+        noteInClass(tx, e.studentUid, courseId, name);
+      }
+    });
+  }
+}
+
+/**
  * Change what the class is called and where it meets online. The name is
- * copied to one other place, each of its students' current classes, and goes
- * there in the same transaction; everything else reads it from the class.
+ * copied to one other place, each of its students' current classes. Small
+ * classes write both in one transaction; a class too large for a transaction's
+ * write limit updates the class and queues the copy to students in chunks.
  */
 async function applyCourseEdit(input: EditCourseInput) {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.courses).doc(input.courseId);
-  return db.runTransaction(async (tx) => {
+  const changed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError('not-found', 'No such class.');
     const before = snap.data() as CourseDoc;
     const name = input.name !== undefined && input.name !== before.name ? input.name : undefined;
     const was = before.joinUrl ?? null;
     const linkMoved = input.joinUrl !== undefined && input.joinUrl !== was;
-    if (name === undefined && !linkMoved) return { name, joinLink: undefined };
+    if (name === undefined && !linkMoved) return { name, joinLink: undefined, cleanupTask: null };
     const students = name === undefined ? [] : await studentsInClass(tx, input.courseId);
+    const big = 1 + students.length > TX_WRITES;
+    const cleanupTask = name !== undefined && big ? db.collection(COLLECTIONS.cleanupTasks).doc() : null;
     tx.update(ref, {
       ...(name === undefined ? {} : { name }),
       ...(linkMoved ? { joinUrl: input.joinUrl ?? FieldValue.delete() } : {}),
     });
-    if (name !== undefined) for (const uid of students) noteInClass(tx, uid, input.courseId, name);
+    if (name !== undefined) {
+      if (cleanupTask) tx.set(cleanupTask, { syncCourseName: { courseId: input.courseId } });
+      else for (const uid of students) noteInClass(tx, uid, input.courseId, name);
+    }
     const joinLink = !linkMoved ? undefined : input.joinUrl === null ? 'removed' : was === null ? 'set' : 'changed';
-    return { name, joinLink };
+    return { name, joinLink, cleanupTask };
   });
+  if (changed.cleanupTask) {
+    try {
+      await syncCourseNameToStudents(input.courseId);
+      await changed.cleanupTask.delete();
+    } catch (e) {
+      await reportError(e, { source: 'editCourse:syncCourseName' });
+    }
+  }
+  return { name: changed.name, joinLink: changed.joinLink };
 }
 
 /** A teacher's to change, as well as an admin's: they run the class and its meeting. */
@@ -235,11 +304,51 @@ const CONTENT = [COLLECTIONS.recordings, COLLECTIONS.coursework, COLLECTIONS.han
  * current classes. Their enrolment is deleted rather than ended, since it
  * points at nothing; the removal stays in their history.
  */
+/**
+ * Finish deleting a class's rows and taking it off students' records in
+ * chunks. The class document is already gone, so nothing can be added to it
+ * here; every step is idempotent for the daily cleanup sweep to retry.
+ */
+export async function finishCourseDelete(courseId: string): Promise<void> {
+  const db = getFirestore();
+  const within = (collection: string) => db.collection(collection).where('courseId', '==', courseId);
+  for (;;) {
+    const sessions = await within(COLLECTIONS.sessions).limit(CHUNK).get();
+    if (sessions.empty) break;
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.getAll(...sessions.docs.map((d) => d.ref));
+      for (const snap of fresh) {
+        if (!snap.exists) continue;
+        const s = snap.data() as SessionDoc;
+        if (s.attendanceSubmittedAt !== null || s.recordingId !== null) {
+          throw new HttpsError('failed-precondition', 'A session gained attendance or a recording while its class was being deleted.');
+        }
+        tx.delete(snap.ref);
+      }
+    });
+    if (sessions.size < CHUNK) break;
+  }
+  for (;;) {
+    const enrollments = await within(COLLECTIONS.enrollments).limit(CHUNK).get();
+    if (enrollments.empty) break;
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.getAll(...enrollments.docs.map((d) => d.ref));
+      for (const snap of fresh) {
+        if (!snap.exists) continue;
+        const e = snap.data() as EnrollmentDoc;
+        if (e.active) noteOutOfClass(tx, e.studentUid, courseId);
+        tx.delete(snap.ref);
+      }
+    });
+    if (enrollments.size < CHUNK) break;
+  }
+}
+
 async function deleteCourseRecord(courseId: string): Promise<{ left: string[]; sessions: number }> {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.courses).doc(courseId);
   const within = (collection: string) => db.collection(collection).where('courseId', '==', courseId);
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     if (!(await tx.get(ref)).exists) throw new HttpsError('not-found', 'No such class.');
     const [sessions, enrollments, ...content] = await Promise.all([
       tx.get(within(COLLECTIONS.sessions)),
@@ -256,16 +365,35 @@ async function deleteCourseRecord(courseId: string): Promise<{ left: string[]; s
     const left: string[] = [];
     for (const e of enrollments.docs) {
       const { studentUid, active } = e.data() as EnrollmentDoc;
-      if (active) {
-        left.push(studentUid);
-        noteOutOfClass(tx, studentUid, courseId);
-      }
-      tx.delete(e.ref);
+      if (active) left.push(studentUid);
     }
-    for (const s of sessions.docs) tx.delete(s.ref);
+    // A normal class fits in one transaction; a large one deletes the class
+    // now, blocking additions, and queues the row/student cleanup in chunks.
+    const writes = 1 + sessions.size + enrollments.size + left.length;
+    if (writes <= TX_WRITES) {
+      for (const e of enrollments.docs) {
+        const { studentUid, active } = e.data() as EnrollmentDoc;
+        if (active) noteOutOfClass(tx, studentUid, courseId);
+        tx.delete(e.ref);
+      }
+      for (const s of sessions.docs) tx.delete(s.ref);
+      tx.delete(ref);
+      return { left, sessions: sessions.size, cleanupTask: null };
+    }
     tx.delete(ref);
-    return { left, sessions: sessions.size };
+    const cleanupTask = db.collection(COLLECTIONS.cleanupTasks).doc();
+    tx.set(cleanupTask, { deleteCourse: { courseId } });
+    return { left, sessions: sessions.size, cleanupTask };
   });
+  if (result.cleanupTask) {
+    try {
+      await finishCourseDelete(courseId);
+      await result.cleanupTask.delete();
+    } catch (e) {
+      await reportError(e, { source: 'deleteCourse:finish' });
+    }
+  }
+  return { left: result.left, sessions: result.sessions };
 }
 
 export const deleteCourse = auditedCall('deleteCourse', async (req, audit) => {
@@ -322,32 +450,42 @@ export function validateSetCourseManagers(data: unknown): SetCourseManagersInput
 export async function applyCourseManagers(input: SetCourseManagersInput) {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.courses).doc(input.courseId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'No such class.');
-  const before = (snap.data() as CourseDoc).managerUids ?? [];
+  /*
+   * ONE TRANSACTION over the list as stored, the staff checks, and the write.
+   * The list is replaced whole, so a read then write could clobber a
+   * colleague's concurrent change; and a uid added here must still be active
+   * at commit, not merely when the check read the staff row.
+   */
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'No such class.');
+    const before = (snap.data() as CourseDoc).managerUids ?? [];
 
-  const adding = input.managerUids.filter((uid) => !before.includes(uid));
-  const checks = await Promise.all(adding.map((uid) => db.collection(COLLECTIONS.staffUsers).doc(uid).get()));
-  checks.forEach((snap, i) => {
-    const staff = snap.data() as StaffUserDoc | undefined;
-    if (!snap.exists || staff?.status !== 'active') {
-      throw new HttpsError('failed-precondition', `${adding[i]} is not an active staff member.`);
-    }
+    const adding = input.managerUids.filter((uid) => !before.includes(uid));
+    const checks = await Promise.all(
+      adding.map((uid) => tx.get(db.collection(COLLECTIONS.staffUsers).doc(uid))),
+    );
+    checks.forEach((staffSnap, i) => {
+      const staff = staffSnap.data() as StaffUserDoc | undefined;
+      if (!staffSnap.exists || staff?.status !== 'active') {
+        throw new HttpsError('failed-precondition', `${adding[i]} is not an active staff member.`);
+      }
+    });
+
+    tx.update(ref, { managerUids: input.managerUids });
+    // WHO CAME AND WHO WENT, for the audit row. The row used to say only that
+    // a course's managers changed; when a manager's stale cache refused their
+    // work queue the question was "who was taken off which course when", and
+    // thirty rows could not answer it.
+    const after = new Set(input.managerUids);
+    const was = new Set(before);
+    return {
+      courseId: input.courseId,
+      managerUids: input.managerUids,
+      added: input.managerUids.filter((u) => !was.has(u)),
+      removed: before.filter((u) => !after.has(u)),
+    };
   });
-
-  await ref.update({ managerUids: input.managerUids });
-  // WHO CAME AND WHO WENT, for the audit row. The row used to say only that
-  // a course's managers changed; when a manager's stale cache refused their
-  // work queue the question was "who was taken off which course when", and
-  // thirty rows could not answer it.
-  const after = new Set(input.managerUids);
-  const was = new Set(before);
-  return {
-    courseId: input.courseId,
-    managerUids: input.managerUids,
-    added: input.managerUids.filter((u) => !was.has(u)),
-    removed: before.filter((u) => !after.has(u)),
-  };
 }
 
 export const setCourseManagers = auditedCall('setCourseManagers', async (req, audit) => {

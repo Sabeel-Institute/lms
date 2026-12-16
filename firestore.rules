@@ -705,6 +705,9 @@ service cloud.firestore {
       allow update: if mineC() && completionShape()
         && resource.data.studentUid == request.auth.uid
         && request.resource.data.courseId == resource.data.courseId
+        // An offline write that reconnects after another device wrote a newer
+        // state must not turn the clock back on the ledger.
+        && request.resource.data.updatedAt >= resource.data.get('updatedAt', 0)
         && holdsGrant(request.resource.data.recordingId);
       allow delete: if false;
     }

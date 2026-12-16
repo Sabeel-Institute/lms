@@ -12,7 +12,7 @@ import { Sheet, SheetOption } from './Sheet';
 import { canTakePhoto, pickAttachmentFiles, takePhoto } from '../attachmentFiles';
 import { readPart, sendPart } from '../mediaFiles';
 import type { PickedFile } from '../mediaFileTypes';
-import { finalizeAttachment, getAttachmentUrl, removeAttachment, startAttachmentUpload } from '../coursework';
+import { cancelAttachmentUpload, finalizeAttachment, getAttachmentUrl, removeAttachment, startAttachmentUpload } from '../coursework';
 import { errorText } from '../errors';
 import { openFile } from '../openFile';
 import { useOneAtATime } from '../oneAtATime';
@@ -129,13 +129,24 @@ export function Attachments({
     // The screen has gone: the files after the one cut short are not started.
     if (abort.current.signal.aborted) return;
     setPending((p) => p.map((x) => (x.key === key ? { ...x, waiting: false } : x)));
+    let fileId: string | null = null;
+    let confirmed = false;
     try {
       const start = await startAttachmentUpload({ target, ...item, courseId, name: file.name, sizeBytes: file.sizeBytes });
+      fileId = start.fileId;
+      if (abort.current.signal.aborted) {
+        void cancelAttachmentUpload({ fileId }).catch(() => undefined);
+        return;
+      }
       await sendPart(start.url, await readPart(file, 0, file.sizeBytes), abort.current.signal, start.headers);
       const { file: held } = await finalizeAttachment({ ...item, fileId: start.fileId });
+      confirmed = true;
       onHeld?.((m) => ({ ...m, [held.id]: held }));
       setPending((p) => p.filter((x) => x.key !== key));
     } catch (e) {
+      // A failed or aborted upload leaves a pending record that counts
+      // against the ten-file limit until the sweep; discard it now.
+      if (fileId && !confirmed) void cancelAttachmentUpload({ fileId }).catch(() => undefined);
       if (abort.current.signal.aborted) return;
       setPending((p) => p.map((x) => (x.key === key ? { ...x, error: errorText(e) } : x)));
     }

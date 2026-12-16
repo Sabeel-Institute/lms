@@ -380,6 +380,20 @@ describe('submitting a register', () => {
     await submit('sess', { s2: 'excused' });
     expect(await marks('sess')).toEqual({ s1: 'excused', s2: 'excused' });
   });
+
+  it('after the deadline refuses only excusals that will be recorded', async () => {
+    await seedSession('closed', {
+      dueDate: '2020-01-01',
+      attendance: { s1: 'excused', s2: 'absent' },
+      submitted: true,
+    });
+    // A non-roster excusal falls out of the filter; it must not block the
+    // correction of a roster student's mark on a closed session.
+    await submit('closed', { s1: 'excused', s2: 'present', outsider: 'excused' });
+    expect(await marks('closed')).toEqual({ s1: 'excused', s2: 'present' });
+    // A real new excusal is still refused.
+    await expect(submit('closed', { s2: 'excused' })).rejects.toThrow(/due date has passed/);
+  });
 });
 
 describe('unenrolment', () => {
@@ -585,6 +599,38 @@ describe('unenrolment', () => {
   });
 
   /*
+   * A REMOVAL AND A RETURN A MOMENT APART. The removal commits its flag, then
+   * switches the grants off after it; the return in between rebuilds them from
+   * the register, and the removal's stale batch then wrote `active: false`
+   * over the restored grants.
+   */
+  it('a removal that races coming back leaves the returning student able to play', async () => {
+    await seedSession('sess', { dueDate: '2099-01-01', attendance: { s1: 'excused' }, submitted: true });
+    await seedRecording('r1', 'sess', 'published');
+    await reconcile('sess');
+    expect((await getAssignment('s1', 'r1'))?.active).toBe(true);
+
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let injected = false;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      const result = await original(fn, opts);
+      if (!injected) {
+        injected = true;
+        await applyEnrollmentActive({ studentUid: 's1', courseId, active: true });
+      }
+      return result;
+    });
+    try {
+      await applyEnrollmentActive({ studentUid: 's1', courseId, active: false });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(injected).toBe(true);
+    expect((await getAssignment('s1', 'r1'))?.active).toBe(true);
+  });
+
+  /*
    * WHAT UNENROLMENT PROMISES: the student can no longer open the recording,
    * and it stays that way while ordinary work goes on in the class.
    *
@@ -633,10 +679,7 @@ describe('reconcileAttendanceRecords — the student-visible projection', () => 
     ).data() as AttendanceRecordDoc | undefined;
 
   const project = async (sessionId: string) => {
-    const session = (await db().collection(COLLECTIONS.sessions).doc(ns(sessionId)).get()).data() as
-      | SessionDoc
-      | undefined;
-    await reconcileAttendanceRecords(db(), ns(sessionId), session);
+    await reconcileAttendanceRecords(db(), ns(sessionId));
   };
 
   it('projects EVERY mark, not just the granted ones', async () => {
@@ -740,6 +783,62 @@ describe('reconcileAttendanceRecords — the student-visible projection', () => 
       .where('sessionId', '==', ns('sess'))
       .get();
     expect(all.size).toBe(2);
+  });
+
+  /*
+   * ONE TRANSACTION, READING THE STORED SESSION. Two reconciles of one
+   * session at once — the trigger after a submission and the callable's own
+   * reconcile after clearing — could otherwise each read and write in the
+   * opposite order, restoring a mark the newer call removed. A passed snapshot
+   * could also be stale by the time it ran.
+   */
+  it('reads nothing outside its transaction', async () => {
+    await seedSession('sess', { attendance: { s1: 'excused' }, submitted: true });
+    const outside = [
+      vi.spyOn(Query.prototype, 'get'),
+      vi.spyOn(DocumentReference.prototype, 'get'),
+      vi.spyOn(Firestore.prototype, 'getAll'),
+    ];
+    const transactions = vi.spyOn(Firestore.prototype, 'runTransaction');
+    try {
+      await project('sess');
+      expect(transactions).toHaveBeenCalledTimes(1);
+      for (const read of outside) expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(await mirror('s1', 'sess')).toMatchObject({ status: 'excused' });
+  });
+
+  it('projects the session as stored when its transaction runs', async () => {
+    await seedSession('sess', { attendance: { s1: 'excused' }, submitted: true });
+    const fdb = db();
+    const original = fdb.runTransaction.bind(fdb);
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      await db().collection(COLLECTIONS.sessions).doc(ns('sess')).update({ attendance: { s1: 'present' } });
+      return original(fn, opts);
+    });
+    try {
+      await project('sess');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await mirror('s1', 'sess')).toMatchObject({ status: 'present' });
+  });
+
+  it('writes nothing for rows already as they should be', async () => {
+    await seedSession('sess', { attendance: { s1: 'excused' }, submitted: true });
+    await project('sess');
+    const writes = [
+      vi.spyOn(Transaction.prototype, 'set'),
+      vi.spyOn(Transaction.prototype, 'delete'),
+    ];
+    try {
+      await project('sess');
+      for (const write of writes) expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
 

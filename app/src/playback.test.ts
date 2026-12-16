@@ -15,7 +15,15 @@ import { PROGRESS_WRITE_INTERVAL_MS, SIGNED_URL_TTL_MS, withSitting, type MediaI
  * implementation and Firestore is a network. What is under test is the
  * bookkeeping between them.
  */
-vi.mock('./firebase', () => ({ db: {}, functions: {} }));
+vi.mock('./firebase', () => ({
+  db: {},
+  functions: {},
+  auth: {
+    get currentUser() {
+      return signedInUid ? { uid: signedInUid } : null;
+    },
+  },
+}));
 vi.mock('./sentry', () => ({ captureError: vi.fn() }));
 
 /**
@@ -27,6 +35,8 @@ vi.mock('./sentry', () => ({ captureError: vi.fn() }));
  * are about.
  */
 const device = new Map<string, string>();
+/** The signed-in account, or null once the credential has gone. */
+let signedInUid: string | null = 'stu-1';
 /** When set, the device refuses to store anything: a private window, blocked site data. */
 let storageRefused = false;
 /** When set, the next read of a kept place waits for `finishPlace()`: a slow device. */
@@ -52,9 +62,13 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
       device.delete(k);
     },
     multiRemove: async (keys: string[]) => {
+      if (storageRefused) throw new Error('SecurityError');
       for (const k of keys) device.delete(k);
     },
-    getAllKeys: async () => [...device.keys()],
+    getAllKeys: async () => {
+      if (storageRefused) throw new Error('SecurityError');
+      return [...device.keys()];
+    },
   },
 }));
 
@@ -148,6 +162,8 @@ let holdSet = false;
 let finishSet: (() => void) | null = null;
 /** When set, every transaction is refused the way the rules refuse a lapsed grant. */
 let denySet = false;
+/** When set, every transaction fails as if offline, leaving its journal entry for later. */
+let offlineSet = false;
 /** Each write that landed: a committed transaction. */
 const writes = vi.fn();
 const runTransaction = vi.fn(
@@ -163,6 +179,7 @@ const runTransaction = vi.fn(
       },
     });
     if (denySet) throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+    if (offlineSet) throw Object.assign(new Error('offline'), { code: 'unavailable' });
     if (pending) {
       const { path, value } = pending;
       docs.set(path, value);
@@ -283,6 +300,7 @@ async function load({ killed = false } = {}): Promise<Playback> {
   }
   players.length = 0;
   storageRefused = false;
+  signedInUid = 'stu-1';
   holdLoad = false;
   ioLog = [];
   holdSet = false;
@@ -290,6 +308,7 @@ async function load({ killed = false } = {}): Promise<Playback> {
   holdPlace = false;
   finishPlace = null;
   denySet = false;
+  offlineSet = false;
   getDoc.mockClear();
   runTransaction.mockClear();
   writes.mockClear();
@@ -1345,6 +1364,70 @@ describe('listening with the screen locked', () => {
     expect(runTransaction).not.toHaveBeenCalled();
   });
 
+  /*
+   * THE CREDENTIAL GOES BEFORE THE FINAL WRITE. Sign out, a disabled account,
+   * a revoked session: the transaction is refused for auth, not because the
+   * grant lapsed. The journal record `keepHere` just wrote is the only copy of
+   * that listening, so it must survive for the next sign-in.
+   */
+  it('keeps the journal when the session ends before the final write, and sends it on the next sign-in', async () => {
+    let pb = await load();
+    pb.openPlayback(recording('rec-a'));
+    await flush();
+    pb.playback.play();
+    listen(players[0], 0, 30_000);
+    signedInUid = null;
+    denySet = true;
+    await pb.closePlayback(true);
+    await flush();
+    expect(journalOf('rec-a').reduce((n, e) => n + e.listenedMs, 0)).toBe(30_000);
+
+    pb = await load({ killed: true });
+    await pb.drainProgressJournal('stu-1');
+    expect(docOf('rec-a')?.listenedMs).toBe(30_000);
+  });
+
+  it('keeps the journal when a refusal happens while the window still says open', async () => {
+    const pb = await load();
+    pb.openPlayback(recording('rec-a'));
+    await flush();
+    pb.noteListenOpen('rec-a', true);
+    denySet = true;
+    pb.playback.play();
+    listen(players[0], 0, PROGRESS_WRITE_INTERVAL_MS + 1_000);
+    await flush();
+    // The refusal was not treated as a lapsed grant: the record remains.
+    expect(journalOf('rec-a').reduce((n, e) => n + e.listenedMs, 0)).toBeGreaterThan(0);
+    await pb.closePlayback();
+  });
+
+  /*
+   * A SITTING THIS DEVICE STILL HOLDS UNSENT, WHILE ANOTHER SITTING SAVES.
+   * Recomputing the display from the server row alone dropped the queued
+   * sitting from the percentage on the next successful save.
+   */
+  it('keeps an unsent journal sitting in the shown total after another sitting saves', async () => {
+    const pb = await load();
+    device.set(
+      'sabeel.progressJournal.v2:stu-1_rec-a:old-sit',
+      JSON.stringify({ studentUid: 'stu-1', recordingId: 'rec-a', courseId: 'course-1', sitting: 'old-sit', listenedMs: 60_000, updatedAt: nowMs - 1_000 }),
+    );
+    pb.usePlayback();
+    offlineSet = true;
+    await pb.drainProgressJournal('stu-1');
+    offlineSet = false;
+    pb.openPlayback(recording('rec-a'));
+    await flush();
+    await flush();
+    expect(shown).toMatchObject({ listenedMs: 60_000 });
+    pb.playback.play();
+    listen(players[0], 0, PROGRESS_WRITE_INTERVAL_MS + 1_000);
+    await flush();
+    await flush();
+    expect(shown?.listenedMs).toBeGreaterThanOrEqual(60_000 + PROGRESS_WRITE_INTERVAL_MS);
+    await pb.closePlayback();
+  });
+
   it('a device that refuses to store reports it once, not at every save', async () => {
     const pb = await load();
     const { captureError } = await import('./sentry');
@@ -1352,6 +1435,7 @@ describe('listening with the screen locked', () => {
     storageRefused = true;
     pb.openPlayback(recording('rec-a'));
     await flush();
+    expect(shown).not.toHaveProperty('error', expect.anything());
     pb.playback.play();
     for (let i = 0; i < 5; i += 1) {
       listen(players[0], i * PROGRESS_WRITE_INTERVAL_MS + 1_000, (i + 1) * PROGRESS_WRITE_INTERVAL_MS);

@@ -44,4 +44,37 @@ describe('an MP4’s own facts', () => {
     expect(await of(sample('mp4').subarray(0, 1000))).toBeNull();
     expect(await of(sample('wav'))).toBeNull();
   });
+
+  it('reads a version-1 movie header, including its all-ones unknown duration', async () => {
+    const mvhd = (duration: bigint, timescale = 1000) => {
+      const box = new Uint8Array(8 + 32);
+      const view = new DataView(box.buffer);
+      view.setUint32(0, box.length);
+      box.set([0x6d, 0x76, 0x68, 0x64], 4); // mvhd
+      view.setUint8(8, 1); // version 1; flags zero
+      view.setUint32(28, timescale);
+      view.setBigUint64(32, duration);
+      return box;
+    };
+    const moov = (child: Uint8Array) => {
+      const box = new Uint8Array(8 + child.length);
+      const view = new DataView(box.buffer);
+      view.setUint32(0, box.length);
+      box.set([0x6d, 0x6f, 0x6f, 0x76], 4); // moov
+      box.set(child, 8);
+      return box;
+    };
+    expect((await of(moov(mvhd(90_000n))))?.durationSec).toBe(90);
+    expect((await of(moov(mvhd(0xffffffffffffffffn))))?.durationSec).toBeNull();
+  });
+
+  it('passes a failed bucket read through instead of calling the file malformed', async () => {
+    const bytes = sample('mp4');
+    await expect(
+      mp4Facts(async (first, last) => {
+        if (first === 0) throw new Error('R2: 503 Service Unavailable');
+        return bytes.subarray(first, last + 1);
+      }, bytes.length),
+    ).rejects.toThrow('R2: 503 Service Unavailable');
+  });
 });

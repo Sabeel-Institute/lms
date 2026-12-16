@@ -73,6 +73,7 @@ function toRow(file: PickedFile, i: number): UploadRow {
 export function useUploads(sessionId: string, recording: RecordingRow | null) {
   const [rows, setRows] = useState<UploadRow[] | null>(null);
   const [phase, setPhase] = useState<Phase | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -89,11 +90,14 @@ export function useUploads(sessionId: string, recording: RecordingRow | null) {
   const pick = async () => {
     if (picking.current || running.current) return;
     picking.current = true;
+    setPickError(null);
     try {
       const files = await pickMediaFiles();
       if (!files) return;
       setRows(files.map(toRow));
       setPhase('choosing');
+    } catch (e) {
+      setPickError(errorText(e));
     } finally {
       picking.current = false;
     }
@@ -157,6 +161,7 @@ export function useUploads(sessionId: string, recording: RecordingRow | null) {
   return {
     rows,
     phase,
+    pickError,
     busy: phase === 'running',
     pick,
     run,

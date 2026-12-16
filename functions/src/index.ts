@@ -10,6 +10,7 @@ initializeApp();
 
 export { onUserCreate } from './authTrigger';
 export { beforeSignUp, beforeSignIn } from './signUpGate';
+export { recordFirstSignIn } from './firstSignIn';
 export { setStaffAccess } from './staff';
 export { createStudent, setStudentAccess } from './students';
 export { checkStudentImport, importStudents } from './studentImport';
@@ -40,7 +41,7 @@ export {
   setNotRequired,
 } from './coursework';
 export { createHandout, updateHandout, deleteHandout } from './handouts';
-export { startAttachmentUpload, finalizeAttachment, removeAttachment, getAttachmentUrl } from './attachments';
+export { startAttachmentUpload, cancelAttachmentUpload, finalizeAttachment, removeAttachment, getAttachmentUrl } from './attachments';
 export {
   startRecordingUpload,
   signRecordingUploadParts,

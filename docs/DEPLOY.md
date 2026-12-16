@@ -418,7 +418,9 @@ curl -s -H "Authorization: Bearer $(gcloud auth print-access-token --account fai
 Both `beforeCreate` and `beforeSignIn` must name the deployed functions.
 Without `beforeSignIn`, a password sign-in to a staff account (one that has
 come to have a password) goes through. A blocking function has 7 seconds,
-cold start included, and runs on every sign-in, Google ones too.
+cold start included, and runs on every sign-in, Google ones too, so it does
+no Firestore work; the app records a student's first sign-in afterwards
+through `recordFirstSignIn`.
 
 ### `accountExists` must be LIVE before an APK that calls it ships
 

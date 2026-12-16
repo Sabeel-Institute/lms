@@ -217,16 +217,8 @@ export async function exportStudentWorkbook(
           ),
         )),
       ];
-  const merged = mergeNewestFirst(parts, AUDIT_PAGE);
-  const seen = new Set<string>();
-  const audit = {
-    rows: merged.rows.filter((r) => {
-      if (seen.has(r.id)) return false;
-      seen.add(r.id);
-      return true;
-    }),
-    complete: merged.complete,
-  };
+  const merged = mergeNewestFirst(parts, AUDIT_PAGE, (r) => r.id);
+  const audit = { rows: merged.rows, complete: merged.complete };
   const courseLabel = (id: string) => {
     const d = data.find((x) => x.course.id === id);
     return d ? `${d.course.name} (${d.cohortName})` : null;
