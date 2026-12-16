@@ -31,6 +31,11 @@ export interface EnrollmentInput {
   courseId: string;
 }
 
+export interface EnrollOptions {
+  /** Refuse a course that is no longer running (the create-student form and an import). */
+  requireRunning?: boolean;
+}
+
 export function validateEnrollment(data: unknown): EnrollmentInput {
   const d = data as { studentUid?: unknown; courseId?: unknown } | null;
   if (typeof d?.studentUid !== 'string' || !d.studentUid) {
@@ -55,7 +60,7 @@ export function validateEnrollment(data: unknown): EnrollmentInput {
  * are the exception — the class's current work, independent of the register —
  * so the student gets every posted one not yet past its due date.
  */
-export async function createEnrollmentRecord(callerUid: string, input: EnrollmentInput) {
+export async function createEnrollmentRecord(callerUid: string, input: EnrollmentInput, options: EnrollOptions = {}) {
   const db = getFirestore();
 
   const id = enrollmentId(input.studentUid, input.courseId);
@@ -82,6 +87,9 @@ export async function createEnrollmentRecord(callerUid: string, input: Enrollmen
     if (!studentSnap.exists) throw new HttpsError('not-found', 'No such student.');
     assertEnrollable(studentSnap.data() as StudentDoc);
     const course = courseSnap.data() as CourseDoc;
+    if (options.requireRunning && !course.effectiveActive) {
+      throw new HttpsError('failed-precondition', `${course.name} is archived. Choose the classes again.`);
+    }
     if (existing.exists && (existing.data() as EnrollmentDoc).active) {
       throw new HttpsError('already-exists', 'That student is already in this course.');
     }
@@ -124,9 +132,9 @@ export async function createEnrollmentRecord(callerUid: string, input: Enrollmen
  * or assignments, and trying again was refused as "already in this course":
  * nothing would ever give them. Both follow-ups are safe to run again.
  */
-export async function enrol(callerUid: string, input: EnrollmentInput) {
+export async function enrol(callerUid: string, input: EnrollmentInput, options: EnrollOptions = {}) {
   try {
-    return await createEnrollmentRecord(callerUid, input);
+    return await createEnrollmentRecord(callerUid, input, options);
   } catch (e) {
     if (e instanceof HttpsError && e.code === 'already-exists') {
       await reconcileCourseAssignments(getFirestore(), input.courseId);

@@ -19,7 +19,7 @@ import {
   submissionId,
   todayInZone,
   workState,
-  type AttachmentMap,
+  type AttachmentFile,
   type CourseDoc,
   type CourseworkDoc,
   type CourseworkGrading,
@@ -37,9 +37,18 @@ import { auditedCall } from './audited';
 import { reportedCall } from './reported';
 import { PUSH_SECRETS } from './messaging';
 import { isAdminCaller, requireCourseScope, requireStudent } from './guards';
+import { reportError } from './sentry';
 import { MEDIA_WRITE_SECRETS, deleteObject } from './mediaStore';
 import { notifyDueDateMoved, notifyPosted, notifyReturned } from './notifyCoursework';
-import { adoptHeldFiles, isSameForm, letGo, reservedFormOf, type ReservedForm } from './attachments';
+import {
+  adoptHeldFiles,
+  clearQueuedFiles,
+  isSameForm,
+  letGo,
+  queuedDeletionRecord,
+  reservedFormOf,
+  type ReservedForm,
+} from './attachments';
 
 /**
  * Assignments: a teacher posts work to a whole class, each student hands in a
@@ -264,17 +273,29 @@ export async function deactivateStudentCoursework(courseId: string, studentUid: 
  */
 export async function createCourseworkRecord(callerUid: string, courseId: string, fields: CourseworkFields, form?: ReservedForm) {
   const ref = form ? cwRef(form.id) : db().collection(COLLECTIONS.coursework).doc();
+  let created = false;
   await db().runTransaction(async (tx) => {
+    created = false;
     const [existing, courseSnap] = await tx.getAll(ref, db().collection(COLLECTIONS.courses).doc(courseId));
-    if (existing.exists) {
-      const cw = existing.data() as CourseworkDoc;
-      if (cw.status !== 'draft' || !isSameForm(cw, form, callerUid)) throw new HttpsError('already-exists', 'That assignment is already saved.');
-      tx.update(ref, { ...fields, updatedAt: Date.now() });
-      return;
-    }
     if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
     const course = courseSnap.data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+    if (existing.exists) {
+      const cw = existing.data() as CourseworkDoc;
+      if (cw.status !== 'draft' || !isSameForm(cw, form, callerUid, courseId)) {
+        throw new HttpsError('already-exists', 'That assignment is already saved.');
+      }
+      const same =
+        cw.title === fields.title &&
+        cw.instructions === fields.instructions &&
+        cw.dueDate === fields.dueDate &&
+        cw.lateUntil === fields.lateUntil &&
+        JSON.stringify(cw.grading) === JSON.stringify(fields.grading);
+      if (!same) {
+        throw new HttpsError('failed-precondition', 'That assignment is already saved, and has changed since this form saved it. Open it again to see it.');
+      }
+      return;
+    }
     const held = await adoptHeldFiles(tx, { kind: 'coursework', id: ref.id }, form, callerUid, courseId);
     const now = Date.now();
     const doc: CourseworkDoc = {
@@ -293,20 +314,27 @@ export async function createCourseworkRecord(callerUid: string, courseId: string
     };
     tx.set(ref, doc);
     held.taken(tx);
+    created = true;
   });
-  return { id: ref.id };
+  return { id: ref.id, created };
 }
 
 export const createCoursework = auditedCall('createCoursework', async (req, audit) => {
   const d = (req.data ?? {}) as Record<string, unknown>;
   const courseId = idOf(d.courseId, 'courseId');
   const uid = await requireCourseScope(req, courseId);
-  const fields = validateCourseworkFields(d, today());
+  const form = reservedFormOf(d);
+  // A lost-answer replay may arrive after the draft's due date has passed; the
+  // same form's stored draft is what its unchanged dates are held against.
+  const existing = form ? ((await cwRef(form.id).get()).data() as CourseworkDoc | undefined) : undefined;
+  const current = existing && existing.createdBy === uid && existing.courseId === courseId ? existing : undefined;
+  const fields = validateCourseworkFields(d, today(), current);
   audit.courseId = courseId;
-  const res = await createCourseworkRecord(uid, courseId, fields, reservedFormOf(d));
+  const res = await createCourseworkRecord(uid, courseId, fields, form);
   audit.targets = { courseworkId: res.id };
   audit.detail = { title: fields.title, dueDate: fields.dueDate };
-  return res;
+  audit.noop = !res.created;
+  return { id: res.id };
 });
 
 // ------------------------------------------------------------------ post --
@@ -422,7 +450,8 @@ export async function updateCourseworkRecord(id: string, d: Record<string, unkno
     const snap = await tx.get(cwRef(id));
     if (!snap.exists) throw new HttpsError('not-found', 'No such assignment.');
     const current = snap.data() as CourseworkDoc;
-    if (expected && Object.entries(expected).some(([k, v]) => canonical(current[k as keyof CourseworkFields]) !== canonical(v))) {
+    const alreadySaved = FIELD_NAMES.every((k) => canonical(fields[k]) === canonical(current[k]));
+    if (!alreadySaved && expected && Object.entries(expected).some(([k, v]) => canonical(current[k as keyof CourseworkFields]) !== canonical(v))) {
       throw new HttpsError(
         'failed-precondition',
         'Someone else changed this assignment while you were editing it. Your changes are not saved; open it again to see theirs.',
@@ -586,6 +615,13 @@ export const reopenCoursework = auditedCall('reopenCoursework', async (req, audi
  * would hold it, not of the assignment's current shape — the same discipline
  * as `hasRecordingHistory`.
  */
+const isStarted = (sub: SubmissionDoc) =>
+  sub.state !== 'open' ||
+  sub.notRequired !== null ||
+  sub.moreTime !== null ||
+  sub.attempts.length > 0 ||
+  Object.keys(sub.files ?? {}).length > 0;
+
 async function hasStudentWork(id: string): Promise<boolean> {
   const any = async (collection: string) =>
     !(await db().collection(collection).where('courseworkId', '==', id).limit(1).get()).empty;
@@ -593,15 +629,76 @@ async function hasStudentWork(id: string): Promise<boolean> {
     return true;
   }
   const subs = await db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id).get();
-  return subs.docs.some((s) => {
-    const sub = s.data() as SubmissionDoc;
-    return sub.state !== 'open' || sub.notRequired !== null || sub.moreTime !== null || sub.attempts.length > 0;
-  });
+  return subs.docs.some((s) => isStarted(s.data() as SubmissionDoc));
 }
 
-/** Every stored file an assignment and its students' work point at. */
-function filesOf(...maps: AttachmentMap[]): string[] {
-  return maps.flatMap((m) => Object.values(m).map((f) => f.storageKey));
+async function hasStudentWorkIn(tx: FirebaseFirestore.Transaction, id: string): Promise<boolean> {
+  const any = async (collection: string) =>
+    !(await tx.get(db().collection(collection).where('courseworkId', '==', id).limit(1))).empty;
+  if ((await any(COLLECTIONS.drafts)) || (await any(COLLECTIONS.submissionEvents)) || (await any(COLLECTIONS.grades))) {
+    return true;
+  }
+  const subs = await tx.get(db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id));
+  return subs.docs.some((s) => isStarted(s.data() as SubmissionDoc));
+}
+
+function refuseManagerDelete(): never {
+  throw new HttpsError(
+    'permission-denied',
+    'Students have started this assignment, so only an admin can delete it. Close it instead to keep the record.',
+  );
+}
+
+/** One transaction: manager delete succeeds only while no student has started, and deletes nothing otherwise. */
+async function deleteCourseworkAsManager(id: string, cw: CourseworkDoc) {
+  if (await hasStudentWork(id)) refuseManagerDelete();
+  const owned = new Map<string, AttachmentFile>();
+  const clearQueued = async () => clearQueuedFiles([...owned.values()]);
+  const clearOrphan = async (ref: FirebaseFirestore.DocumentReference) => {
+    const files = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return [] as AttachmentFile[];
+      const data = snap.data() as Partial<SubmissionDoc> & Partial<DraftDoc>;
+      const found = new Map<string, AttachmentFile>();
+      for (const f of [...(data.files ? Object.values(data.files) : []), ...(data.attempts ?? []).flatMap((a) => Object.values(a.files))]) {
+        found.set(f.id, f);
+      }
+      tx.delete(ref);
+      for (const f of found.values()) {
+        tx.set(db().collection(COLLECTIONS.attachmentUploads).doc(f.id), queuedDeletionRecord(cw.courseId, f));
+      }
+      return [...found.values()];
+    });
+    for (const f of files) owned.set(f.id, f);
+  };
+  let finalFiles: AttachmentFile[] = [];
+  const clear = await db().runTransaction(async (tx) => {
+    finalFiles = [];
+    const snap = await tx.get(cwRef(id));
+    if (!snap.exists) return null;
+    if (await hasStudentWorkIn(tx, id)) refuseManagerDelete();
+    const openSubs = await tx.get(db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id));
+    const now = snap.data() as CourseworkDoc;
+    finalFiles = Object.values(now.files ?? {});
+    for (const s of openSubs.docs) tx.delete(s.ref);
+    tx.delete(cwRef(id));
+    return letGo(tx, now.courseId, finalFiles);
+  });
+  if (clear) await clear();
+  // Any student document that slipped in alongside the commit is an orphan of
+  // the assignment just removed; clean it without refusing after the fact.
+  const lateSubs = await db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id).get();
+  for (const d of lateSubs.docs) await clearOrphan(d.ref);
+  const lateDrafts = await db().collection(COLLECTIONS.drafts).where('courseworkId', '==', id).get();
+  for (const d of lateDrafts.docs) await clearOrphan(d.ref);
+  const lateNoFiles: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  for (const collection of [COLLECTIONS.grades, COLLECTIONS.submissionEvents]) {
+    const snap = await db().collection(collection).where('courseworkId', '==', id).get();
+    lateNoFiles.push(...snap.docs);
+  }
+  await inBatches(lateNoFiles, (batch, d) => batch.delete(d.ref));
+  await clearQueued();
+  return { id, title: cw.title, files: owned.size + finalFiles.length };
 }
 
 /**
@@ -609,50 +706,98 @@ function filesOf(...maps: AttachmentMap[]): string[] {
  * one no student has started — posted by mistake, say. Once any student has,
  * only an admin may, because it destroys students' work; checked before
  * anything is touched, so a refused delete destroys nothing.
+ *
+ * The RECORDS go atomically with a cleanup record for every file, and the bytes
+ * are then deleted or left for the daily sweep. Deleting the bytes first could
+ * not keep its promise across more than one file: a store failure part-way left
+ * the assignment and its students' work pointing at some files that were gone.
  */
 export async function deleteCourseworkRecord(id: string, asAdmin: boolean) {
   const cw = await readCoursework(id);
-  if (!asAdmin && (await hasStudentWork(id))) {
-    throw new HttpsError(
-      'permission-denied',
-      'Students have started this assignment, so only an admin can delete it. Close it instead to keep the record.',
-    );
-  }
-  const keys: string[] = filesOf(cw.files);
-  const records: FirebaseFirestore.QueryDocumentSnapshot[] = [];
-  for (const collection of [
-    COLLECTIONS.submissions,
-    COLLECTIONS.drafts,
-    COLLECTIONS.grades,
-    COLLECTIONS.submissionEvents,
-    COLLECTIONS.attachmentUploads,
-  ]) {
+  if (!asAdmin) return deleteCourseworkAsManager(id, cw);
+  const owned = new Map<string, AttachmentFile>();
+  const looseKeys = new Set<string>();
+  const clearQueued = async () => clearQueuedFiles([...owned.values()]);
+  /** Delete one student document in a transaction, queuing its current files in the same commit. */
+  const takeStudentDoc = async (ref: FirebaseFirestore.DocumentReference) => {
+    const files = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return [] as AttachmentFile[];
+      const data = snap.data() as Partial<SubmissionDoc> & Partial<DraftDoc>;
+      const found = new Map<string, AttachmentFile>();
+      for (const f of [...(data.files ? Object.values(data.files) : []), ...(data.attempts ?? []).flatMap((a) => Object.values(a.files))]) {
+        found.set(f.id, f);
+      }
+      tx.delete(ref);
+      for (const f of found.values()) {
+        tx.set(db().collection(COLLECTIONS.attachmentUploads).doc(f.id), queuedDeletionRecord(cw.courseId, f));
+      }
+      return [...found.values()];
+    });
+    for (const f of files) owned.set(f.id, f);
+  };
+
+  // SUBMISSIONS FIRST, each in its own transaction: a hand-in or file
+  // confirmation racing this delete either commits before it (and the retry
+  // sees and queues the new files) or is refused because the submission is
+  // gone. Once every submission is gone no new draft can be made, so drafts
+  // go next, the same way.
+  const submissions = await db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id).get();
+  for (const d of submissions.docs) await takeStudentDoc(d.ref);
+  const drafts = await db().collection(COLLECTIONS.drafts).where('courseworkId', '==', id).get();
+  for (const d of drafts.docs) await takeStudentDoc(d.ref);
+  // Grades and history hold no files; they go in batches.
+  const noFiles: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  for (const collection of [COLLECTIONS.grades, COLLECTIONS.submissionEvents]) {
     const snap = await db().collection(collection).where('courseworkId', '==', id).get();
-    for (const d of snap.docs) {
-      const data = d.data() as Partial<SubmissionDoc> & { storageKey?: string };
-      if (data.files) keys.push(...filesOf(data.files));
-      // A file still on its way in.
-      if (data.storageKey) keys.push(data.storageKey);
-      for (const a of data.attempts ?? []) keys.push(...filesOf(a.files));
-    }
-    // A FILE ON ITS WAY KEEPS ITS RECORD: its link stays good for half an
-    // hour, so its bytes can land after this, and the daily sweep, which
-    // finds them by the record, deletes them then. Confirming it is refused.
-    if (collection !== COLLECTIONS.attachmentUploads) records.push(...snap.docs);
+    noFiles.push(...snap.docs);
   }
-  // THE BYTES FIRST: refused by the store, nothing is destroyed and the delete
-  // can simply be tried again. Records first, a store failure left the work,
-  // grades and history gone, an empty assignment, and nothing in the audit.
-  await Promise.all(keys.map((k) => deleteObject(k)));
-  await inBatches(records, (batch, d) => batch.delete(d.ref));
-  // A teacher's file confirmed since the files were read goes with it.
+  await inBatches(noFiles, (batch, d) => batch.delete(d.ref));
+  // A file still on its way keeps its record for the sweep: its link stays
+  // good for half an hour, so its bytes can land after this.
+  const uploads = await db().collection(COLLECTIONS.attachmentUploads).where('courseworkId', '==', id).get();
+  for (const d of uploads.docs) {
+    const up = d.data() as { storageKey?: string; held?: unknown };
+    if (up.held || !up.storageKey) continue;
+    looseKeys.add(up.storageKey);
+  }
+  // The assignment's own files, including one confirmed since they were read,
+  // are queued in the same transaction that removes the assignment.
+  let finalFiles: AttachmentFile[] = [];
   const clear = await db().runTransaction(async (tx) => {
-    const now = (await tx.get(cwRef(id))).data() as CourseworkDoc | undefined;
+    finalFiles = [];
+    const snap = await tx.get(cwRef(id));
+    if (!snap.exists) return null;
+    const now = snap.data() as CourseworkDoc;
+    finalFiles = Object.values(now.files ?? {});
     tx.delete(cwRef(id));
-    return letGo(tx, cw.courseId, Object.values(now?.files ?? {}).filter((f) => !keys.includes(f.storageKey)));
+    return letGo(tx, now.courseId, finalFiles);
   });
-  await clear();
-  return { id, title: cw.title, files: keys.length };
+  if (clear) await clear();
+  // A post or class join that committed between the first read and the
+  // transaction made a new submission: the coursework is gone now, so no more
+  // can be made — clear any that landed meanwhile, queuing their files too.
+  const lateSubmissions = await db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id).get();
+  for (const d of lateSubmissions.docs) await takeStudentDoc(d.ref);
+  const lateDrafts = await db().collection(COLLECTIONS.drafts).where('courseworkId', '==', id).get();
+  for (const d of lateDrafts.docs) await takeStudentDoc(d.ref);
+  const lateNoFiles: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  for (const collection of [COLLECTIONS.grades, COLLECTIONS.submissionEvents]) {
+    const snap = await db().collection(collection).where('courseworkId', '==', id).get();
+    lateNoFiles.push(...snap.docs);
+  }
+  await inBatches(lateNoFiles, (batch, d) => batch.delete(d.ref));
+  await clearQueued();
+  const handledKeys = new Set([...owned.values(), ...finalFiles].map((f) => f.storageKey));
+  const loose = [...looseKeys].filter((key) => !handledKeys.has(key));
+  for (const key of loose) {
+    try {
+      await deleteObject(key);
+    } catch (e) {
+      await reportError(e, { source: 'deleteCourseworkRecord' });
+    }
+  }
+  return { id, title: cw.title, files: owned.size + finalFiles.length + loose.length };
 }
 
 export const deleteCoursework = auditedCall(

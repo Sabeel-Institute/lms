@@ -19,6 +19,7 @@ import { sample } from '../mediaSamples';
 import { mediaFixture } from '../mediaFixtures';
 import {
   applyDeleteRecording,
+  sweepCleanupTasks,
   applyMediaEdit,
   applyRecordingStatus,
   removeMedia,
@@ -438,6 +439,16 @@ describe('applyDeleteRecording', () => {
     expect(await depCount(id)).toBe(0);
     expect((await given.get()).exists).toBe(false);
     expect((await session(sessionId)).recordingId).toBeNull(); // session freed for a new recording
+  });
+
+  it('finishes leftover dependents from the cleanup task on the daily sweep', async () => {
+    const { id } = await newDraft();
+    await seedDeps(id);
+    const task = getFirestore().collection(COLLECTIONS.cleanupTasks).doc();
+    await task.set({ recordingId: id });
+    expect(await sweepCleanupTasks()).toBeGreaterThanOrEqual(1);
+    expect(await depCount(id)).toBe(0);
+    expect((await task.get()).exists).toBe(false);
   });
 
   /*

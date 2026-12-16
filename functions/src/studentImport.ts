@@ -20,7 +20,7 @@ import {
 import { auditedCall, recordAudit } from './audited';
 import { enrol } from './enrollments';
 import { requireCourseScope, requireStaff } from './guards';
-import { sendLinkTo } from './passwordLinks';
+import { sendLinkToUid } from './passwordLinks';
 import { reportedCall } from './reported';
 import { reportError } from './sentry';
 import { createStudentAccount, validateCourseIds } from './students';
@@ -166,7 +166,7 @@ async function importOne(req: CallableRequest, callerUid: string, s: ImportStude
     // The email before the classes: an account that exists has its link even
     // if a class then refuses, and running it again sends no second one.
     if (out.created) {
-      const mail = await sendLinkTo(await getAuth().getUser(uid));
+      const mail = await sendLinkToUid(uid);
       out.emailSent = mail.status !== 'failed';
       if (mail.status === 'failed') await reportError(new Error(`Set-password link for ${uid} not sent: ${mail.error}`), { source: 'importStudents' });
       await recordAudit(req, {
@@ -178,7 +178,7 @@ async function importOne(req: CallableRequest, callerUid: string, s: ImportStude
     }
     for (const courseId of courseIds) {
       try {
-        const made = await enrol(callerUid, { studentUid: uid, courseId });
+        const made = await enrol(callerUid, { studentUid: uid, courseId }, { requireRunning: true });
         out.enrolled.push(courseId);
         await recordAudit(req, {
           action: 'createEnrollment',

@@ -45,6 +45,31 @@ export async function runImport(
 }
 
 /**
+ * What Try again sees when the batch before it committed on the server but
+ * its answer was lost: those rows now look like accounts that were already
+ * there, so their creation and chosen classes are read from what the form knew
+ * before it sent them. The email outcome stays null, which the results screen
+ * reports as unconfirmed rather than as a failure.
+ */
+export function reconcileLostAnswer(
+  now: readonly ImportResult[],
+  before: readonly ImportResult[],
+  freshEmails: ReadonlySet<string>,
+  courseIds: readonly string[],
+): ImportResult[] {
+  const seen = new Set(before.map((r) => cleanEmail(r.email)));
+  return now.map((r) => {
+    const email = cleanEmail(r.email);
+    if (!freshEmails.has(email) || seen.has(email) || r.created || r.problem !== null) return r;
+    return {
+      ...r,
+      created: true,
+      enrolled: [...new Set([...r.enrolled, ...courseIds])],
+    };
+  });
+}
+
+/**
  * What two runs of one import did between them. The second finds the first's
  * accounts already there and says nothing of their emails, so an email that
  * did not go would be forgotten by pressing Try again.

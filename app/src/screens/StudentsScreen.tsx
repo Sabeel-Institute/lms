@@ -21,7 +21,7 @@ import { createStudent, useStudentsState, type StudentRow } from '../students';
 
 const NO_STUDENTS: StudentRow[] = [];
 import { CoursePicker } from '../components/CoursePicker';
-import { useCourseOptions } from '../courseOptions';
+import { useCourseChoice } from '../courseOptions';
 import { classNames, matchesName, passesFilters, type StudentFilter } from '../people';
 import { CAN_CREATE_ACCOUNTS } from '../accountCreation';
 import { getTheme, spacing } from '../theme';
@@ -198,10 +198,9 @@ function AddStudent({
   onCreated: (message: string) => void;
 }) {
   const close = useAddAction();
-  const courseOptions = useCourseOptions(isAdmin, uid);
+  const courses = useCourseChoice(isAdmin, uid);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
-  const [courseIds, setCourseIds] = useState<ReadonlySet<string>>(() => new Set());
   const { active, run } = useOneAtATime();
   const busy = active !== null;
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +219,7 @@ function AddStudent({
         const { emailSent } = await createStudent({
           displayName: displayName.trim(),
           email: address.toLowerCase(),
-          courseIds: [...courseIds],
+          courseIds: courses.ids,
         });
         onCreated(
           emailSent
@@ -229,7 +228,7 @@ function AddStudent({
         );
         setDisplayName('');
         setEmail('');
-        setCourseIds(new Set());
+        courses.set([]);
         close();
       } catch (e) {
         setError(errorText(e));
@@ -254,10 +253,10 @@ function AddStudent({
         keyboardType="email-address"
         placeholder="student@example.com"
       />
-      {courseOptions.length > 0 ? (
+      {courses.options.length > 0 || courses.lost ? (
         <View style={styles.picker}>
-          <Text style={styles.pickerLabel}>Enrol in courses (optional)</Text>
-          <CoursePicker options={courseOptions} chosen={courseIds} onChange={setCourseIds} />
+          {courses.options.length > 0 ? <Text style={styles.pickerLabel}>Enrol in courses (optional)</Text> : null}
+          <CoursePicker choice={courses} />
         </View>
       ) : null}
       <Button

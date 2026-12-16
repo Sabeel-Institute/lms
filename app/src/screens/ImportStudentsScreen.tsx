@@ -19,11 +19,20 @@ import { Button, Card, Empty, IconButton, Notice, Row, Screen, SectionTitle, inp
 import { Select } from '../components/Select';
 import { useLeaveGuard } from '../components/LeaveGuard';
 import { CoursePicker } from '../components/CoursePicker';
-import { useCourseOptions } from '../courseOptions';
+import { useCourseChoice } from '../courseOptions';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
 import { pickSheet } from '../sheetFile';
-import { checkStudentImport, importStudentsFor, mergeResults, planImport, runImport, type ImportPlan, type NameChoice } from '../studentImport';
+import {
+  checkStudentImport,
+  importStudentsFor,
+  mergeResults,
+  planImport,
+  reconcileLostAnswer,
+  runImport,
+  type ImportPlan,
+  type NameChoice,
+} from '../studentImport';
 import { getTheme, spacing } from '../theme';
 
 const t = getTheme();
@@ -42,17 +51,20 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [choices, setChoices] = useState<ReadonlyMap<number, NameChoice>>(() => new Map());
-  const [courseIds, setCourseIds] = useState<ReadonlySet<string>>(() => new Set());
   /** What every run of this import has done so far; null before the first. */
   const [results, setResults] = useState<ImportResult[] | null>(null);
-  /** The run on screen, how far it is of how many; null on the steps before it. */
-  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+  /** The run on screen: how far it is, of how many, into which courses; null on the steps before it. */
+  const [progress, setProgress] = useState<{ done: number; of: number; courseIds: string[] } | null>(null);
+  /**
+   * The names of the courses runs have used, as they were when first asked
+   * for: an archived course leaves the form's list, and a retained result
+   * (Try again, Change the import) must still show the name, never its id.
+   */
+  const [courseNames, setCourseNames] = useState<Record<string, string>>({});
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { active, run } = useOneAtATime();
-  const courseOptions = useCourseOptions(isAdmin, uid);
-  // A course archived since it was ticked has left the list, and the choice.
-  const joining = courseOptions.filter((c) => courseIds.has(c.id)).map((c) => c.id);
+  const courses = useCourseChoice(isAdmin, uid);
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
@@ -105,6 +117,8 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
       setPlan(null);
       setResults(null);
       setProgress(null);
+      setCourseNames({});
+      courses.set([]);
       setFinished(false);
     });
 
@@ -124,21 +138,54 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   const shouted = rows.filter((r) => isShouted(r.name));
   const toSend = plan ? importStudentsFor(plan, choices) : null;
 
-  const start = () =>
+  /** Asks the server about every address. After a run too: who has an account, and under what name, is what it changed. */
+  const check = (then?: () => void) =>
+    act('check', async () => {
+      const accounts = await checkStudentImport(good.map((r) => cleanEmail(r.email)));
+      setPlan(planImport(good, accounts));
+      setChoices(new Map());
+      then?.();
+    });
+
+  /**
+   * INTO THE COURSES GIVEN, which Try again takes from the run it repeats: one
+   * archived meanwhile has left the form's choice, and read from there the
+   * rest were imported into no course at all. Repeated, it is refused again.
+   * The names are kept across runs for the same reason: the summary must not
+   * show a course's document id once the course has left the list, however
+   * many runs or Change the import steps the results have passed through.
+   */
+  const start = (courseIds: string[], retrying = false) =>
     act('import', async () => {
       if (!toSend) return;
-      const before = results ?? [];
-      setProgress({ done: 0, of: toSend.length });
+      // Outcomes belong to the rows this import still lists: a row removed or
+      // changed by Change the import cannot keep an old problem alive for ever.
+      const wanted = new Set(toSend.map((s) => cleanEmail(s.email)));
+      const before = (results ?? []).filter((r) => wanted.has(cleanEmail(r.email)));
+      if (results && before.length !== results.length) setResults(before);
+      const names = { ...courseNames };
+      for (const id of courseIds) {
+        if (names[id]) continue;
+        const c = courses.options.find((x) => x.id === id);
+        if (c) names[id] = `${c.name} (${c.cohortName})`;
+      }
+      setCourseNames(names);
+      const freshEmails = new Set((plan?.fresh ?? []).map((r) => cleanEmail(r.email)));
+      let latest = before;
+      setProgress({ done: Math.min(before.length, toSend.length), of: toSend.length, courseIds });
       await runImport(
         toSend,
-        joining,
+        courseIds,
         (now) => {
-          setResults(mergeResults(before, now));
-          setProgress({ done: now.length, of: toSend.length });
+          latest = mergeResults(before, retrying ? reconcileLostAnswer(now, before, freshEmails, courseIds) : now);
+          setResults(latest);
+          setProgress({ done: Math.min(latest.length, toSend.length), of: toSend.length, courseIds });
         },
         () => gone.current,
       );
-      setFinished(true);
+      // A row the server could not finish keeps the list open for Try again or
+      // Change the import; Done is only for a run with nothing left to put right.
+      setFinished(!latest.some((r) => r.problem !== null));
     });
 
   return (
@@ -154,10 +201,8 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
           results={results ?? []}
           progress={progress}
           running={active === 'import'}
-          courseName={(id) => {
-            const c = courseOptions.find((x) => x.id === id);
-            return c ? `${c.name} (${c.cohortName})` : id;
-          }}
+          finished={finished}
+          courseName={(id) => courseNames[id] ?? id}
         />
       ) : file === null ? (
         <Card>
@@ -183,6 +228,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
                 label={`Fix the capitals in ${shouted.length} ${shouted.length === 1 ? 'name' : 'names'}`}
                 variant="quiet"
                 hug
+                disabled={active !== null}
                 onPress={() => setRows((all) => all.map((r) => (isShouted(r.name) ? { ...r, name: titleCaseName(r.name) } : r)))}
               />
             </View>
@@ -194,6 +240,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
                 key={r.line}
                 row={r}
                 problem={problems.get(r.line) ?? null}
+                busy={active !== null}
                 onChange={(next) => setRows((all) => all.map((x) => (x.line === r.line ? next : x)))}
                 onRemove={() => setRows((all) => all.filter((x) => x.line !== r.line))}
               />
@@ -204,13 +251,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
             label={`Continue with ${students(good.length)}`}
             busy={active === 'check'}
             disabled={good.length === 0}
-            onPress={() =>
-              act('check', async () => {
-                const accounts = await checkStudentImport(good.map((r) => cleanEmail(r.email)));
-                setPlan(planImport(good, accounts));
-                setChoices(new Map());
-              })
-            }
+            onPress={() => check()}
           />
         </>
       ) : (
@@ -234,20 +275,23 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
           </Card>
 
           {plan.renames.length > 0 ? (
-            <Renames renames={plan.renames} choices={choices} onChange={setChoices} />
+            <Renames renames={plan.renames} choices={choices} onChange={setChoices} busy={active !== null} />
           ) : null}
 
           <SectionTitle>Enrol them in</SectionTitle>
           <Card>
-            {courseOptions.length === 0 ? (
-              <Empty>No course is running that you can enrol into.</Empty>
+            {courses.options.length === 0 ? (
+              <>
+                <Empty>No course is running that you can enrol into.</Empty>
+                {courses.lost ? <CoursePicker choice={courses} /> : null}
+              </>
             ) : (
               <>
-                <CoursePicker options={courseOptions} chosen={courseIds} onChange={setCourseIds} />
+                <CoursePicker choice={courses} />
                 <Text style={styles.meta}>
-                  {joining.length === 0
+                  {courses.ids.length === 0
                     ? 'None chosen: they get accounts and no course.'
-                    : `All of them join ${joining.length === 1 ? 'this course' : `these ${joining.length} courses`}. Anyone already in one stays in it.`}
+                    : `All of them join ${courses.ids.length === 1 ? 'this course' : `these ${courses.ids.length} courses`}. Anyone already in one stays in it.`}
                 </Text>
               </>
             )}
@@ -260,7 +304,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
               label={`Import ${students(toSend?.length ?? good.length - plan.refused.length)}`}
               busy={active === 'import'}
               disabled={toSend === null || toSend.length === 0}
-              onPress={start}
+              onPress={() => start(courses.ids)}
             />
             <Button testID="import-back" label="Back to the list" variant="quiet" disabled={active !== null} onPress={() => setPlan(null)} />
           </Row>
@@ -273,10 +317,10 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
             <Button testID="import-done" label="Done" onPress={onDone} />
           ) : (
             <>
-              <Button testID="import-resume" label="Try again" onPress={start} />
+              <Button testID="import-resume" label="Try again" onPress={() => start(progress.courseIds, true)} />
               {/* What the server refused, a course archived meanwhile say, is
                   put right there; trying again would only be refused again. */}
-              <Button testID="import-change" label="Change the import" variant="quiet" onPress={() => setProgress(null)} />
+              <Button testID="import-change" label="Change the import" variant="quiet" busy={active === 'check'} onPress={() => check(() => setProgress(null))} />
             </>
           )}
         </Row>
@@ -324,7 +368,8 @@ function Columns({
         label={two ? 'First name column' : 'Full name column'}
         value={two ? String(first) : columns.name === null ? '' : String(columns.name)}
         options={[none, ...single]}
-        onChange={(v) => v && onChange({ ...columns, name: two ? [Number(v), last] : Number(v) })}
+        disabled={busy}
+        onChange={(v) => onChange({ ...columns, name: v === '' ? null : two ? [Number(v), last] : Number(v) })}
       />
       {two ? (
         <>
@@ -334,6 +379,7 @@ function Columns({
             label="Last name column"
             value={String(last)}
             options={single}
+            disabled={busy}
             onChange={(v) => onChange({ ...columns, name: [first, Number(v)] })}
           />
         </>
@@ -345,12 +391,17 @@ function Columns({
             label={two ? 'The full name is in one column' : 'The name is in two columns'}
             variant="quiet"
             hug
-            onPress={() =>
-              onChange({
-                ...columns,
-                name: two ? first : [Number(columns.name ?? 0), Math.min(Number(columns.name ?? 0) + 1, headers.length - 1)],
-              })
-            }
+            disabled={busy}
+            onPress={() => {
+              if (two) {
+                // Collapsing two columns cannot keep both names: have staff choose the one column.
+                onChange({ ...columns, name: null });
+                return;
+              }
+              const at = typeof columns.name === 'number' ? columns.name : 0;
+              const pair: [number, number] = at >= headers.length - 1 ? [headers.length - 2, headers.length - 1] : [at, at + 1];
+              onChange({ ...columns, name: pair });
+            }}
           />
         </View>
       ) : null}
@@ -360,7 +411,8 @@ function Columns({
         label="Email address column"
         value={columns.email === null ? '' : String(columns.email)}
         options={[none, ...single]}
-        onChange={(v) => v && onChange({ ...columns, email: Number(v) })}
+        disabled={busy}
+        onChange={(v) => onChange({ ...columns, email: v === '' ? null : Number(v) })}
       />
       <Text style={styles.meta}>Changing a column reads the file again, and undoes changes made below.</Text>
       <View style={styles.spaced}>
@@ -374,11 +426,13 @@ function Columns({
 function PreviewRow({
   row,
   problem,
+  busy,
   onChange,
   onRemove,
 }: {
   row: ImportRow;
   problem: string | null;
+  busy: boolean;
   onChange: (row: ImportRow) => void;
   onRemove: () => void;
 }) {
@@ -392,6 +446,7 @@ function PreviewRow({
               testID={`import-name-${row.line}`}
               accessibilityLabel={`Name in row ${row.line}`}
               value={row.name}
+              editable={!busy}
               onChangeText={(name) => onChange({ ...row, name })}
               autoCorrect={false}
               placeholder="Full name"
@@ -402,6 +457,7 @@ function PreviewRow({
               testID={`import-email-${row.line}`}
               accessibilityLabel={`Email address in row ${row.line}`}
               value={row.email}
+              editable={!busy}
               onChangeText={(email) => onChange({ ...row, email })}
               autoCapitalize="none"
               autoCorrect={false}
@@ -416,7 +472,7 @@ function PreviewRow({
             </Text>
           ) : null}
         </View>
-        <IconButton testID={`import-remove-${row.line}`} icon="close" bare label={`Leave out row ${row.line}`} onPress={onRemove} />
+        <IconButton testID={`import-remove-${row.line}`} icon="close" bare label={`Leave out row ${row.line}`} disabled={busy} onPress={onRemove} />
       </View>
     </View>
   );
@@ -427,10 +483,12 @@ function Renames({
   renames,
   choices,
   onChange,
+  busy,
 }: {
   renames: ImportPlan['renames'];
   choices: ReadonlyMap<number, NameChoice>;
   onChange: (choices: ReadonlyMap<number, NameChoice>) => void;
+  busy: boolean;
 }) {
   const set = (line: number, choice: NameChoice) => onChange(new Map(choices).set(line, choice));
   const all = (choice: (r: ImportPlan['renames'][number]) => NameChoice) => onChange(new Map(renames.map((r) => [r.row.line, choice(r)])));
@@ -441,11 +499,18 @@ function Renames({
         <Text style={styles.words}>These email addresses already have an account, under another name. Which name is right?</Text>
         {renames.length > 1 ? (
           <Row>
-            <Button testID="import-keep-all" label="Keep every account’s name" variant="secondary" onPress={() => all(() => ({ keep: true }))} />
+            <Button
+              testID="import-keep-all"
+              label="Keep every account’s name"
+              variant="secondary"
+              disabled={busy}
+              onPress={() => all(() => ({ keep: true }))}
+            />
             <Button
               testID="import-update-all"
               label="Use every name in the file"
               variant="secondary"
+              disabled={busy}
               onPress={() => all((r) => ({ keep: false, name: r.row.name }))}
             />
           </Row>
@@ -460,18 +525,21 @@ function Renames({
                 testID={`import-keep-${email}`}
                 label={`Keep ${current}`}
                 on={choice?.keep === true}
+                disabled={busy}
                 onPress={() => set(row.line, { keep: true })}
               />
               <Choice
                 testID={`import-update-${email}`}
                 label="Change it to"
                 on={choice?.keep === false}
+                disabled={busy}
                 onPress={() => set(row.line, { keep: false, name: row.name })}
               />
               <TextInput
                 testID={`import-new-name-${email}`}
                 accessibilityLabel={`New name for ${email}`}
                 value={choice?.keep === false ? choice.name : row.name}
+                editable={!busy}
                 // Typing a name is choosing it.
                 onChangeText={(name) => set(row.line, { keep: false, name })}
                 maxLength={MAX_STUDENT_NAME}
@@ -486,9 +554,29 @@ function Renames({
   );
 }
 
-function Choice({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
+function Choice({
+  label,
+  on,
+  onPress,
+  disabled = false,
+  testID,
+}: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  testID: string;
+}) {
   return (
-    <Pressable testID={testID} accessibilityRole="radio" aria-checked={on} accessibilityLabel={label} onPress={onPress} style={styles.course}>
+    <Pressable
+      testID={testID}
+      accessibilityRole="radio"
+      aria-checked={on}
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.course, disabled ? styles.unused : null]}
+    >
       <View style={[styles.tick, styles.round, on ? styles.tickOn : null]} />
       <Text style={styles.name}>{label}</Text>
     </Pressable>
@@ -500,11 +588,13 @@ function Results({
   results,
   progress: { done, of },
   running,
+  finished,
   courseName,
 }: {
   results: ImportResult[];
   progress: { done: number; of: number };
   running: boolean;
+  finished: boolean;
   courseName: (id: string) => string;
 }) {
   const created = results.filter((r) => r.created).length;
@@ -512,10 +602,20 @@ function Results({
   const enrolled = new Map<string, number>();
   for (const r of results) for (const id of r.enrolled) enrolled.set(id, (enrolled.get(id) ?? 0) + 1);
   const unsent = results.filter((r) => r.emailSent === false);
+  // Created in a batch whose answer was lost, so whether its link went is unknown.
+  const unconfirmed = results.filter((r) => r.created && r.emailSent === null);
   const problems = results.filter((r) => r.problem !== null);
   return (
     <>
-      <SectionTitle>{running ? `Importing: ${done} of ${of}` : done === of ? 'Imported' : `Stopped at ${done} of ${of}`}</SectionTitle>
+      <SectionTitle>
+        {running
+          ? `Importing: ${done} of ${of}`
+          : finished
+            ? 'Imported'
+            : done === of
+              ? 'Stopped with rows to put right'
+              : `Stopped at ${done} of ${of}`}
+      </SectionTitle>
       <Card>
         <Text testID="import-created" style={styles.words}>{`${created} new ${created === 1 ? 'account' : 'accounts'} made.`}</Text>
         {renamed ? <Text style={styles.words}>{`${renamed} ${renamed === 1 ? 'name' : 'names'} changed.`}</Text> : null}
@@ -525,6 +625,11 @@ function Results({
         {unsent.length > 0 ? (
           <Text style={[styles.words, styles.problem]}>
             {`The set-password email did not go to ${unsent.map((r) => r.email).join(', ')}. Open their page and use Resend password link.`}
+          </Text>
+        ) : null}
+        {unconfirmed.length > 0 ? (
+          <Text testID="import-unconfirmed" style={styles.words}>
+            {`The set-password email could not be confirmed for ${unconfirmed.map((r) => r.email).join(', ')}. Open their page to resend it if they did not get it.`}
           </Text>
         ) : null}
         {problems.map((r) => (

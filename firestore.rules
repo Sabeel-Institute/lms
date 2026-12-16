@@ -804,7 +804,8 @@ service cloud.firestore {
         // accountActions.test.ts. Before the class arm, which reads a document. Nothing done INSIDE a class belongs here.
         || (isStaff() && resource.data.action in
              ['createStudent', 'createEnrollment', 'setEnrollmentActive', 'setStudentAccess',
-              'renameStudent', 'firstSignIn', 'sendPasswordLink', 'deleteAccount'])
+              'renameStudent', 'firstSignIn', 'sendPasswordLink', 'deleteAccount']
+             && resource.data.targets.get('studentUid', '') != '')
         || (isStaff() && resource.data.courseId != null
             && request.auth.uid in
                get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);

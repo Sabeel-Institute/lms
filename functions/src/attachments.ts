@@ -132,34 +132,38 @@ async function readCoursework(id: string): Promise<CourseworkDoc> {
  * The record names no item, so it counts against no item's ten, and nobody
  * uploaded it, so no late confirmation can put the file back.
  */
-export function letGo(tx: Transaction, courseId: string, files: readonly AttachmentFile[]): () => Promise<void> {
-  for (const f of files) {
-    const left: AttachmentUploadDoc = {
-      target: 'coursework',
-      courseId,
-      studentUid: null,
-      uploadedBy: '',
-      name: f.name,
-      contentType: f.contentType,
-      sizeBytes: f.sizeBytes,
-      storageKey: f.storageKey,
-      startedAt: 0,
-      reserved: false,
-      held: null,
-    };
-    tx.set(uploadRef(f.id), left);
-  }
-  return async () => {
-    for (const f of files) {
-      try {
-        await deleteObject(f.storageKey);
-        await uploadRef(f.id).delete();
-      } catch (e) {
-        // The sweep's, then: the file has left its item either way.
-        await reportError(e, { source: 'letGo' });
-      }
-    }
+export function queuedDeletionRecord(courseId: string, f: Pick<AttachmentFile, 'name' | 'contentType' | 'sizeBytes' | 'storageKey'>): AttachmentUploadDoc {
+  return {
+    target: 'coursework',
+    courseId,
+    studentUid: null,
+    uploadedBy: '',
+    name: f.name,
+    contentType: f.contentType,
+    sizeBytes: f.sizeBytes,
+    storageKey: f.storageKey,
+    startedAt: 0,
+    reserved: false,
+    held: null,
   };
+}
+
+/** Delete bytes whose records are already gone; a failure is reported and left for the daily sweep. */
+export async function clearQueuedFiles(files: readonly Pick<AttachmentFile, 'id' | 'storageKey'>[]): Promise<void> {
+  for (const f of files) {
+    try {
+      await deleteObject(f.storageKey);
+      await uploadRef(f.id).delete();
+    } catch (e) {
+      // The sweep's, then: the file has left its item either way.
+      await reportError(e, { source: 'letGo' });
+    }
+  }
+}
+
+export function letGo(tx: Transaction, courseId: string, files: readonly AttachmentFile[]): () => Promise<void> {
+  for (const f of files) tx.set(uploadRef(f.id), queuedDeletionRecord(courseId, f));
+  return () => clearQueuedFiles(files);
 }
 
 /** The item a request names: `handoutId` for a handout's file, `courseworkId` for any other. */
@@ -394,6 +398,11 @@ async function finalizeAttachmentRecord(input: FinalizeInput, callerUid: string)
       if (up.target !== 'work') {
         const doc = (await tx.get(itemRef(input.item))).data() as ItemDoc | undefined;
         if (doc?.files[input.fileId]) return;
+        if (input.item.kind === 'handout') {
+          const courseId = doc?.courseId ?? up.courseId;
+          const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(courseId))).data() as CourseDoc | undefined;
+          if (!course?.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+        }
         if (!doc && up.reserved) {
           // HELD for the item its form will save at this id, counted against
           // the ten with the others held for it.
@@ -531,18 +540,27 @@ export const removeAttachment = auditedCall(
     const doc = snap.data() as ItemDoc;
     audit.courseId = doc.courseId;
     audit.targets = aboutItem(item, doc.courseId, true);
-    let removed: AttachmentFile | undefined;
     if (isStudentCaller(req) && item.kind === 'coursework') {
       const uid = requireStudent(req);
-      await openWork(uid, cwId);
-      const draft = (await draftRef(uid, cwId).get()).data() as DraftDoc | undefined;
-      removed = draft?.files[fileId];
-      if (!removed) throw new HttpsError('not-found', 'No such file on your work.');
-      // THE BYTES FIRST: refused by the store, nothing has changed, and trying
-      // again is the whole of the recovery. Taken off the page first, a store
-      // failure left the file gone from it with no record of the removal.
-      await deleteObject(removed.storageKey);
-      await draftRef(uid, cwId).update({ [`files.${fileId}`]: FieldValue.delete(), updatedAt: Date.now() });
+      // TAKEN OFF THE DRAFT IN THE TRANSACTION THAT CHECKS IT IS STILL OPEN:
+      // a hand-in commits or it does not, so the file is either handed in
+      // (and this refuses) or still in the draft (and only then are its bytes
+      // queued to go). Deleting the bytes after a plain read could remove a
+      // file a concurrent hand-in had just copied into the submission.
+      const taken = await db().runTransaction(async (tx) => {
+        const sub = (await tx.get(subRef(uid, cwId))).data() as SubmissionDoc | undefined;
+        if (!sub?.active) throw new HttpsError('permission-denied', 'That assignment is not yours.');
+        const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(sub.courseId))).data() as CourseDoc | undefined;
+        if (!canHandIn(workState(sub, todayInZone(INSTITUTE_TIMEZONE), course?.effectiveActive ?? false))) {
+          throw new HttpsError('failed-precondition', 'This work is not open for changes.');
+        }
+        const draft = (await tx.get(draftRef(uid, cwId))).data() as DraftDoc | undefined;
+        const file = draft?.files[fileId];
+        if (!draft || !file) throw new HttpsError('not-found', 'No such file on your work.');
+        tx.update(draftRef(uid, cwId), { [`files.${fileId}`]: FieldValue.delete(), updatedAt: Date.now() });
+        return { clear: letGo(tx, draft.courseId, [file]) };
+      });
+      await taken.clear();
       audit.noop = true;
     } else {
       await requireCourseScope(req, doc.courseId);
@@ -553,6 +571,10 @@ export const removeAttachment = auditedCall(
         const now = (await tx.get(itemRef(item))).data() as ItemDoc | undefined;
         const file = now?.files[fileId];
         if (!now || !file) throw new HttpsError('not-found', `No such file on the ${ITEM_KINDS[item.kind].word}.`);
+        if (item.kind === 'handout') {
+          const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(now.courseId))).data() as CourseDoc | undefined;
+          if (!course?.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+        }
         if (item.kind === 'handout' && !(now as HandoutDoc).body && Object.keys(now.files).length === 1) {
           throw new HttpsError('failed-precondition', 'This is all the handout has. Add text or another file first, or delete the handout.');
         }
@@ -597,7 +619,8 @@ export const getAttachmentUrl = reportedCall(async (req) => {
   }
   let file: AttachmentFile | undefined;
   if (item.kind === 'handout') {
-    const handout = snap.data() as HandoutDoc;
+    const handout = snap.data() as HandoutDoc | undefined;
+    if (!handout) throw new HttpsError('not-found', 'No such handout.');
     if (isStudentCaller(req)) await assertReadsHandouts(requireStudent(req), handout.courseId);
     else await requireCourseScope(req, handout.courseId);
     file = handout.files[fileId];
@@ -668,8 +691,13 @@ export function reservedFormOf(d: Record<string, unknown>): ReservedForm | undef
  * shows every file it has. Such a save is finished, not refused, or the form
  * could be neither saved nor left.
  */
-export function isSameForm(item: Pick<HandoutDoc | CourseworkDoc, 'createdBy' | 'files'>, form: ReservedForm | undefined, callerUid: string): boolean {
-  return item.createdBy === callerUid && !!form && Object.keys(item.files).every((id) => form.held.includes(id));
+export function isSameForm(
+  item: Pick<HandoutDoc | CourseworkDoc, 'createdBy' | 'files' | 'courseId'>,
+  form: ReservedForm | undefined,
+  callerUid: string,
+  courseId: string,
+): boolean {
+  return item.createdBy === callerUid && item.courseId === courseId && !!form && Object.keys(item.files).every((id) => form.held.includes(id));
 }
 
 /**

@@ -18,7 +18,7 @@ import {
 } from '@sabeel/shared';
 import { createCohortRecord } from '../../src/cohorts';
 import { applyCourseUpdate, createCourseRecord, deleteCourse, editCourse } from '../../src/courses';
-import { createCourseworkRecord } from '../../src/coursework';
+import { createCoursework, createCourseworkRecord, deleteCourseworkRecord, postCourseworkRecord } from '../../src/coursework';
 import { applyEnrollmentActive, createEnrollmentRecord } from '../../src/enrollments';
 import { noteFirstSignIn } from '../../src/firstSignIn';
 import { createHandout, deleteHandout, updateHandout } from '../../src/handouts';
@@ -60,6 +60,11 @@ beforeEach(async () => {
     COLLECTIONS.sessions,
     COLLECTIONS.attendanceRecords,
     COLLECTIONS.coursework,
+    COLLECTIONS.submissions,
+    COLLECTIONS.drafts,
+    COLLECTIONS.grades,
+    COLLECTIONS.submissionEvents,
+    COLLECTIONS.courseworkTallies,
     COLLECTIONS.handouts,
     COLLECTIONS.attachmentUploads,
     COLLECTIONS.auditLog,
@@ -155,6 +160,20 @@ describe('taking attendance back', () => {
   });
 });
 
+describe('two colleagues submitting attendance at once', () => {
+  it('keeps both marks instead of one overwriting the other', async () => {
+    const { id } = await session();
+    await Promise.all([
+      submit(id, { [AMINAH]: 'present' }),
+      submitAttendance.run(await as(ADMIN, 'admin', { sessionId: id, attendance: { [BILAL]: 'absent' } })),
+    ]);
+    expect((await get<SessionDoc>(COLLECTIONS.sessions, id))?.attendance).toMatchObject({
+      [AMINAH]: 'present',
+      [BILAL]: 'absent',
+    });
+  });
+});
+
 describe('deleting a session', () => {
   it('is its teacher’s while it is empty, and nobody’s once it is not', async () => {
     const { id: empty } = await session('Empty');
@@ -222,10 +241,10 @@ describe('a handout', () => {
     expect((await fetch(start.url, { method: 'PUT', headers: start.headers, body: PDF })).status).toBe(200);
     return start.fileId as string;
   }
-  async function postWithFile() {
+  async function postWithFile(body = '') {
     const fileId = await upload();
     await finalizeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId }));
-    await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: '', id: ID, held: [fileId] }));
+    await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body, id: ID, held: [fileId] }));
     return fileId;
   }
   const open = async (uid: string, fileId: string) => getAttachmentUrl.run(await as(uid, 'student', { handoutId: ID, fileId }));
@@ -259,15 +278,103 @@ describe('a handout', () => {
     expect(Object.keys((await get<HandoutDoc>(COLLECTIONS.handouts, ID))!.files)).toEqual([fileId]);
   });
 
-  it('posted but never answered: Post again is done, and giving up takes nothing off it', async () => {
-    const fileId = await postWithFile();
+  it('posted but never answered: Post again is done once, and giving up takes nothing off it', async () => {
+    const fileId = await postWithFile('Read it');
     const again = { courseId, title: 'Week 1', body: 'Read it', id: ID, held: [fileId] };
     expect((await createHandout.run(await as(TEACHER, 'manager', again))).id).toBe(ID);
     expect(await get<HandoutDoc>(COLLECTIONS.handouts, ID)).toMatchObject({ body: 'Read it', files: { [fileId]: {} } });
+    expect(await entries('createHandout')).toHaveLength(1);
     // What the form does when its person leaves believing nothing was posted.
     await expect(removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId, held: true }))).rejects.toThrow(/saved, with its files/);
     expect((await open(AMINAH, fileId)).url).toBeTruthy();
     await expect(createHandout.run(await as(ADMIN, 'admin', again))).rejects.toThrow(/already posted/);
+  });
+
+  it('never replays a handout into another class, or over a colleague’s edit, or once archived', async () => {
+    const { id: other } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    await db().collection(COLLECTIONS.courses).doc(other).update({ managerUids: [TEACHER] });
+    const { id } = await createHandout.run(await as(TEACHER, 'manager', { courseId: other, title: 'Other', body: 'Class B', id: ID, held: [] }));
+    // The manager teaches both classes; the id still belongs to the other one.
+    await expect(
+      createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Hijack', body: 'Here', id, held: [] })),
+    ).rejects.toThrow(/already|posted/i);
+    expect((await get<HandoutDoc>(COLLECTIONS.handouts, id))?.courseId).toBe(other);
+    expect((await get<HandoutDoc>(COLLECTIONS.handouts, id))?.body).toBe('Class B');
+
+    const { id: mine } = await createHandout.run(
+      await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: 'toolshandout00000002', held: [] }),
+    );
+    await updateHandout.run(await as(ADMIN, 'admin', { handoutId: mine, title: 'Week 1', body: 'Theirs', ifUnchanged: { title: 'Week 1', body: 'One' } }));
+    await expect(
+      createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: mine, held: [] })),
+    ).rejects.toThrow(/changed/i);
+    expect((await get<HandoutDoc>(COLLECTIONS.handouts, mine))?.body).toBe('Theirs');
+
+    const { id: archived } = await createHandout.run(
+      await as(TEACHER, 'manager', { courseId, title: 'Week 2', body: 'Read', id: 'toolshandout00000003', held: [] }),
+    );
+    await applyCourseUpdate({ courseId, archived: true });
+    await expect(
+      createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 2', body: 'Read', id: archived, held: [] })),
+    ).rejects.toThrow(/archived/i);
+    await applyCourseUpdate({ courseId, archived: false });
+  });
+
+  it('finishes a Save whose answer was lost, without saving it twice or blaming a colleague', async () => {
+    const { id } = await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One' }));
+    const opened = { title: 'Week 1', body: 'One' };
+    await updateHandout.run(await as(ADMIN, 'admin', { handoutId: id, title: 'Week 1', body: 'Two', ifUnchanged: opened }));
+    await expect(
+      updateHandout.run(await as(TEACHER, 'manager', { handoutId: id, title: 'Week 1', body: 'Two', ifUnchanged: opened })),
+    ).resolves.toEqual({ id });
+    expect((await get<HandoutDoc>(COLLECTIONS.handouts, id))?.body).toBe('Two');
+    expect(await entries('updateHandout')).toHaveLength(1);
+  });
+
+  it('refuses files on an archived handout, on removal and on a late confirmation', async () => {
+    const fileId = await postWithFile('Read');
+    await applyCourseUpdate({ courseId, archived: true });
+    await expect(removeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId }))).rejects.toThrow(/archived/i);
+    expect(Object.keys((await get<HandoutDoc>(COLLECTIONS.handouts, ID))!.files)).toEqual([fileId]);
+    const start = await startAttachmentUpload.run(
+      await as(TEACHER, 'manager', { target: 'handout', handoutId: ID, courseId, name: 'Notes.pdf', sizeBytes: PDF.length }),
+    ).catch(() => null);
+    // Start is refused already while archived; a file started before archiving is refused at finalize.
+    expect(start).toBeNull();
+    await applyCourseUpdate({ courseId, archived: false });
+    const late = await startAttachmentUpload.run(
+      await as(TEACHER, 'manager', { target: 'handout', handoutId: ID, courseId, name: 'More.pdf', sizeBytes: PDF.length }),
+    );
+    expect((await fetch(late.url, { method: 'PUT', headers: late.headers, body: PDF })).status).toBe(200);
+    await applyCourseUpdate({ courseId, archived: true });
+    await expect(
+      finalizeAttachment.run(await as(TEACHER, 'manager', { handoutId: ID, fileId: late.fileId })),
+    ).rejects.toThrow(/archived/i);
+    expect(Object.keys((await get<HandoutDoc>(COLLECTIONS.handouts, ID))!.files)).toEqual([fileId]);
+    await applyCourseUpdate({ courseId, archived: false });
+  });
+
+  it('answers a missing handout’s file request as not found, not an internal error', async () => {
+    await expect(
+      getAttachmentUrl.run(await as(AMINAH, 'student', { handoutId: 'no-such-handout', fileId: 'f', studentUid: AMINAH })),
+    ).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('refuses a late file started under another course when the handout’s own course is archived', async () => {
+    const { id: other } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    await db().collection(COLLECTIONS.courses).doc(other).update({ managerUids: [TEACHER] });
+    const id = 'toolshandout00000004';
+    const start = await startAttachmentUpload.run(
+      await as(TEACHER, 'manager', { target: 'handout', handoutId: id, courseId, name: 'Notes.pdf', sizeBytes: PDF.length }),
+    );
+    expect((await fetch(start.url, { method: 'PUT', headers: start.headers, body: PDF })).status).toBe(200);
+    await createHandout.run(await as(TEACHER, 'manager', { courseId: other, title: 'Week 1', body: 'Read', id, held: [] }));
+    await applyCourseUpdate({ courseId: other, archived: true });
+    await expect(
+      finalizeAttachment.run(await as(TEACHER, 'manager', { handoutId: id, fileId: start.fileId })),
+    ).rejects.toThrow(/archived/i);
+    expect((await get<HandoutDoc>(COLLECTIONS.handouts, id))!.files).toEqual({});
+    await applyCourseUpdate({ courseId: other, archived: false });
   });
 
   it('is left with one of two files, when both are taken off at once', async () => {
@@ -295,6 +402,70 @@ describe('a handout', () => {
     await updateHandout.run(await as(ADMIN, 'admin', { handoutId: id, title: 'Week 1', body: 'Theirs', ifUnchanged: opened }));
     await expect(updateHandout.run(await as(TEACHER, 'manager', { handoutId: id, title: 'Week 1', body: 'Mine', ifUnchanged: opened }))).rejects.toThrow(/Someone else/);
     expect((await get<HandoutDoc>(COLLECTIONS.handouts, id))?.body).toBe('Theirs');
+  });
+});
+
+describe('an assignment save replayed after a lost answer', () => {
+  const draftFields = { title: 'Week 2', instructions: '', dueDate: '2099-01-01', lateUntil: null, grading: { kind: 'scale' as const } };
+
+  it('never writes over another class’s draft by passing its id', async () => {
+    const { id: other } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    await db().collection(COLLECTIONS.courses).doc(other).update({ managerUids: [TEACHER] });
+    const { id: draft } = await createCourseworkRecord(TEACHER, other, draftFields);
+    await expect(
+      createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, title: 'Hijack', id: draft, held: [] })),
+    ).rejects.toThrow(/already/i);
+    expect((await db().collection(COLLECTIONS.coursework).doc(draft).get()).data()?.title).toBe('Week 2');
+  });
+
+  it('is done once when the same form saves the same draft again', async () => {
+    const id = 'toolscoursework00001';
+    const req = await as(TEACHER, 'manager', { courseId, ...draftFields, id, held: [] });
+    expect((await createCoursework.run(req)).id).toBe(id);
+    expect((await createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, id, held: [] }))).id).toBe(id);
+    expect(await entries('createCoursework')).toHaveLength(1);
+    await expect(
+      createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, title: 'Changed', id, held: [] })),
+    ).rejects.toThrow(/already/i);
+  });
+
+  it('a manager delete refused by work started at that moment destroys no open submission', async () => {
+    const id = 'toolscoursework00003';
+    await createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, title: 'Posted', id, held: [] }));
+    await postCourseworkRecord(TEACHER, id);
+    const fdb = db();
+    const original = fdb.runTransaction.bind(fdb);
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (!(await fdb.collection(COLLECTIONS.drafts).doc(`${AMINAH}_${id}`).get()).exists) {
+        await fdb.collection(COLLECTIONS.drafts).doc(`${AMINAH}_${id}`).set({
+          studentUid: AMINAH,
+          courseworkId: id,
+          courseId,
+          note: 'Started just then',
+          files: {},
+          updatedAt: 1,
+        });
+      }
+      return original(fn, opts);
+    });
+    try {
+      await expect(deleteCourseworkRecord(id, false)).rejects.toThrow(/only an admin/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await db().collection(COLLECTIONS.coursework).doc(id).get()).exists).toBe(true);
+    expect((await db().collection(COLLECTIONS.submissions).where('courseworkId', '==', id).get()).size).toBeGreaterThan(0);
+  });
+
+  it('replays a draft whose due date has passed since it was saved', async () => {
+    const id = 'toolscoursework00002';
+    await createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, id, held: [] }));
+    await db().collection(COLLECTIONS.coursework).doc(id).update({ dueDate: '2020-01-01', lateUntil: null });
+    const res = await createCoursework.run(
+      await as(TEACHER, 'manager', { courseId, ...draftFields, dueDate: '2020-01-01', lateUntil: null, id, held: [] }),
+    );
+    expect(res.id).toBe(id);
+    expect(await entries('createCoursework')).toHaveLength(1);
   });
 });
 
@@ -433,6 +604,47 @@ describe('importing students', () => {
   it('makes nobody when one of the classes is not the caller’s', async () => {
     const { id: theirs } = await createCourseRecord(ADMIN, { cohortId, name: 'Not yours' });
     await expect(run([{ email: FRESH, name: 'Fatima Ahmed', renameFrom: null }], [courseId, theirs])).rejects.toThrow();
+    expect(await getAuth().getUserByEmail(FRESH).catch(() => null)).toBeNull();
+  });
+
+  it('does not enrol into a class archived after the account is made, and says so on the row', async () => {
+    const auth = getAuth();
+    const createUser = auth.createUser.bind(auth);
+    vi.spyOn(auth, 'createUser').mockImplementationOnce(async (p: CreateRequest) => {
+      const user = await createUser(p);
+      await applyCourseUpdate({ courseId, archived: true });
+      return user;
+    });
+    const [r] = await run([{ email: FRESH, name: 'Fatima Ahmed', renameFrom: null }], [courseId], ADMIN);
+    expect(r).toMatchObject({ created: true, enrolled: [], problem: expect.stringMatching(/archived/) });
+    const uid = (await getAuth().getUserByEmail(FRESH)).uid;
+    expect(await classesOf(uid)).toEqual({});
+    expect((await db().collection(COLLECTIONS.enrollments).where('studentUid', '==', uid).get()).empty).toBe(true);
+  });
+
+  it('flags a link that could not be sent even when looking the new account up failed', async () => {
+    const auth = getAuth();
+    const setClaims = auth.setCustomUserClaims.bind(auth);
+    const spy = vi.spyOn(auth, 'setCustomUserClaims').mockImplementationOnce(async (uid, claims) => {
+      await setClaims(uid, claims);
+      await auth.deleteUser(uid);
+    });
+    const [r] = await run([{ email: FRESH, name: 'Fatima Ahmed', renameFrom: null }], [], ADMIN);
+    spy.mockRestore();
+    expect(r).toMatchObject({ created: true, emailSent: false, problem: null });
+    expect((await entries('createStudent'))[0].detail).toMatchObject({ email: FRESH, mail: 'failed' });
+  });
+
+  it('refuses a class archived as an account is made with it, leaving no account behind', async () => {
+    const { id: doomed } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    const auth = getAuth();
+    const createUser = auth.createUser.bind(auth);
+    vi.spyOn(auth, 'createUser').mockImplementationOnce(async (p: CreateRequest) => {
+      const user = await createUser(p);
+      await applyCourseUpdate({ courseId: doomed, archived: true });
+      return user;
+    });
+    await expect(createStudentAccount(ADMIN, { displayName: 'Fatima', email: FRESH }, [doomed])).rejects.toThrow(/archived/);
     expect(await getAuth().getUserByEmail(FRESH).catch(() => null)).toBeNull();
   });
 });

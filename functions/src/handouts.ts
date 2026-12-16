@@ -59,19 +59,25 @@ const EMPTY = 'A handout needs some text or a file.';
 
 async function createHandoutRecord(callerUid: string, courseId: string, fields: HandoutFields, form?: ReservedForm) {
   const handout = form ? ref(form.id) : db().collection(COLLECTIONS.handouts).doc();
+  let created = false;
   await db().runTransaction(async (tx) => {
+    created = false;
     const [existing, courseSnap] = await tx.getAll(handout, db().collection(COLLECTIONS.courses).doc(courseId));
-    // POSTED ALREADY, BY THIS FORM: the answer to its first Post was lost.
-    if (existing.exists) {
-      const posted = existing.data() as HandoutDoc;
-      if (!isSameForm(posted, form, callerUid)) throw new HttpsError('already-exists', 'That handout is already posted.');
-      if (!fields.body && Object.keys(posted.files).length === 0) throw new HttpsError('invalid-argument', EMPTY);
-      tx.update(handout, { ...fields, updatedAt: Date.now() });
-      return;
-    }
     if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
     const course = courseSnap.data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
+    // POSTED ALREADY, BY THIS FORM: the answer to its first Post was lost.
+    // Only the same class and the same words are a replay; anything else is
+    // someone else's handout or an edit since, never overwritten unseen.
+    if (existing.exists) {
+      const posted = existing.data() as HandoutDoc;
+      if (!isSameForm(posted, form, callerUid, courseId)) throw new HttpsError('already-exists', 'That handout is already posted.');
+      if (!fields.body && Object.keys(posted.files).length === 0) throw new HttpsError('invalid-argument', EMPTY);
+      if (posted.title !== fields.title || posted.body !== fields.body) {
+        throw new HttpsError('failed-precondition', 'This handout was changed while your Post was on its way. Open it again to see it.');
+      }
+      return;
+    }
     const held = await adoptHeldFiles(tx, { kind: 'handout', id: handout.id }, form, callerUid, courseId);
     if (!fields.body && Object.keys(held.files).length === 0) throw new HttpsError('invalid-argument', EMPTY);
     const now = Date.now();
@@ -86,8 +92,9 @@ async function createHandoutRecord(callerUid: string, courseId: string, fields: 
     };
     tx.set(handout, doc);
     held.taken(tx);
+    created = true;
   });
-  return { id: handout.id };
+  return { id: handout.id, created };
 }
 
 export const createHandout = auditedCall(
@@ -101,9 +108,10 @@ export const createHandout = auditedCall(
     const res = await createHandoutRecord(uid, courseId, fields, reservedFormOf(d));
     audit.targets = { handoutId: res.id };
     audit.detail = { title: fields.title };
+    audit.noop = !res.created;
     // It is posted whether or not anyone could be told, and says so.
     await notifyHandoutPosted(db(), res.id).catch((e: unknown) => reportError(e, { source: 'notifyHandoutPosted' }));
-    return res;
+    return { id: res.id };
   },
   PUSH_SECRETS,
 );
@@ -120,7 +128,8 @@ async function updateHandoutRecord(id: string, fields: HandoutFields, ifUnchange
     const current = snap.data() as HandoutDoc;
     const course = (await tx.get(db().collection(COLLECTIONS.courses).doc(current.courseId))).data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
-    if (current.title !== ifUnchanged.title || current.body !== ifUnchanged.body) {
+    const alreadySaved = current.title === fields.title && current.body === fields.body;
+    if (!alreadySaved && (current.title !== ifUnchanged.title || current.body !== ifUnchanged.body)) {
       throw new HttpsError(
         'failed-precondition',
         'Someone else changed this handout while you were editing it. Your changes are not saved; open it again to see theirs.',

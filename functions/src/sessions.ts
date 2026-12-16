@@ -313,73 +313,65 @@ export async function applySubmitAttendance(
     }
   }
 
+  const sessionId = d.sessionId;
   const db = getFirestore();
-  const ref = db.collection(COLLECTIONS.sessions).doc(d.sessionId);
+  const ref = db.collection(COLLECTIONS.sessions).doc(sessionId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'No such session.');
-  const session = snap.data() as SessionDoc;
-  const uid = await requireCourseScope(req, session.courseId);
-  audit.courseId = session.courseId;
-  audit.targets = { sessionId: d.sessionId };
-
-  if (addsExcusal(raw, session.attendance) && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
-    throw new HttpsError(
-      'failed-precondition',
-      "This session's due date has passed. Move it before excusing anyone new.",
-    );
-  }
+  const session0 = snap.data() as SessionDoc;
+  const uid = await requireCourseScope(req, session0.courseId);
+  audit.courseId = session0.courseId;
+  audit.targets = { sessionId };
 
   /*
+   * THE MERGE AND ITS WRITE READ AND WRITE IN ONE TRANSACTION. Two colleagues
+   * submitting corrections at once each read the stored map outside a
+   * transaction; the second's whole-map update then silently lost the first's
+   * marks. Re-reading the session and the active roster inside the
+   * transaction makes one submission wait for the other, and the
+   * past-due excusal check is made against the map it is actually merging into.
+   *
    * THE ROSTER FILTERS WHAT IS BEING SUBMITTED. It does not delete what was
-   * recorded before.
-   *
-   * Its job is to stop a mark being written for somebody not in the class. But
-   * rebuilding the whole map from the payload made it do a second thing nobody
-   * asked for: a student unenrolled halfway through term vanished from the
-   * register the next time a manager corrected anybody's mark — and
-   * `reconcileAttendanceRecords` then deleted that student's own copy too. A
-   * permanent deletion of accountability history, performed by a manager, with
-   * no confirmation and nothing in the audit log saying what went. The product
-   * rule is disable, archive, unpublish — don't delete.
-   *
-   * It also emptied the ledger's "Excused, access closed" group, which exists to
-   * show staff exactly those students: excused at the time, no longer enrolled.
-   * They keep the mark and they still get no grant — `stillEnrolled` in the
-   * fan-out is what withholds that, and the two decisions belong apart.
-   *
-   * So the payload OVERLAYS the stored map: every mark already there stands
-   * unless the submission names that student, and it may name only the roster.
-   * A submission that omits a current student says nothing about them. The
-   * app omits a newcomer with no mark yet on a submitted register (a mark
-   * nobody chose is not a mark), and a register opened before a student was
-   * re-enrolled omits a stored one; either way the omission is not a removal.
-   * Taking marks away is `clearAttendance`, the whole register at once, so
-   * there is no mark a submission may remove.
+   * recorded before: the payload OVERLAYS the stored map, every mark already
+   * there stands unless the submission names that student, and it may name only
+   * the active roster. Taking marks away is `clearAttendance`.
    */
-  const rosterSnap = await db
-    .collection(COLLECTIONS.enrollments)
-    .where('courseId', '==', session.courseId)
-    .where('active', '==', true)
-    .get();
-  const roster = new Set(rosterSnap.docs.map((e) => (e.data() as EnrollmentDoc).studentUid));
-  const attendance: Record<string, AttendanceStatus> = { ...session.attendance };
-  for (const [studentUid, status] of Object.entries(raw)) {
-    if (roster.has(studentUid)) attendance[studentUid] = status as AttendanceStatus;
-  }
-
-  await ref.update({
-    attendance,
-    attendanceSubmittedAt: Date.now(),
-    attendanceSubmittedBy: uid,
-    updatedAt: Date.now(),
+  return db.runTransaction(async (tx) => {
+    const currentSnap = await tx.get(ref);
+    if (!currentSnap.exists) throw new HttpsError('not-found', 'No such session.');
+    const session = currentSnap.data() as SessionDoc;
+    if (addsExcusal(raw, session.attendance) && session.dueDate < todayInZone(INSTITUTE_TIMEZONE)) {
+      throw new HttpsError(
+        'failed-precondition',
+        "This session's due date has passed. Move it before excusing anyone new.",
+      );
+    }
+    const rosterSnap = await tx.get(
+      db
+        .collection(COLLECTIONS.enrollments)
+        .where('courseId', '==', session.courseId)
+        .where('active', '==', true),
+    );
+    const roster = new Set(rosterSnap.docs.map((e) => (e.data() as EnrollmentDoc).studentUid));
+    const attendance: Record<string, AttendanceStatus> = { ...session.attendance };
+    for (const [studentUid, status] of Object.entries(raw)) {
+      if (roster.has(studentUid)) attendance[studentUid] = status as AttendanceStatus;
+    }
+    const now = Date.now();
+    tx.update(ref, {
+      attendance,
+      attendanceSubmittedAt: now,
+      attendanceSubmittedBy: uid,
+      updatedAt: now,
+    });
+    /*
+     * WHAT THE PERSON JUST MARKED, not the size of the stored map. The screen says
+     * "Attendance submitted for N students" over a list of the current roster, and
+     * the merged map also holds marks for anybody who has left the class since —
+     * so counting it reported thirteen over a register of ten.
+     */
+    return { sessionId, marked: Object.keys(raw).filter((u) => roster.has(u)).length };
   });
-  /*
-   * WHAT THE PERSON JUST MARKED, not the size of the stored map. The screen says
-   * "Attendance submitted for N students" over a list of the current roster, and
-   * the merged map also holds marks for anybody who has left the class since —
-   * so counting it reported thirteen over a register of ten.
-   */
-  return { sessionId: d.sessionId, marked: Object.keys(raw).filter((u) => roster.has(u)).length };
 }
 
 export const submitAttendance = auditedCall('submitAttendance', (req, audit) =>

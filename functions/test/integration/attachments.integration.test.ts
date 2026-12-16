@@ -1,4 +1,4 @@
-import { describe, it, beforeAll, beforeEach, expect } from 'vitest';
+import { describe, it, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { CallableRequest } from 'firebase-functions/v2/https';
@@ -209,6 +209,30 @@ describe('a student’s files', () => {
     await attach(AMINAH, 'student', 'one.txt', TEXT);
     await handInWork(AMINAH, cwId);
     await expect(attach(AMINAH, 'student', 'two.txt', TEXT)).rejects.toThrow(/not open/);
+  });
+
+  it('a file taken off work that is handed in at that moment stays on the handed-in work', async () => {
+    const page = await attach(AMINAH, 'student', 'one.txt', TEXT);
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    let handInFirst = true;
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if (handInFirst) {
+        handInFirst = false;
+        await handInWork(AMINAH, cwId);
+      }
+      return original(fn, opts);
+    });
+    try {
+      await expect(
+        removeAttachment.run(await as(AMINAH, 'student', { courseworkId: cwId, fileId: page.id })),
+      ).rejects.toThrow(/not open/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await open(TEACHER, 'manager', page.id, AMINAH)).toEqual(TEXT);
+    const sub = (await db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, cwId)).get()).data();
+    expect(Object.keys(sub?.files ?? {})).toEqual([page.id]);
   });
 
   it('ten at most', async () => {

@@ -16,7 +16,7 @@ import {
   type StudentDoc,
   type TokenClaims,
 } from '@sabeel/shared';
-import { auditedCall } from './audited';
+import { auditedCall, writeAudit } from './audited';
 import { isAdminCaller, requireStaff, requireStudent } from './guards';
 import { reportedCall, SENTRY_DSN } from './reported';
 import { reportError } from './sentry';
@@ -130,7 +130,7 @@ export function passwordMail(kind: LinkKind, to: { name: string; email: string }
  * Make the link and send it. Never throws: a link Google will not make is a
  * failed outcome, with the reason, like a send that does not go.
  */
-export async function sendLinkTo(user: UserRecord): Promise<MailOutcome> {
+async function sendLinkTo(user: UserRecord): Promise<MailOutcome> {
   try {
     const link = await getAuth().generatePasswordResetLink(user.email!, ACTION_CODE_SETTINGS);
     return await sendMail(passwordMail(linkKind(user), { name: user.displayName ?? '', email: user.email! }, link));
@@ -139,9 +139,42 @@ export async function sendLinkTo(user: UserRecord): Promise<MailOutcome> {
   }
 }
 
+/** The same for an account by uid: looking the account up is part of sending, and a failure is an outcome too. */
+export async function sendLinkToUid(uid: string): Promise<MailOutcome> {
+  try {
+    return await sendLinkTo(await getAuth().getUser(uid));
+  } catch (e) {
+    return { status: 'failed', error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** A send that failed goes to Sentry with the account, never the address. */
 async function reportFailed(outcome: MailOutcome, uid: string, source: string): Promise<void> {
   if (outcome.status === 'failed') await reportError(new Error(`Password link for ${uid} not sent: ${outcome.error}`), { source });
+}
+
+/**
+ * A link a signed-in student asked for themselves, in their history as the
+ * ones staff send are: "I never got the email" is answered there. NOT the
+ * sign-in screen's request, which anyone may make for any address and so must
+ * not say the student asked. Best effort, like every audit entry: the email
+ * has gone.
+ */
+async function noteOwnLink(user: UserRecord, outcome: MailOutcome): Promise<void> {
+  try {
+    await writeAudit({
+      at: Date.now(),
+      actorUid: user.uid,
+      actorRole: 'student',
+      action: 'sendPasswordLink',
+      courseId: null,
+      targets: { studentUid: user.uid },
+      detail: { kind: linkKind(user), mail: outcome.status },
+      ...(user.displayName ? { names: { [user.uid]: user.displayName } } : {}),
+    });
+  } catch (e) {
+    await reportError(e, { source: 'audit:sendPasswordLink' });
+  }
 }
 
 /** An address as the limits count it: trimmed, lower case. */
@@ -312,5 +345,6 @@ export const sendMyPasswordLink = reportedCall(async (req) => {
   await db.runTransaction((tx) => takeLinkSlot(tx, user.email!, Date.now(), false));
   const outcome = await sendLinkTo(user);
   await reportFailed(outcome, uid, 'sendMyPasswordLink');
+  await noteOwnLink(user, outcome);
   return { mail: outcome.status };
 });

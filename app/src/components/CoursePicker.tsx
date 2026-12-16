@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { CourseOption } from '../courseOptions';
+import type { CourseChoice } from '../courseOptions';
 import { Icon } from '../icons';
 import { getTheme, spacing } from '../theme';
 
@@ -11,25 +11,13 @@ const t = getTheme();
  * since two cohorts often teach a course of the same name. What is chosen
  * stands below as chips, under the list so that choosing moves no row.
  */
-export function CoursePicker({
-  options,
-  chosen,
-  onChange,
-}: {
-  options: CourseOption[];
-  chosen: ReadonlySet<string>;
-  onChange: (chosen: ReadonlySet<string>) => void;
-}) {
-  const toggle = (id: string) => {
-    const next = new Set(chosen);
-    if (!next.delete(id)) next.add(id);
-    onChange(next);
-  };
-  const joining = options.filter((c) => chosen.has(c.id));
+export function CoursePicker({ choice: { options, ids, lost, set } }: { choice: CourseChoice }) {
+  const toggle = (id: string) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  const joining = options.filter((c) => ids.includes(c.id));
   return (
     <View>
       {options.map((c) => {
-        const on = chosen.has(c.id);
+        const on = ids.includes(c.id);
         return (
           <Pressable
             key={c.id}
@@ -50,6 +38,7 @@ export function CoursePicker({
           </Pressable>
         );
       })}
+      {lost ? <Text style={styles.cohort}>A course you ticked is no longer running, so it has left the list.</Text> : null}
       {joining.length > 0 ? (
         <View style={styles.chips}>
           {joining.map((c) => (

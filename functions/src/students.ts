@@ -17,7 +17,7 @@ import {
 } from '@sabeel/shared';
 import { requireAdmin, requireCourseScope, requireStaff } from './guards';
 import { shutOutAccount } from './shutOut';
-import { sendLinkTo } from './passwordLinks';
+import { sendLinkToUid } from './passwordLinks';
 import { reportError } from './sentry';
 
 export interface CreateStudentInput {
@@ -99,7 +99,9 @@ export async function createStudentAccount(
   const coursesOf = (snaps: FirebaseFirestore.DocumentSnapshot[]) =>
     snaps.map((snap) => {
       if (!snap.exists) throw new HttpsError('not-found', 'No such course.');
-      return { id: snap.id, course: snap.data() as CourseDoc };
+      const course = snap.data() as CourseDoc;
+      if (!course.effectiveActive) throw new HttpsError('failed-precondition', `${course.name} is archived. Choose the classes again.`);
+      return { id: snap.id, course };
     });
   if (courseRefs.length) coursesOf(await db.getAll(...courseRefs));
 
@@ -189,7 +191,7 @@ export const createStudent = auditedCall('createStudent', async (req, audit) => 
   // The set-password email, from the institute's address. A failed send
   // leaves the account as it is: staff resend from the student's page, and
   // the answer says which of the two happened.
-  const mail = await sendLinkTo(await getAuth().getUser(created.uid));
+  const mail = await sendLinkToUid(created.uid);
   if (mail.status === 'failed') {
     await reportError(new Error(`Set-password link for ${created.uid} not sent: ${mail.error}`), { source: 'createStudent' });
   }

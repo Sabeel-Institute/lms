@@ -58,6 +58,12 @@ beforeEach(async () => {
       setDoc(doc(db, COLLECTIONS.auditLog, id), { at: 1, actorUid: 'a', actorRole: 'admin', action, courseId: RUNNING, targets: { studentUid: IN } });
     await row('enrolled', 'createEnrollment');
     await row('override', 'overrideCompletion');
+    await setDoc(doc(db, COLLECTIONS.auditLog, 'deletedStudent'), {
+      at: 1, actorUid: 'a', actorRole: 'admin', action: 'deleteAccount', courseId: null, targets: { studentUid: IN }, detail: { account: 'student' },
+    });
+    await setDoc(doc(db, COLLECTIONS.auditLog, 'deletedStaff'), {
+      at: 1, actorUid: 'a', actorRole: 'admin', action: 'deleteAccount', courseId: null, targets: { uid: 'staffGone' }, detail: { account: 'staff' },
+    });
   });
 });
 
@@ -111,5 +117,10 @@ describe('a student’s account history', () => {
 
   it('is not a student’s to read', async () => {
     await assertFails(getDoc(doc(student(IN), COLLECTIONS.auditLog, 'enrolled')));
+  });
+
+  it('does not open a colleague’s deletion to every manager', async () => {
+    await assertSucceeds(getDoc(doc(staff(THEIRS), COLLECTIONS.auditLog, 'deletedStudent')));
+    await assertFails(getDoc(doc(staff(THEIRS), COLLECTIONS.auditLog, 'deletedStaff')));
   });
 });

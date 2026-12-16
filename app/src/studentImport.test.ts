@@ -4,7 +4,7 @@ import type { ImportAccount, ImportResult, ImportStudent } from '@sabeel/shared'
 const call = vi.fn();
 vi.mock('./firebase', () => ({ functions: {} }));
 vi.mock('firebase/functions', () => ({ httpsCallable: () => call }));
-const { importStudentsFor, mergeResults, planImport, runImport } = await import('./studentImport');
+const { importStudentsFor, mergeResults, planImport, reconcileLostAnswer, runImport } = await import('./studentImport');
 
 const row = (line: number, name: string, email: string) => ({ line, name, email });
 const account = (email: string, name: string): [string, ImportAccount] => [email, { email, kind: 'student', uid: email, name, classes: {} }];
@@ -67,6 +67,26 @@ describe('running it', () => {
       ['a@example.com', true, false, ['c']],
       ['b@example.com', true, true, ['c', 'd']],
       ['c@example.com', true, true, ['c']],
+    ]);
+  });
+
+  it('reads a lost batch’s effects from what the form knew before it retried', () => {
+    const before = [made('earlier@example.com')];
+    const now = [
+      { ...made('earlier@example.com'), created: false, enrolled: [], emailSent: null },
+      // Lost answer: the account exists now, but the server cannot say this run made it.
+      { ...made('lost@example.com'), created: false, enrolled: [], emailSent: null },
+      // A genuinely existing account from the plan is left as the server said.
+      { ...made('known@example.com'), created: false, enrolled: [], emailSent: null },
+      { ...made('failed@example.com'), created: false, enrolled: [], emailSent: null, problem: 'No such class.' },
+    ];
+    const fresh = new Set(['lost@example.com', 'failed@example.com', 'earlier@example.com']);
+    const fixed = reconcileLostAnswer(now, before, fresh, ['c', 'd']);
+    expect(fixed.map((r) => [r.email, r.created, r.enrolled, r.emailSent, r.problem])).toEqual([
+      ['earlier@example.com', false, [], null, null],
+      ['lost@example.com', true, ['c', 'd'], null, null],
+      ['known@example.com', false, [], null, null],
+      ['failed@example.com', false, [], null, 'No such class.'],
     ]);
   });
 });

@@ -20,14 +20,15 @@ import { createEnrollmentRecord } from '../../src/enrollments';
 import { createCourseworkRecord, deleteCourseworkRecord, handInWork, postCourseworkRecord, saveGradeRecord } from '../../src/coursework';
 import { removeAttachment, sweepAttachmentUploads } from '../../src/attachments';
 import { deleteHandout } from '../../src/handouts';
+import { applyDeleteRecording } from '../../src/recordings';
 import { idTokenFor } from './emulatorToken';
 
 /*
- * WHEN THE MEDIA STORE REFUSES. Deletes ran the records first and the bucket
- * after, so a store failure part-way left work, grades and history destroyed
- * around an empty assignment, or a file gone from its page, and in neither
- * case an audit row, since the call failed. The promise: a delete the store
- * refuses destroys nothing, and can simply be tried again.
+ * WHEN THE MEDIA STORE REFUSES. A logical delete removes the records and
+ * queues every file for the daily sweep in the same Firestore transaction, then
+ * deletes the bytes now where it can. A store failure part-way leaves the
+ * records consistently gone and the remaining bytes named for the sweep — never
+ * an assignment kept around pointing at files that are already missing.
  */
 vi.mock('../../src/mediaStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/mediaStore')>();
@@ -59,7 +60,16 @@ const sheet = (id: string): AttachmentFile => ({
 
 beforeEach(async () => {
   vi.mocked(deleteObject).mockReset();
-  for (const c of [COLLECTIONS.courses, COLLECTIONS.coursework, COLLECTIONS.submissions, COLLECTIONS.drafts, COLLECTIONS.grades, COLLECTIONS.submissionEvents]) {
+  for (const c of [
+    COLLECTIONS.courses,
+    COLLECTIONS.coursework,
+    COLLECTIONS.submissions,
+    COLLECTIONS.drafts,
+    COLLECTIONS.grades,
+    COLLECTIONS.submissionEvents,
+    COLLECTIONS.attachmentUploads,
+    COLLECTIONS.recordings,
+  ]) {
     const snap = await db().collection(c).get();
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
   }
@@ -87,13 +97,119 @@ const as = async (uid: string, data: unknown) =>
   ({ auth: { uid, token: { role: 'manager', status: 'active' }, rawToken: await idTokenFor(uid) }, data }) as unknown as CallableRequest;
 
 describe('a delete the media store refuses', () => {
-  it('an assignment: its work, grades and history are all still there', async () => {
+  it('an assignment: the records go and the refused bytes are swept', async () => {
     storeRefuses();
-    await expect(deleteCourseworkRecord(cwId, true)).rejects.toThrow(/503/);
-    expect((await db().collection(COLLECTIONS.coursework).doc(cwId).get()).exists).toBe(true);
-    expect((await db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, cwId)).get()).data()).toMatchObject({ state: 'handedIn' });
-    expect((await db().collection(COLLECTIONS.grades).doc(submissionId(AMINAH, cwId)).get()).exists).toBe(true);
-    expect((await db().collection(COLLECTIONS.submissionEvents).where('courseworkId', '==', cwId).get()).size).toBeGreaterThan(0);
+    await deleteCourseworkRecord(cwId, true);
+    expect((await db().collection(COLLECTIONS.coursework).doc(cwId).get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, cwId)).get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.grades).doc(submissionId(AMINAH, cwId)).get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.submissionEvents).where('courseworkId', '==', cwId).get()).size).toBe(0);
+    // The file's bytes are named by a cleanup record for the sweep, not lost.
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('f1').get()).exists).toBe(true);
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith(sheet('f1').storageKey);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('f1').get()).exists).toBe(false);
+  });
+
+  it('an assignment with two files: one store refusal still deletes it, and the sweep clears the other', async () => {
+    await db().collection(COLLECTIONS.coursework).doc(cwId).update({ 'files.f2': sheet('f2') });
+    let calls = 0;
+    vi.mocked(deleteObject).mockImplementation(async () => {
+      calls += 1;
+      if (calls === 2) throw new Error('R2: 503 Service Unavailable');
+    });
+    await deleteCourseworkRecord(cwId, true);
+    expect((await db().collection(COLLECTIONS.coursework).doc(cwId).get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.submissions).doc(submissionId(AMINAH, cwId)).get()).exists).toBe(false);
+    expect(calls).toBe(2);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('f2').get()).exists).toBe(true);
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith(sheet('f2').storageKey);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('f2').get()).exists).toBe(false);
+  });
+
+  it('a recording: one of two files refused still deletes it, and the sweep clears the other', async () => {
+    const item = (id: string) => ({
+      id,
+      part: 1,
+      version: 'audio' as const,
+      kind: 'audio' as const,
+      label: null,
+      status: 'ready' as const,
+      failReason: null,
+      hidden: false,
+      storageKey: `media/rec-sf/${id}`,
+      contentType: 'audio/mp4',
+      sizeBytes: 10,
+      durationSec: 1,
+      width: null,
+      height: null,
+      source: 'manual' as const,
+      zoom: null,
+      addedAt: 1,
+      addedBy: TEACHER,
+    });
+    await db().collection(COLLECTIONS.recordings).doc('rec-sf').set({
+      sessionId: 'session-sf',
+      courseId,
+      status: 'draft',
+      media: { m1: item('m1'), m2: item('m2') },
+    });
+    let calls = 0;
+    vi.mocked(deleteObject).mockImplementation(async () => {
+      calls += 1;
+      if (calls === 2) throw new Error('R2: 503 Service Unavailable');
+    });
+    await applyDeleteRecording('rec-sf');
+    expect((await db().collection(COLLECTIONS.recordings).doc('rec-sf').get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m2').get()).exists).toBe(true);
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith('media/rec-sf/m2');
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m2').get()).exists).toBe(false);
+  });
+
+  it('a recording: media that arrives before the delete transaction is queued too', async () => {
+    const item = (id: string) => ({
+      id,
+      part: 1,
+      version: 'audio' as const,
+      kind: 'audio' as const,
+      label: null,
+      status: 'ready' as const,
+      failReason: null,
+      hidden: false,
+      storageKey: `media/rec-sf/${id}`,
+      contentType: 'audio/mp4',
+      sizeBytes: 10,
+      durationSec: 1,
+      width: null,
+      height: null,
+      source: 'manual' as const,
+      zoom: null,
+      addedAt: 1,
+      addedBy: TEACHER,
+    });
+    const ref = db().collection(COLLECTIONS.recordings).doc('rec-sf');
+    await ref.set({ sessionId: 'session-sf', courseId, status: 'draft', media: { m1: item('m1') } });
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if ((await ref.get()).exists) await ref.update({ 'media.m2': item('m2') });
+      return original(fn, opts);
+    });
+    try {
+      await applyDeleteRecording('rec-sf');
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await ref.get()).exists).toBe(false);
+    expect(vi.mocked(deleteObject)).toHaveBeenCalledWith('media/rec-sf/m2');
   });
 
   it('a teacher’s file: it is off the assignment, and the sweep clears its bytes', async () => {
@@ -109,16 +225,12 @@ describe('a delete the media store refuses', () => {
 });
 
 /*
- * A COLLEAGUE'S FILE CONFIRMED WHILE THE DELETE IS UNDER WAY, as confirming
- * writes it: onto the item, its upload record gone with it. Put there by the
- * first removal of bytes, the moment the delete has read what there is.
+ * A COLLEAGUE'S FILE CONFIRMED WHILE THE DELETE IS UNDER WAY, before the
+ * transaction that removes the item: the transaction reads the files as they
+ * stand then and queues any that appeared since the first read.
  */
 describe('a file that lands on something being deleted', () => {
   const late = sheet('late1');
-  const lands = (ref: FirebaseFirestore.DocumentReference) =>
-    vi.mocked(deleteObject).mockImplementation(async () => {
-      if ((await ref.get()).exists) await ref.update({ 'files.late1': late });
-    });
   /** Deleted, or named by a record the sweep deletes it by. */
   const accountedFor = async () =>
     vi.mocked(deleteObject).mock.calls.some(([key]) => key === late.storageKey) ||
@@ -126,8 +238,17 @@ describe('a file that lands on something being deleted', () => {
 
   it('an assignment leaves no file behind with nothing naming it', async () => {
     const ref = db().collection(COLLECTIONS.coursework).doc(cwId);
-    lands(ref);
-    await deleteCourseworkRecord(cwId, true);
+    const fdb = getFirestore();
+    const original = fdb.runTransaction.bind(fdb);
+    const spy = vi.spyOn(fdb, 'runTransaction').mockImplementation(async (fn, opts) => {
+      if ((await ref.get()).exists) await ref.update({ 'files.late1': late });
+      return original(fn, opts);
+    });
+    try {
+      await deleteCourseworkRecord(cwId, true);
+    } finally {
+      spy.mockRestore();
+    }
     expect((await ref.get()).exists).toBe(false);
     expect(await accountedFor()).toBe(true);
   });

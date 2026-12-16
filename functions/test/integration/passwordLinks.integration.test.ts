@@ -277,6 +277,23 @@ describe('sendPasswordLink, from a student’s page', () => {
   });
 });
 
+describe('a student’s history', () => {
+  it('holds the links they asked for signed in and the ones staff sent, not an unsigned request in their name', async () => {
+    const uid = await account('student@pl.example', 'student', 'active', 'Pass1234!');
+    await requestPasswordLink.run(signedOut({ email: 'student@pl.example' }));
+    await deliverAll();
+    const askedByAnyone = (await db().collection(COLLECTIONS.auditLog).where('targets.studentUid', '==', uid).get()).docs.map((d) => d.data());
+    expect(askedByAnyone).toEqual([]);
+    await sendMyPasswordLink.run(await as(uid, 'student'));
+    await sendPasswordLink.run(await as(ADMIN, 'admin', { uid }));
+    const rows = (await db().collection(COLLECTIONS.auditLog).where('targets.studentUid', '==', uid).get()).docs.map((d) => d.data());
+    expect(sent).toHaveLength(3);
+    expect(rows.map((r) => [r.actorUid, r.action, r.detail]).sort()).toEqual(
+      [ADMIN, uid].map((by) => [by, 'sendPasswordLink', { kind: 'reset', mail: 'sent' }]).sort(),
+    );
+  });
+});
+
 describe('sendMyPasswordLink, from More', () => {
   it('sends a signed-in student a link for their own account, counted with the sign-in screen’s', async () => {
     const uid = await account('student@pl.example', 'student', 'active', 'Pass1234!');

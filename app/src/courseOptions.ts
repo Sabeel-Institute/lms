@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useAllCourses, useCohorts, useMyCourses } from './structure';
 
 export interface CourseOption {
@@ -23,7 +24,7 @@ export interface CourseOption {
  * switched off by its cohort's archiving goes too. Enrolling into an archived
  * course is still possible, deliberately, from the course's own page.
  */
-export function useCourseOptions(isAdmin: boolean, uid: string): CourseOption[] {
+function useCourseOptions(isAdmin: boolean, uid: string): CourseOption[] {
   const cohorts = useCohorts(true);
   const adminCourses = useAllCourses(isAdmin);
   const myCourses = useMyCourses(isAdmin ? null : uid);
@@ -33,4 +34,25 @@ export function useCourseOptions(isAdmin: boolean, uid: string): CourseOption[] 
     .filter((c) => c.effectiveActive)
     .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId) }))
     .sort((a, b) => a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name));
+}
+
+export interface CourseChoice {
+  options: CourseOption[];
+  /** Those ticked, of the courses there are to tick. */
+  ids: string[];
+  /** A course ticked here has since been archived, or is no longer this person's. */
+  lost: boolean;
+  set: (ids: string[]) => void;
+}
+
+/**
+ * The courses ticked on a form. ONLY WHAT THE LIST SHOWS IS CHOSEN: a course
+ * archived under an open form leaves the list, where nobody could untick it,
+ * so it leaves the choice with it, and the form says so.
+ */
+export function useCourseChoice(isAdmin: boolean, uid: string): CourseChoice {
+  const options = useCourseOptions(isAdmin, uid);
+  const [ticked, setTicked] = useState<string[]>([]);
+  const ids = ticked.filter((id) => options.some((c) => c.id === id));
+  return { options, ids, lost: ids.length < ticked.length, set: setTicked };
 }
