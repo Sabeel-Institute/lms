@@ -46,6 +46,7 @@ import {
   workReturnedMessage,
 } from '@sabeel/shared';
 import { byId, resetEmulators, seedWorld, tap } from './lib/seed-world.mjs';
+import { captureFailure, installFailureHook, watchPage } from './lib/failure.mjs';
 
 const require = createRequire(new URL('../functions/package.json', import.meta.url));
 const { initializeApp } = require('firebase-admin/app');
@@ -90,6 +91,7 @@ await resetEmulators();
 // daemon on the machine's session bus, Chromium hands banners to it and drops
 // them from `getNotifications()` when the daemon closes them, so the banner
 // this suite reads back can be gone before it looks.
+installFailureHook('push-e2e');
 const browser = await chromium.launch({ channel: 'chromium', args: ['--disable-features=NativeNotifications,SystemNotifications'] });
 const world = await seedWorld({ db, auth });
 const { STUDENT, STUDENT_PASSWORD, dueSoon, blocking, given } = world;
@@ -158,10 +160,11 @@ check('every kind of notification has a case here', NOTIFICATION_KINDS.every((k)
   NOTIFICATION_KINDS.filter((k) => !covered.has(k)).join(', '));
 
 // ---- one person's browser, with the worker armed --------------------------
-async function signedIn(signIn, homeAnchor) {
+async function signedIn(who, signIn, homeAnchor) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await context.grantPermissions(['notifications'], { origin: ORIGIN });
   const page = await context.newPage();
+  watchPage(page, who);
   await signIn(page);
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('/firebase-messaging-sw.js');
@@ -245,6 +248,7 @@ async function tapEach(who, cases, browserOf) {
     // eslint-disable-next-line no-undef -- the worker's own function, run in the worker
     const url = await (await worker()).evaluate((data) => subjectUrl(data), payload.data);
     const fresh = await context.newPage();
+    watchPage(fresh, `fresh-${who}-${c.kind}`);
     await fresh.goto(new URL(url, BASE).href, { waitUntil: 'domcontentloaded' });
     check(`${c.kind}: the address the worker opens lands there too (${url})`, await c.landed(fresh), fresh.url());
     await fresh.close();
@@ -253,7 +257,7 @@ async function tapEach(who, cases, browserOf) {
 }
 
 try {
-  await tapEach('student', STUDENT_CASES, await signedIn(async (page) => {
+  await tapEach('student', STUDENT_CASES, await signedIn('student', async (page) => {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await byId(page, 'signin-email').fill(STUDENT.email);
     await byId(page, 'signin-password').fill(STUDENT_PASSWORD);
@@ -261,11 +265,14 @@ try {
     await byId(page, 'tab-todo').waitFor({ timeout: 60_000 });
   }, 'tab-todo'));
 
-  await tapEach('staff', STAFF_CASES, await signedIn(async (page) => {
+  await tapEach('staff', STAFF_CASES, await signedIn('staff', async (page) => {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await tap(byId(page, 'dev-signin-first-admin'), 60_000);
     await byId(page, 'tab-today').waitFor({ timeout: 60_000 });
   }, 'tab-today'));
+} catch (e) {
+  await captureFailure(e);
+  throw e;
 } finally {
   await browser.close();
 }

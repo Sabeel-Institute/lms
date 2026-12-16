@@ -68,6 +68,7 @@ import {
 } from './lib/media-fixtures.mjs';
 import { putLocalObject } from './lib/media-store.mjs';
 import { onReactFault } from './lib/react-faults.mjs';
+import { installFailureHook, watchPage } from './lib/failure.mjs';
 
 // The emulator ports and project, from ci-tools.json (`npx sabeel-ci ports`).
 const STACK = config(fileURLToPath(new URL('..', import.meta.url)));
@@ -180,6 +181,7 @@ async function writeDoc(name, docId, fields) {
   if (!r.ok) throw new Error(`write ${name}/${docId} failed: ${r.status} ${await r.text()}`);
 }
 
+installFailureHook('web-e2e');
 const browser = await chromium.launch();
 const consoleErrors = [];
 
@@ -199,19 +201,15 @@ const reactFaults = [];
 /** `who` tags the errors a page reports, so a 400 can be traced to the session
  *  that met it — the outsider's, whose account is deleted under it, is
  *  expected to see one; anybody else's is news. */
-const recentConsole = new Map();
 async function newSession(who) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
-  // The page's last words, every kind, for the dump a stopped run leaves.
-  const recent = [];
-  recentConsole.set(page, recent);
+  watchPage(page, who);
+  page.on('popup', (popup) => watchPage(popup, `${who}-popup`));
   page.on('console', (m) => {
-    recent.push(`${new Date().toISOString().slice(11, 19)} ${m.type()}: ${m.text().slice(0, 300)}`);
-    if (recent.length > 40) recent.shift();
     if (m.type() === 'error') consoleErrors.push(`[${who}] ${m.text()}`);
     // Denials the app marks expected (a session ending) are excluded by design.
     if (m.type() === 'warning' && / listener\b/.test(m.text()) && !/expected/.test(m.text())) {
@@ -270,6 +268,7 @@ async function opens(page, name) {
   const tab = page.waitForEvent('popup', { timeout: 20000 }).catch(() => null);
   await tap(page, `attachment-open-${name}`);
   const [res, opened] = await Promise.all([served, tab]);
+  watchPage(opened, `popup-${name}`);
   await opened?.close();
   if (!opened || !res || res.status() !== 200) return null;
   // Path-style: /<bucket>/<key>
@@ -337,32 +336,6 @@ async function more(page, option) {
 }
 
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
-
-/**
- * A walkthrough that stops on an uncaught error (a waitFor that timed out)
- * leaves a picture of every page it had open, and where each one was, beside
- * the run's screenshots: the step's own shot is never taken, and without these
- * a failure in CI says what it waited for but not what was on the screen.
- */
-let crashed = false;
-process.on('uncaughtException', async (error) => {
-  if (crashed) return;
-  crashed = true;
-  console.error(error);
-  // What the server holds for the staff, to tell a write that never landed
-  // from a client that has not seen it.
-  const staff = await readCollection('staffUsers').catch(() => []);
-  console.error(`staffUsers on the server: ${staff.map((d) => `${d.name.split('/').pop()}:${d.fields.status?.stringValue}`).join(', ') || 'none'}`);
-  for (const [index, page] of browser.contexts().flatMap((context) => context.pages()).entries()) {
-    console.error(`open page ${index}: ${page.url()}`);
-    await page.screenshot({ path: `${SHOTS}/zz-stopped-page-${index}.png` }).catch(() => {});
-    // What the page says, below the fold too: a screenshot shows one screen of it.
-    const text = await page.evaluate(() => document.body.innerText).catch(() => '');
-    console.error(`  text: ${text.replace(/\s+/g, ' ').slice(0, 2500)}`);
-    for (const line of recentConsole.get(page) ?? []) console.error(`  console ${line}`);
-  }
-  process.exit(1);
-});
 
 /**
  * The screen's own H1 — what a pushed screen cannot share with the page before
@@ -478,6 +451,7 @@ await admin.context().route(PRIVACY_URL, (r) => r.fulfill({ status: 200, content
 const privacyTab = admin.waitForEvent('popup', { timeout: 20000 }).catch(() => null);
 await tap(admin, 'signin-privacy');
 const privacyOpened = await privacyTab;
+watchPage(privacyOpened, 'privacy');
 check('the sign-in screen opens the privacy policy in a tab of its own', privacyOpened?.url() === PRIVACY_URL, privacyOpened?.url());
 await privacyOpened?.close();
 await admin.context().unroute(PRIVACY_URL);
@@ -3058,7 +3032,10 @@ await student.route(mintLink, async (route) => {
   return route.continue();
 });
 const tabs = [];
-const countTab = (tab) => tabs.push(tab);
+const countTab = (tab) => {
+  watchPage(tab, 'attachment-tab');
+  tabs.push(tab);
+};
 student.on('popup', countTab);
 await tap(student, `attachment-open-${NOTE_FILE}`);
 const openingSaid = await showsText(student, 'Opening…');
@@ -3084,7 +3061,10 @@ await (await outlineChooser).setFiles({
 });
 await student.getByTestId(`attachment-${OUTLINE}`).filter({ visible: true }).first().waitFor({ timeout: 60000 });
 const outlineTabs = [];
-const countOutlineTab = (tab) => outlineTabs.push(tab);
+const countOutlineTab = (tab) => {
+  watchPage(tab, 'attachment-outline-tab');
+  outlineTabs.push(tab);
+};
 student.on('popup', countOutlineTab);
 const saving = student.waitForEvent('download', { timeout: 20000 }).catch(() => null);
 await tap(student, `attachment-open-${OUTLINE}`);
@@ -4003,6 +3983,7 @@ async function lateNight() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.clock.install({ time: atInstitute('23:59:35') });
   const page = await ctx.newPage();
+  watchPage(page, 'late-night');
   await page.goto(WEB, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('signin-email').fill('fatima@example.com');
   await page.getByTestId('signin-password').fill('StudentPass123!');
@@ -5099,12 +5080,14 @@ check(
 console.log('\nTwo tabs');
 const twoTabs = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const tabA = await twoTabs.newPage();
+watchPage(tabA, 'tab-a');
 await tabA.goto(WEB, { waitUntil: 'domcontentloaded' });
 await tabA.getByTestId('signin-email').fill('fatima@example.com');
 await tabA.getByTestId('signin-password').fill('StudentPass123!');
 await tap(tabA, 'signin-student');
 await tabA.getByTestId('tab-classes').waitFor({ timeout: 30000 });
 const tabB = await twoTabs.newPage();
+watchPage(tabB, 'tab-b');
 await tabB.goto(WEB, { waitUntil: 'domcontentloaded' });
 await tabB.getByTestId('tab-classes').waitFor({ timeout: 30000 });
 await more(tabA, 'more-sign-out');
@@ -5168,6 +5151,7 @@ const exportServer = createServer((req, res) => {
 await new Promise((r) => exportServer.listen(0, '127.0.0.1', r));
 const shipped = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const shippedPage = await shipped.newPage();
+watchPage(shippedPage, 'export');
 const shippedErrors = [];
 shippedPage.on('pageerror', (e) => shippedErrors.push(String(e)));
 await shippedPage.goto(`http://127.0.0.1:${exportServer.address().port}/`, { waitUntil: 'domcontentloaded' });

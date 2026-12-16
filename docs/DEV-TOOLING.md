@@ -331,7 +331,11 @@ test double: `docs/plans/MEDIA-ON-CLOUDFLARE.md`.
 nothing running: the runner frees the emulator ports, starts the emulators, the
 media store and an Expo web dev server on **61310** (the block's `web` port),
 runs the walkthrough and stops them all. CI's browser job runs the same
-command. Its screenshots land in `shots/e2e/`, emptied as it starts.
+command. Its screenshots land in `shots/e2e/`, emptied as it starts. When a
+browser suite dies on an uncaught error or timeout, `scripts/lib/failure.mjs`
+saves each open page's full-page screenshot and visible text to
+`shots/<suite>-FAIL[-<label>].png` and `.txt` before exiting, so CI's
+`browser-*` artifact carries the failing page.
 
 `npm run test:e2e:push` (`scripts/e2e-stack.sh push` → `scripts/push-e2e.mjs`)
 uses the same runner and port. It builds the sweep's world
