@@ -616,6 +616,48 @@ describe('a deferred coursework reconcile', () => {
   });
 });
 
+describe('cleanup tasks for class writes', () => {
+  it('finishes a chunked class rename left for the sweep', async () => {
+    await db().collection(COLLECTIONS.courses).doc(courseId).update({ name: 'Renamed' });
+    // The student copy is still behind, as after a failed chunked rename.
+    expect((await get<StudentDoc>(COLLECTIONS.students, AMINAH))?.classes[courseId]).toBe('Hikam');
+    const task = db().collection(COLLECTIONS.cleanupTasks).doc();
+    await task.set({ syncCourseName: { courseId } });
+    await sweepCleanupTasks();
+    expect((await get<StudentDoc>(COLLECTIONS.students, AMINAH))?.classes[courseId]).toBe('Renamed');
+    expect((await task.get()).exists).toBe(false);
+  });
+
+  it('finishes a chunked class delete left for the sweep', async () => {
+    const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Gone' });
+    const late = 'tools-left-behind';
+    await db().collection(COLLECTIONS.students).doc(late).set({
+      displayName: late,
+      email: `${late}@example.com`,
+      role: 'student',
+      status: 'active',
+      createdAt: 1,
+      createdBy: ADMIN,
+      classes: { [id]: 'Gone' },
+    });
+    await db().collection(COLLECTIONS.enrollments).doc(enrollmentId(late, id)).set({
+      studentUid: late,
+      courseId: id,
+      cohortId,
+      active: true,
+      stretches: [{ from: 1, to: null }],
+      enrolledBy: ADMIN,
+    });
+    await db().collection(COLLECTIONS.courses).doc(id).delete();
+    const task = db().collection(COLLECTIONS.cleanupTasks).doc();
+    await task.set({ deleteCourse: { courseId: id } });
+    await sweepCleanupTasks();
+    expect((await get(COLLECTIONS.enrollments, enrollmentId(late, id)))).toBeUndefined();
+    expect((await get<StudentDoc>(COLLECTIONS.students, late))?.classes[id]).toBeUndefined();
+    expect((await task.get()).exists).toBe(false);
+  });
+});
+
 describe('a first sign-in', () => {
   it('is kept on the student’s record and in their history, once', async () => {
     await noteFirstSignIn(AMINAH, 1000);
