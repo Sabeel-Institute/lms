@@ -115,6 +115,11 @@ export function createPlayer(events: PlayerEvents): Player {
    * it is playing over silence (and raises an unhandled rejection). A browser
    * may refuse a play that was not raised by a fresh tap, or abort one when
    * Pause follows immediately.
+   *
+   * A REFUSED PLAY IS NOT A FAULT OF THE SOURCE: the file is loaded, and a tap
+   * plays it. Reported as one it disabled Play until the recording was opened
+   * again, since no `canplay` follows to clear it. Safari refuses the Play
+   * tapped while a long recording was still loading.
    */
   const playNow = () => {
     let started: Promise<void> | undefined;
@@ -129,7 +134,8 @@ export function createPlayer(events: PlayerEvents): Player {
       const name = (e as { name?: string } | null)?.name;
       if (name === 'AbortError') return;
       events.onPlayingChanged(false);
-      report(name === 'NotAllowedError' ? 'playback was blocked' : e instanceof Error ? e.message : 'playback failed');
+      if (name === 'NotAllowedError') return;
+      report(e instanceof Error ? e.message : 'playback failed');
     });
   };
 
