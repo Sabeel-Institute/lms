@@ -293,8 +293,11 @@ function useMyOverrides(uid: string | null): Map<string, { completed: boolean; r
  * One recording's completion state, for the player. Live (with metadata) so the
  * Pending-sync state and cross-device completion both reflect immediately.
  */
-export function useCompletion(uid: string | null, recordingId: string): CompletionState {
-  const own = useLiveQuery<CompletionState>(
+export function useCompletion(
+  uid: string | null,
+  recordingId: string,
+): CompletionState & { updatedAt: number | null } {
+  const own = useLiveQuery<CompletionState & { updatedAt: number | null }>(
     () =>
       uid
         ? query(
@@ -308,15 +311,16 @@ export function useCompletion(uid: string | null, recordingId: string): Completi
       label: 'completion',
       map: (snap) => {
         const d = snap.docs[0];
-        if (!d) return { completed: false, pending: false, completedAt: null };
+        if (!d) return { completed: false, pending: false, completedAt: null, updatedAt: null };
         const data = read('completions', d);
         return {
           completed: data.completed,
           pending: d.metadata.hasPendingWrites,
           completedAt: data.completed ? (data.completedAt ?? data.updatedAt) : null,
+          updatedAt: data.updatedAt,
         };
       },
-      empty: { completed: false, pending: false, completedAt: null },
+      empty: { completed: false, pending: false, completedAt: null, updatedAt: null },
       includeMetadataChanges: true,
     },
   );
@@ -326,11 +330,11 @@ export function useCompletion(uid: string | null, recordingId: string): Completi
   const override = overrides.get(recordingId);
   const queued = usePendingCompletions(uid).get(recordingId);
   return useMemo(() => {
-    const base: CompletionState = queued
-      ? { completed: queued.completed, pending: true, completedAt: queued.completedAt }
+    const base = queued
+      ? { completed: queued.completed, pending: true, completedAt: queued.completedAt, updatedAt: queued.updatedAt }
       : own;
     return override
-      ? { completed: override.completed, pending: false, override, completedAt: base.completedAt }
+      ? { ...base, completed: override.completed, pending: false, override }
       : base;
   }, [own, override, queued]);
 }
@@ -348,12 +352,17 @@ export function useCompletion(uid: string | null, recordingId: string): Completi
  * (the player disables the control) — deliberately NOT in the rules, because a
  * rule requiring the progress doc would false-reject a completion whose queued
  * progress write has not synced yet.
+ *
+ * `previous` is when the state on screen was written. The rules refuse a write
+ * older than the one it replaces, so a change made on sight of that state is
+ * stamped after it, even where a clock was ahead then or is behind now.
  */
 export async function setCompleted(
   studentUid: string,
   recordingId: string,
   courseId: string,
   completed: boolean,
+  previous: number | null,
 ): Promise<void> {
   const now = Date.now();
   const state: CompletionDoc = {
@@ -362,7 +371,7 @@ export async function setCompleted(
     courseId,
     completed,
     completedAt: completed ? now : null,
-    updatedAt: now,
+    updatedAt: previous === null ? now : Math.max(now, previous + 1),
   };
   const event: CompletionEventDoc = {
     studentUid,

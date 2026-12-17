@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { initializeApp } from 'firebase/app';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { audioErrorText, errorText } from './errors';
 
 /**
@@ -10,6 +12,33 @@ import { audioErrorText, errorText } from './errors';
  * `Firebase: <message> (<service>/<code>).`
  */
 const GENERIC = 'Something went wrong. Try again in a moment.';
+const UNREACHABLE = 'Cannot reach the server. Check your connection and try again.';
+
+/**
+ * What the Functions SDK this app ships throws, made by the SDK itself: a real
+ * `httpsCallable` against a stubbed `fetch`. A hand-made error is only our idea
+ * of its format.
+ */
+let apps = 0;
+async function sdkError(respond: () => Promise<Response>): Promise<unknown> {
+  const app = initializeApp({ projectId: 'demo-errors', apiKey: 'demo', appId: 'demo' }, `errors-${(apps += 1)}`);
+  vi.stubGlobal('fetch', respond);
+  try {
+    await httpsCallable(getFunctions(app, 'us-central1'), 'probe')({});
+  } catch (e) {
+    return e;
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  throw new Error('the callable did not fail');
+}
+const answer = (status: number, error?: { status: string; message: string }) => () =>
+  Promise.resolve(
+    new Response(JSON.stringify(error ? { error } : {}), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
 
 describe('errorText', () => {
   it('passes a callable’s own sentence straight through', () => {
@@ -110,5 +139,24 @@ describe('errorText', () => {
     errorText({});
     expect(warn).toHaveBeenCalledWith('request failed', 'unknown');
     warn.mockRestore();
+  });
+});
+
+describe('errorText, on what the Functions SDK really throws', () => {
+  it("shows a callable's own sentence without the status the SDK adds", async () => {
+    const e = await sdkError(answer(400, { status: 'FAILED_PRECONDITION', message: 'This course is archived.' }));
+    expect((e as Error).message).toMatch(/\[400\]$/);
+    expect(errorText(e)).toBe('This course is archived.');
+  });
+
+  it('says plainly that a callable got no answer', async () => {
+    const e = await sdkError(() => Promise.reject(new TypeError('fetch failed')));
+    expect((e as Error).message).toBe('internal [0]');
+    expect(errorText(e)).toBe(UNREACHABLE);
+    expect(errorText(await sdkError(answer(503)))).toBe(UNREACHABLE);
+  });
+
+  it('turns away the bare status of a function that ran and failed', async () => {
+    expect(errorText(await sdkError(answer(500, { status: 'INTERNAL', message: 'INTERNAL' })))).toBe(GENERIC);
   });
 });

@@ -62,7 +62,7 @@ log below.
 - **Archiving asks first** when it would close a recording to students who can still play it, and says what stays open.
 - **Saving and uploading:** leaving a session with unsaved changes asks first; failed or cancelled attachment uploads free their place immediately; picker errors are shown instead of ignored.
 
-The phone apps are new builds with the same features. Older versions keep working.
+The phone apps are new builds with the same features. Phones need this version: an older one asks to be updated before sign-in.
 
 ### 2026-12-07 — Attendance for every class — v1.4.0
 
