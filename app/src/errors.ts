@@ -20,12 +20,19 @@
  *    been rejected. → Caused by: java.lang.…`. A student pressing "Take a
  *    photo" read a Java exception, class names and all.
  *
+ * The Functions SDK (since `@firebase/functions` 0.14, firebase 13) ends every
+ * message with the HTTP status it got, `This course is archived. [400]`, and
+ * `internal [0]` when no answer came. That tail is for a developer, so it goes
+ * first; the tests take their errors from the real SDK, so a change in its
+ * format fails them rather than reaching the screen.
+ *
  * The raw value is logged either way, because it is the thing worth having in
  * Sentry.
  */
 export function errorText(e: unknown): string {
   const err = e as { code?: string; message?: string } | null;
-  const raw = (err?.message ?? '').trim();
+  const said = (err?.message ?? '').trim();
+  const raw = err?.code?.startsWith('functions/') ? said.replace(/\s*\[\d+\]$/, '') : said;
   // Offline, or the service down. Firestore says it in a sentence of its own
   // ("Failed to get document because the client is offline."), which would
   // otherwise pass the test below as one of ours.
@@ -47,7 +54,7 @@ export function errorText(e: unknown): string {
   // 'recordings/<id>/audio.m4a'. (storage/unauthorized)", which a manager whose
   // upload was refused was reading off the screen, object path and all.
   if (raw && /\s/.test(raw) && !/^(Firebase(\s\w+)?:|Call to function ')/.test(raw)) return raw;
-  console.warn('request failed', err?.code || raw || 'unknown');
+  console.warn('request failed', err?.code || said || 'unknown');
   return 'Something went wrong. Try again in a moment.';
 }
 
