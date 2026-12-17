@@ -45,6 +45,20 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-16 — Web: playback, completions and error messages
+
+- **Play keeps working after the browser refuses to start.** A recording whose
+  Play was tapped while it was still loading could show an error and need
+  opening again.
+- **A completion marked after one from a device whose clock was ahead is kept.**
+  It was refused and lost.
+- **Error messages no longer end in a code** such as "[400]", and one shown
+  offline says the server could not be reached.
+- Patched libraries: `dompurify` 3.5.1 in the web's rich text (an override, as
+  `react-native-enriched-html` pins 3.4.17) and the test tool `vite` 8.4.4.
+
+The website only; the phone apps get these with the next app release.
+
 ### 2026-12-16 — Join links, handouts, People and student import — v1.5.0
 
 **For students**
