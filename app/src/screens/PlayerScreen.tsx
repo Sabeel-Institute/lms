@@ -746,7 +746,7 @@ function CompletionControl({
   courseId: string;
   everPlayed: boolean;
 }) {
-  const { completed, pending, override } = useCompletion(studentUid, recordingId);
+  const { completed, pending, override, updatedAt } = useCompletion(studentUid, recordingId);
   /*
    * ONE MARK PER TAP, and a second tap a moment later lands on nothing. Mark
    * complete and Unmark swap places a frame after the local write, so a double
@@ -757,7 +757,7 @@ function CompletionControl({
   const { run } = useOneAtATime();
   const mark = (to: boolean) =>
     void run('completion', async () => {
-      void setCompleted(studentUid, recordingId, courseId, to);
+      void setCompleted(studentUid, recordingId, courseId, to, updatedAt);
       await new Promise((resolve) => setTimeout(resolve, COMPLETION_HOLD_MS));
     });
 
