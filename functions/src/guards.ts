@@ -152,6 +152,27 @@ export async function requireCourseScope(
 }
 
 /**
+ * ADDING A STUDENT to a class (`createEnrollment`, `createStudent`,
+ * `importStudents`), the one change every teacher may make in any
+ * class: they teach at one institute, and a student asks whichever of them is
+ * there. A class's own teachers and admins add to it whatever its state;
+ * anyone else only while it runs. Removing a student stays the class's own
+ * (`requireCourseScope`).
+ */
+export async function requireCourseAdd(req: CallableRequest, courseId: string): Promise<{ uid: string; teaches: boolean }> {
+  const uid = requireStaff(req);
+  if (claims(req).role === 'admin') return { uid, teaches: true };
+  const snap = await getFirestore().collection(COLLECTIONS.courses).doc(courseId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'No such class.');
+  const course = snap.data() as { managerUids?: string[]; effectiveActive?: boolean; name?: string };
+  if ((course.managerUids ?? []).includes(uid)) return { uid, teaches: true };
+  // Read here, so the enrolment written after must check it again in its own
+  // transaction (`requireRunning`): a class archived in between is refused.
+  if (course.effectiveActive === true) return { uid, teaches: false };
+  throw new HttpsError('permission-denied', `${course.name ?? 'That course'} is archived. Choose the classes again.`);
+}
+
+/**
  * The class a recording belongs to, read fresh: the scope a staff call on a
  * recording is checked against, never one the caller sent.
  */

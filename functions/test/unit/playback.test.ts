@@ -17,7 +17,6 @@ const ask = (over: Partial<Parameters<typeof playbackDenial>[0]>) =>
     recording: published,
     item: ready,
     cls: activeCourse,
-    uid: 'stu',
     assignment: granted,
     given: null,
     enrolled: true,
@@ -111,7 +110,7 @@ describe('staff', () => {
 
   it('let a scoped manager play ANY status, so imports can be verified', () => {
     for (const status of ['draft', 'published', 'unpublished', 'needsAttention'] as const) {
-      expect(ask({ claims: manager, uid: 'mgr', recording: { ...published, status } })).toBeNull();
+      expect(ask({ claims: manager, recording: { ...published, status } })).toBeNull();
     }
   });
 
@@ -119,29 +118,29 @@ describe('staff', () => {
     // Staff are never excused from anything, so they never have an assignment.
     // Gating them on one would lock every manager out of their own recordings.
     expect(
-      ask({ claims: manager, uid: 'mgr', assignment: null, today: '2099-01-01' }),
+      ask({ claims: manager, assignment: null, today: '2099-01-01' }),
     ).toBeNull();
   });
 
-  it('do not let a manager play a class they are not assigned to', () => {
-    expect(ask({ claims: manager, uid: 'someone-else' })).toBe('not-your-class');
+  it('let a teacher play a class they do not teach: every teacher reads every class', () => {
+    expect(ask({ claims: manager, cls: { ...activeCourse, managerUids: ['someone-else'] } as typeof activeCourse })).toBeNull();
   });
 
   it('let an admin play anything', () => {
-    expect(ask({ claims: admin, uid: 'admin', cls: archivedClosed })).toBeNull();
+    expect(ask({ claims: admin, cls: archivedClosed })).toBeNull();
   });
 
   it('do not gate staff on the archived-listening switch', () => {
     // That switch governs STUDENT access. Staff still need to hear an archived
     // class's audio to answer questions about it.
-    expect(ask({ claims: manager, uid: 'mgr', cls: archivedClosed })).toBeNull();
+    expect(ask({ claims: manager, cls: archivedClosed })).toBeNull();
   });
 
   it('still refuses staff when the file is missing', () => {
-    expect(ask({ claims: admin, uid: 'admin', recording: { status: 'draft' }, item: null })).toBe('no-media');
+    expect(ask({ claims: admin, recording: { status: 'draft' }, item: null })).toBe('no-media');
   });
 
   it('lets staff hear a hidden file, to decide what to do with it', () => {
-    expect(ask({ claims: admin, uid: 'admin', item: { status: 'ready', hidden: true } })).toBeNull();
+    expect(ask({ claims: admin, item: { status: 'ready', hidden: true } })).toBeNull();
   });
 });

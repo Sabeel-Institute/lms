@@ -14,7 +14,7 @@ import { useDecidedStaff } from '../staff';
 import { useStudents } from '../students';
 import { Empty, Grid, Notice, Screen, useGridCell } from '../components/ui';
 import { useAuditState, useMyAudit, type AuditRow } from '../ledger';
-import { useAllCourses, useCohortName, useMyCourses, type CourseRow } from '../structure';
+import { useAllCourses, useCohortName, type CourseRow } from '../structure';
 
 const NO_ENTRIES: AuditRow[] = [];
 import { getTheme, spacing } from '../theme';
@@ -81,8 +81,8 @@ export function AuditScreen({
     return (
       <Screen title="Audit history" subtitle="Who changed what, and when" width="list">
         <Notice tone="info">
-          The institute-wide history is for administrators. Open one of your courses and choose
-          Audit history to see everything that happened in it.
+          The institute-wide history is for administrators. Open a course and choose Audit history
+          to see everything that happened in it.
         </Notice>
       </Screen>
     );
@@ -135,8 +135,8 @@ export function MyAuditScreen({ uid }: { uid: string }) {
   const entries = useMyAudit(uid);
   const staff = useDecidedStaff(true);
   const students = useStudents(true);
-  // A manager acts only in the courses they run, so these name every one.
-  const courseNames = useCourseNames(useMyCourses(uid));
+  // A manager may act in any course: they add students to every running one.
+  const courseNames = useCourseNames(useAllCourses(true));
   const people = useMemo(
     () =>
       new Map<string, string>([

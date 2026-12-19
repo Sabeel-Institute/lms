@@ -131,8 +131,16 @@ describe('sessions rules', () => {
     );
   });
 
-  it('does NOT let a manager read another course session', async () => {
-    await assertFails(getDoc(doc(mine().firestore(), COLLECTIONS.sessions, SESS_THEIRS)));
+  it('lets a manager read a session of a class they do not run', async () => {
+    await assertSucceeds(getDoc(doc(mine().firestore(), COLLECTIONS.sessions, SESS_THEIRS)));
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(mine().firestore(), COLLECTIONS.sessions),
+          where('courseId', '==', COURSE_THEIRS),
+        ),
+      ),
+    );
   });
 
   it('lets a manager GET one of their own sessions — what the session page reads', async () => {
@@ -143,31 +151,13 @@ describe('sessions rules', () => {
   });
 
   /**
-   * THE QUERY THE STAFF WORK QUEUE SENDS, at the widest scope it will ever send
-   * it at.
+   * THE QUERY THE STAFF WORK QUEUE SENDS, at the scope it sends it at for a
+   * manager.
    *
    * `Today` reads every course the reader can see in one `where('courseId','in',
-   * [...])`. For an ADMIN that is free — their arm of the rule reads no
-   * documents. For a MANAGER each returned document resolves a
-   * `get(courses/{id})`, cached per distinct path — so the cost is one call per
-   * COURSE however many sessions come back — and Firestore caps the
-   * document-access calls in a single request. That cap is the real constraint
-   * on how many courses the queue may span, and it is not the `in` clause's own
-   * limit.
-   *
-   * WHAT THIS PROVES, AND WHAT IT DOES NOT. It proves the rule's SHAPE — that
-   * the manager arm serves the exact query the queue sends, with every row
-   * returned, and that the same query at a wider scope is refused for a manager
-   * and not for an admin. It does NOT establish the ceiling: the emulator does
-   * not enforce Firestore's per-request document-access limit, and its own
-   * ceiling is only BRACKETED by this pair, somewhere between the width served
-   * here and the width refused below. A rule change that spent one more `get()`
-   * per row could land inside that band with both halves still green, so treat
-   * this as a guard on the rule's shape and read the ceiling off the docs.
-   * `QUEUE_SCOPE.manager` comes from that documented limit; see the note on the
-   * constant.
-   *
-   * If this ever goes red, lower `QUEUE_SCOPE.manager`; do not widen the rule.
+   * [...])`. Every staff arm of the sessions and recordings rules is
+   * `isStaff()`, which reads only the reader's own staff record, so the query
+   * costs the same whatever the classes are and whoever runs them.
    */
   it('serves the work queue query for a manager at the full scope it uses', async () => {
     const ids: string[] = [];
@@ -186,11 +176,8 @@ describe('sessions rules', () => {
           createdAt: 1,
           createdBy: ADMIN,
         });
-        // TWO sessions and a recording per course, deliberately. With one row
-        // per course the test cannot tell "one `get(courses/{id})` per distinct
-        // path" from "one per document returned" — and a real term has
-        // twenty-odd sessions in each. It has to vary the thing it claims to
-        // pin, because the cache is what makes the ceiling a count of COURSES.
+        // TWO sessions and a recording per course, as a real term has many
+        // sessions in each.
         for (const n of [0, 1]) {
           await setDoc(doc(db, COLLECTIONS.sessions, `qs${i}-${n}`), {
             courseId,
@@ -226,12 +213,8 @@ describe('sessions rules', () => {
     });
 
     /*
-     * THE ROW COUNT IS PART OF THE ASSERTION.
-     *
-     * The rule resolves its `get(courses/{id})` per RETURNED document, so a
-     * query that matched nothing would succeed having exercised none of the cap
-     * this test exists to pin — a green run proving only that an empty result
-     * is cheap. Asserting the size is what makes it a measurement.
+     * THE ROW COUNT IS PART OF THE ASSERTION: a query that matched nothing
+     * would succeed having judged no row at all.
      */
     const sessions = await assertSucceeds(
       getDocs(
@@ -254,15 +237,11 @@ describe('sessions rules', () => {
   });
 
   /**
-   * THE OTHER HALF OF THE MEASUREMENT: the width that is actually refused.
-   *
-   * Without it "ten is safe" is a number in a comment. The rule's document-access
-   * budget is what caps the queue, and a change to `firestore.rules` that spends
-   * one more `get()` per row would move the ceiling silently — this is the test
-   * that goes red when it does. `QUEUE_SCOPE.admin` is the width, because the
-   * admin arm reads no documents and so is the query builder's own limit.
+   * THE SAME QUERY AT THE ADMIN'S WIDTH, for a manager who runs none of the
+   * classes: every staff member reads every class, and the rule reads no class
+   * to say so, so a manager is served as wide a query as an admin.
    */
-  it('refuses the same query at a width the rule cannot afford', async () => {
+  it('serves a manager the same query at the admin’s width, over classes they do not run', async () => {
     const ids: string[] = [];
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
@@ -275,7 +254,7 @@ describe('sessions rules', () => {
           archived: false,
           effectiveActive: true,
           archivedAccess: false,
-          managerUids: [MINE],
+          managerUids: [THEIRS],
           createdAt: 1,
           createdBy: ADMIN,
         });
@@ -299,7 +278,7 @@ describe('sessions rules', () => {
       }
     });
 
-    await assertFails(
+    const asManager = await assertSucceeds(
       getDocs(
         query(
           collection(mine().firestore(), COLLECTIONS.sessions),
@@ -307,17 +286,7 @@ describe('sessions rules', () => {
         ),
       ),
     );
-    // And an ADMIN is served the same query at the same width, so the refusal
-    // above is the manager arm's document budget and not the `in` clause.
-    const asAdmin = await assertSucceeds(
-      getDocs(
-        query(
-          collection(admin().firestore(), COLLECTIONS.sessions),
-          where('courseId', 'in', ids),
-        ),
-      ),
-    );
-    expect(asAdmin.size).toBe(QUEUE_SCOPE.admin * 2);
+    expect(asManager.size).toBe(QUEUE_SCOPE.admin * 2);
   });
 
   it('does NOT let an enrolled student read a session (attendance is private)', async () => {

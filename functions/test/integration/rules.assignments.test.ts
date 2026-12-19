@@ -162,20 +162,24 @@ describe('assignments: reads', () => {
     );
   });
 
-  it('a manager cannot read a class they do not run', async () => {
-    await assertFails(
+  it('a manager reads the assignments of a class they do not run', async () => {
+    await assertSucceeds(
       getDoc(doc(mgrTheirs().firestore(), COLLECTIONS.assignments, assignmentId(STUDENT, REC))),
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(mgrTheirs().firestore(), COLLECTIONS.assignments),
+          where('courseId', '==', CLASS_MINE),
+        ),
+      ),
     );
   });
 
-  // The recording ledger's own query shape. `recordingId ==` reads as
-  // class-scoped to a human — one recording belongs to one class — but Firestore
-  // evaluates a `list` rule against the query's CONSTRAINTS, and the manager arm
-  // resolves get(/courses/$(resource.data.courseId)). Unless the query pins
-  // courseId that path cannot be resolved and the listen is refused, whatever it
-  // would have matched. See the same pair in rules.ledger.test.ts.
-  it('a manager CANNOT list a recording’s assignments without pinning courseId', async () => {
-    await assertFails(
+  // The recording ledger's own query shape, without the class: every staff
+  // member reads every class's assignments, so a recording's alone is served.
+  it('a manager lists a recording’s assignments without naming its class', async () => {
+    await assertSucceeds(
       getDocs(
         query(
           collection(mgrMine().firestore(), COLLECTIONS.assignments),

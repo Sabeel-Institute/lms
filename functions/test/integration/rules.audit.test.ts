@@ -108,9 +108,17 @@ describe('auditLog reads', () => {
     );
   });
 
-  it('a manager cannot read another class’s entry', async () => {
-    await assertFails(
+  it('a manager reads the entries of a class they do not run', async () => {
+    await assertSucceeds(
       getDoc(doc(mgrMine().firestore(), COLLECTIONS.auditLog, 'theirs')),
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(mgrMine().firestore(), COLLECTIONS.auditLog),
+          where('courseId', '==', CLASS_THEIRS),
+        ),
+      ),
     );
   });
 
@@ -123,9 +131,9 @@ describe('auditLog reads', () => {
    *
    * A manager may create a student account without naming a course, which is
    * deliberate: teachers do intake. That entry belongs to no class, so the
-   * class-scoped arm hid the most privilege-adjacent action a manager has from
-   * the manager who performed it. Reading your own actions discloses nothing you
-   * did not do.
+   * class arm does not show it, and without this arm the most
+   * privilege-adjacent action a manager has would be hidden from the manager
+   * who performed it. Reading your own actions discloses nothing you did not do.
    */
   it('a manager reads a class-less entry they performed themselves', async () => {
     await assertSucceeds(getDoc(doc(mgrMine().firestore(), COLLECTIONS.auditLog, 'mineGlobal')));
@@ -160,11 +168,11 @@ describe('auditLog reads', () => {
   /*
    * A STUDENT'S HISTORY, as the student's page reads it.
    *
-   * The admin asks by the student alone. A manager's read is pinned to the
-   * courses they run with an `in` clause — the same shape the work queue sends —
-   * and the rule judges the query, not the rows: pinned to their own class it
-   * is served, and widened by one class that is not theirs it is refused
-   * outright, whether or not that class has a row about the student.
+   * The admin asks by the student alone. A manager's read is pinned to
+   * classes with an `in` clause, any classes, their own or not: every staff
+   * member reads every class's history. What a manager may not do is ask by
+   * the student alone, which would reach class-less entries that are neither
+   * account history nor their own.
    */
   it("an admin lists one student's history by the student alone", async () => {
     await assertSucceeds(
@@ -177,7 +185,7 @@ describe('auditLog reads', () => {
     );
   });
 
-  it("a manager lists a student's history pinned to the courses they run", async () => {
+  it("a manager lists a student's history pinned to the classes they run", async () => {
     await assertSucceeds(
       getDocs(
         query(
@@ -189,8 +197,8 @@ describe('auditLog reads', () => {
     );
   });
 
-  it('…and is refused the moment the pin reaches a course that is not theirs', async () => {
-    await assertFails(
+  it('…and pinned to classes they do not run as well', async () => {
+    await assertSucceeds(
       getDocs(
         query(
           collection(mgrMine().firestore(), COLLECTIONS.auditLog),

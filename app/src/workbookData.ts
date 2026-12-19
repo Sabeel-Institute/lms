@@ -131,7 +131,6 @@ async function courseData(course: CourseDoc & { id: string }, forStudent?: strin
 function context(
   dir: Pick<WorkbookContext, 'names'>,
   exportedBy: string,
-  scopeNote?: string,
 ): WorkbookContext {
   return {
     ...dir,
@@ -139,7 +138,6 @@ function context(
     today: todayInZone(INSTITUTE_TIMEZONE),
     exportedAt: Date.now(),
     exportedBy: dir.names.get(exportedBy) ?? exportedBy,
-    scopeNote,
   };
 }
 
@@ -164,22 +162,13 @@ export async function exportStudentWorkbook(
   isAdmin: boolean,
 ): Promise<void> {
   const dir = await directory();
-  let courses: (CourseDoc & { id: string })[];
-  if (isAdmin) {
-    const enrolled = await rows(
-      COLLECTIONS.enrollments,
-      query(collection(db, COLLECTIONS.enrollments), where('studentUid', '==', student.uid)),
-    );
-    const snaps = await Promise.all(enrolled.map((e) => getDoc(doc(db, COLLECTIONS.courses, e.courseId))));
-    courses = snaps.flatMap((s) => (s.exists() ? [{ id: s.id, ...read('courses', s) }] : []));
-  } else {
-    const managed = await rows(
-      COLLECTIONS.courses,
-      query(collection(db, COLLECTIONS.courses), where('managerUids', 'array-contains', byUid)),
-    );
-    const theirs = await Promise.all(managed.map(async (c) => ((await enrolment(student.uid, c.id)).length ? c : null)));
-    courses = theirs.filter((c): c is (typeof managed)[number] => c !== null);
-  }
+  // Every course they are in: every staff member reads every course.
+  const enrolled = await rows(
+    COLLECTIONS.enrollments,
+    query(collection(db, COLLECTIONS.enrollments), where('studentUid', '==', student.uid)),
+  );
+  const snaps = await Promise.all(enrolled.map((e) => getDoc(doc(db, COLLECTIONS.courses, e.courseId))));
+  const courses = snaps.flatMap((s) => (s.exists() ? [{ id: s.id, ...read('courses', s) }] : []));
   const data = (await Promise.all(courses.map((c) => courseData(c, student.uid)))).filter((d) =>
     d.enrollments.some((e) => e.studentUid === student.uid),
   );
@@ -224,7 +213,7 @@ export async function exportStudentWorkbook(
     return d ? `${d.course.name} (${d.cohortName})` : null;
   };
   const history = workbookHistory(audit.rows, courseLabel, student);
-  const ctx = context(dir, byUid, isAdmin ? undefined : 'the courses you manage');
+  const ctx = context(dir, byUid);
   await saveWorkbook(
     workbookFilename(`${student.displayName} — ${ctx.today}`),
     buildXlsx(

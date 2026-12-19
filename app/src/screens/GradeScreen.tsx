@@ -43,6 +43,7 @@ import type { CourseRow } from '../structure';
 import { errorText } from '../errors';
 import { createAutosave, type AutosaveState } from '../autosave';
 import { useOneAtATime } from '../oneAtATime';
+import { useMayEdit } from '../courseAccess';
 import { WIDE_BREAKPOINT, getTheme, spacing } from '../theme';
 
 const t = getTheme();
@@ -81,6 +82,9 @@ export function GradeScreen({
   onOpenStudent: (studentUid: string) => void;
   onBackToList: () => void;
 }) {
+  // Staff who do not teach the course read the work and its grade; grading,
+  // returning and the student's options are its own staff's.
+  const mayEdit = useMayEdit(cls);
   const subs = useAssignmentSubmissionsState(cls.id, cw.id);
   const grades = useAssignmentGradesState(cls.id, cw.id);
   const events = useSubmissionEventsState(cls.id, cw.id, studentUid);
@@ -140,7 +144,7 @@ export function GradeScreen({
   // Return is offered once there is a grade on the screen, stored or not:
   // the return stores it first. Waiting for the save to come back round
   // before showing the button made a quick "type, return" a dead key.
-  const canReturn = st !== null && st !== 'returned' && st !== 'notRequired' && st !== 'closed' && (formStatus.hasGrade || st === 'graded');
+  const canReturn = mayEdit && st !== null && st !== 'returned' && st !== 'notRequired' && st !== 'closed' && (formStatus.hasGrade || st === 'graded');
 
   const open = (uid: string) =>
     void run('next', async () => {
@@ -274,7 +278,9 @@ export function GradeScreen({
 
   const grade = (
     <>
-      {st !== 'notRequired' && st !== 'closed' ? (
+      {!mayEdit ? (
+        <GradeView cw={cw} saved={saved} returned={sub.state === 'returned' ? sub.returned : null} notRequired={sub.notRequired?.reason ?? null} />
+      ) : st !== 'notRequired' && st !== 'closed' ? (
         <GradeForm
           key={`${studentUid}-${sub.attempt}`}
           cw={cw}
@@ -306,14 +312,14 @@ export function GradeScreen({
           student to the next, and an editor left open carried the reason and
           date typed for one student onto the next, one tap from being theirs. */}
       {canReturn ? <RetryOption key={`retry-${studentUid}`} cw={cw} sub={sub} active={active} onRetry={(dates) => sendBack(dates)} /> : null}
-      {!next && toGrade.length === 0 ? (
+      {mayEdit && !next && toGrade.length === 0 ? (
         <Text style={styles.quiet}>Everything handed in is graded. Return it from the assignment’s page, together.</Text>
       ) : null}
-      {sub.state !== 'returned' ? (
+      {mayEdit && sub.state !== 'returned' ? (
         <StudentOptions key={`options-${studentUid}`} cw={cw} sub={sub} studentUid={studentUid} notRequired={sub.notRequired !== null} active={active} run={run} />
       ) : null}
       {layout !== 'stack' && Platform.OS === 'web' ? (
-        <Text style={styles.keysHint}>J K next and previous · {RETURN_KEY} return</Text>
+        <Text style={styles.keysHint}>J K next and previous{mayEdit ? ` · ${RETURN_KEY} return` : ''}</Text>
       ) : null}
     </>
   );
@@ -605,6 +611,40 @@ function GradeForm({
             </Row>
           </>
         ) : null}
+      </Card>
+    </>
+  );
+}
+
+/**
+ * The grade as it stands, for staff who may not change it: what the student
+ * was given, or the draft only staff see, with its feedback.
+ */
+function GradeView({
+  cw,
+  saved,
+  returned,
+  notRequired,
+}: {
+  cw: CourseworkRow;
+  saved: { grade: Grade | null; feedback: string } | undefined;
+  returned: { grade: Grade | null; feedback: string } | null;
+  /** The reason the student sees, when the work is not required of them. */
+  notRequired: string | null;
+}) {
+  const shown = returned ?? saved;
+  return (
+    <>
+      <SectionTitle>Grade</SectionTitle>
+      <Card>
+        <Text testID="grade-view" style={styles.quiet}>
+          {notRequired !== null
+            ? `Not required: ${notRequired}`
+            : shown?.grade
+              ? `${gradeText(shown.grade, cw.grading)} · ${returned ? 'returned' : 'not returned'}`
+              : 'Not graded yet.'}
+        </Text>
+        {shown?.feedback ? <PlainLines text={shown.feedback} textStyle={styles.noteLine} style={styles.noteBlock} /> : null}
       </Card>
     </>
   );

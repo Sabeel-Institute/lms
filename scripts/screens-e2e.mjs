@@ -1789,11 +1789,9 @@ async function tourManager(page, tag) {
     await tap(byId(page, 'more-my-audit'));
   }, 'my-audit-list');
   await visit('library', () => tap(byId(page, 'tab-library')), 'library-status');
-  // People, and one student's page. A manager's People tab is not an admin's
-  // with rows removed: the student page swaps a whole query for a per-course
-  // one, drops the Disable control for a sentence explaining who has it, and
-  // shows "Courses you manage" where an admin sees every enrolment. None of
-  // that renders in an admin's run, so none of it was ever photographed.
+  // People, and one student's page. A manager's is not an admin's: it has no
+  // Disable control, and its courses are read under the manager's rules. None
+  // of that renders in an admin's run, so none of it was ever photographed.
   await visit('people', () => tap(byId(page, 'tab-people')), 'students-add');
   // Anchored on a history row in a course that is NOT theirs: every colleague
   // sees a student's whole account history, and a denial is an empty card, not
@@ -1802,8 +1800,8 @@ async function tourManager(page, tag) {
     await tap(byId(page, 'tab-people'));
     await tap(byId(page, `student-open-${STUDENT.email}`));
   }, `student-history-${HISTORY_ROW}`);
-  check(`${tag} names the student's courses the manager does not run`,
-    (await byId(page, 'student-other-courses').innerText().catch(() => '')).includes(LONG_COURSE_NAME));
+  check(`${tag} lists the student's courses the manager does not run, to open`,
+    (await byId(page, `student-course-open-${LONG_COURSE_NAME}`).count()) > 0);
   // The ledger, which a manager reads through a DIFFERENT rule arm than an
   // admin: theirs resolves a course lookup from the row, so it is the only one
   // that can fail closed — and it did, silently, as an empty roster. A denial

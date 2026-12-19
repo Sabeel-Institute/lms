@@ -22,11 +22,10 @@ import { seedStaffRecords } from './staffRecords';
 /**
  * Rules for cohorts, courses and enrollments.
  *
- * The two failure modes this phase introduces are "a manager sees another
- * manager's class" and "a student sees another student's enrolment", so both are
- * asserted in both directions. The scale test at the bottom exists because those
- * rules involve a cross-document get() whose cost depends on the query shape —
- * a correctness property that only shows up above a certain row count.
+ * Every staff member reads every class and every roster; the failure mode
+ * left is "a student sees another student's enrolment, or a class they are not
+ * in", asserted in both directions. The scale test at the bottom holds the
+ * rosters' queries cheap above a row count where a per-row lookup would show.
  */
 
 let testEnv: RulesTestEnvironment;
@@ -138,10 +137,8 @@ describe('courses', () => {
     await assertSucceeds(getDocs(collection(admin(), COLLECTIONS.courses)));
   });
 
-  it('let a manager list ONLY with the array-contains constraint', async () => {
-    // The unconstrained list must fail. This is the whole reason the rule reads
-    // resource.data rather than merely documenting the expected query shape.
-    await assertFails(getDocs(collection(mine(), COLLECTIONS.courses)));
+  it('let a manager list every class, unconstrained, and their own by array-contains', async () => {
+    await assertSucceeds(getDocs(collection(mine(), COLLECTIONS.courses)));
     await assertSucceeds(
       getDocs(
         query(
@@ -152,15 +149,14 @@ describe('courses', () => {
     );
   });
 
-  it('do not let a manager read a class they do not run', async () => {
+  it('let a manager read a class they do not run', async () => {
     await assertSucceeds(getDoc(doc(mine(), COLLECTIONS.courses, CLASS_MINE)));
-    await assertFails(getDoc(doc(mine(), COLLECTIONS.courses, CLASS_THEIRS)));
-    await assertFails(getDoc(doc(theirs(), COLLECTIONS.courses, CLASS_MINE)));
+    await assertSucceeds(getDoc(doc(mine(), COLLECTIONS.courses, CLASS_THEIRS)));
+    await assertSucceeds(getDoc(doc(theirs(), COLLECTIONS.courses, CLASS_MINE)));
   });
 
-  it('do not let a manager query their way into someone else\'s class', async () => {
-    // Asking for the other manager's rows while claiming your own constraint.
-    await assertFails(
+  it('let a manager list the classes another teacher runs', async () => {
+    await assertSucceeds(
       getDocs(
         query(
           collection(mine(), COLLECTIONS.courses),
@@ -262,29 +258,23 @@ describe('enrollments', () => {
     );
   });
 
-  it('do not let a manager read another class\'s roster', async () => {
-    await assertFails(
+  it('let a manager read the roster of a class they do not run', async () => {
+    await assertSucceeds(
       getDocs(
         query(collection(mine(), COLLECTIONS.enrollments), where('courseId', '==', CLASS_THEIRS)),
       ),
     );
-    await assertFails(
+    await assertSucceeds(
       getDoc(doc(mine(), COLLECTIONS.enrollments, enrollmentId(STU_B, CLASS_THEIRS))),
     );
   });
 
   /**
-   * The constraint the student-detail screen is built around.
-   *
-   * "Which courses is this student in?" is one query for an admin and no query
-   * at all for a manager: the staff arm resolves a course get() per row, so a
-   * cross-course studentUid list denies the moment the student is in a class
-   * they do not run — and would blow the per-query document-access cap even if
-   * they ran every one. A manager must invert the loop and read one enrollment
-   * document per course they manage, which is the assertion below it.
+   * "Which classes is this student in?" is one query for every staff member,
+   * across every class, whoever runs them.
    */
-  it('deny a manager the cross-course studentUid query an admin may run', async () => {
-    await assertFails(
+  it('let a manager ask which classes a student is in, as an admin may', async () => {
+    await assertSucceeds(
       getDocs(
         query(collection(mine(), COLLECTIONS.enrollments), where('studentUid', '==', STU_A)),
       ),
@@ -297,28 +287,18 @@ describe('enrollments', () => {
   });
 
   it('let a manager read one enrollment by id in a course they run', async () => {
-    // The manager's legal primitive: a document get, one access call, on a
-    // course they provably manage. StudentDetailScreen issues one of these per
-    // course from useMyCourses.
     await assertSucceeds(
       getDoc(doc(mine(), COLLECTIONS.enrollments, enrollmentId(STU_A, CLASS_MINE))),
     );
   });
 
   /**
-   * THE ABSENT DOCUMENT IS THE COMMON CASE, and it does not behave like the
-   * present one. `resource` is null when the document does not exist, so the
-   * manager arm's `resource.data.courseId` is an evaluation ERROR, and the read
-   * is refused — not answered "no such document". A manager asking "is this
-   * student in this class of mine?" is asking about an absent document most of
-   * the time, so this is the shape the student page hits constantly.
-   *
-   * The list below is the same question asked affordably: one course, one
-   * student, at most one row, and every row that comes back resolves the same
-   * class get(). It is what the screen must issue instead.
+   * THE ABSENT DOCUMENT IS THE COMMON CASE: a manager asking "is this student
+   * in this class?" is asking about an absent document most of the time, and
+   * is told there is none, by id or by list.
    */
-  it('refuse a manager a get on an ABSENT enrollment, but allow the equivalent list', async () => {
-    await assertFails(
+  it('answer a manager asking about an ABSENT enrollment, by id and by list', async () => {
+    await assertSucceeds(
       getDoc(doc(mine(), COLLECTIONS.enrollments, enrollmentId(STU_B, CLASS_MINE))),
     );
     await assertSucceeds(
@@ -341,21 +321,13 @@ describe('enrollments', () => {
   });
 });
 
-describe('query cost: the arm-ordering property', () => {
+describe('query cost: no per-row class lookup', () => {
   /**
-   * These two are the reason the enrollments rule is SHAPED the way it is.
-   *
-   * Firestore caps document-access calls per query. The staff arm resolves a
-   * class get() from each row's data, so it is only affordable when every row
-   * shares one courseId — which a roster query guarantees and a student's
-   * cross-class query does not.
-   *
-   * NOT the ORDER of the arms, which this docblock used to claim: `&&`
-   * short-circuits, so the `isStaff() &&` guard is what keeps a student's
-   * cross-class query read-free, and reordering the arms leaves both of these
-   * green. `firestore.rules` records the same finding, and records that it was
-   * measured. Read-free arms are still written first as defence in depth — but
-   * the property under test here is the ROLE GUARD.
+   * Firestore caps document-access calls per query, so an arm that looked a
+   * class up from each row's data would refuse a query whose rows span many
+   * classes. Neither arm of the enrollments rule does: the staff arm is
+   * `isStaff()`, and a student's arm reads only the row itself. These hold
+   * that, for a roster and for a student's own enrolments across many classes.
    *
    * Both are sized past the limit deliberately: at three rows they pass either
    * way, which is exactly how this ships broken.

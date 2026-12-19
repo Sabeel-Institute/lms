@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAllCoursesState, useCohortsState, useMyCoursesState } from './structure';
+import { useAllCoursesState, useCohortsState } from './structure';
 
 export interface CourseOption {
   id: string;
@@ -26,17 +26,19 @@ export interface CourseOption {
  */
 function useCourseOptions(isAdmin: boolean, uid: string): { options: CourseOption[]; ready: boolean } {
   const cohorts = useCohortsState(true);
-  const adminCourses = useAllCoursesState(isAdmin);
-  const myCourses = useMyCoursesState(isAdmin ? null : uid);
-  const courses = isAdmin ? adminCourses : myCourses;
+  // EVERY RUNNING COURSE, for every teacher: any of them may add a student to
+  // any course that runs. A teacher's own come first.
+  const courses = useAllCoursesState(true);
   const ready = cohorts !== null && courses !== null;
   const cohortName = (id: string) => cohorts?.find((c) => c.id === id)?.name ?? '';
+  const theirs = (c: { managerUids: string[] }) => (isAdmin || c.managerUids.includes(uid) ? 0 : 1);
   return {
     ready,
     options: (courses ?? [])
       .filter((c) => c.effectiveActive)
-      .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId) }))
-      .sort((a, b) => a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name)),
+      .map((c) => ({ id: c.id, name: c.name, cohortName: cohortName(c.cohortId), order: theirs(c) }))
+      .sort((a, b) => a.order - b.order || a.cohortName.localeCompare(b.cohortName) || a.name.localeCompare(b.name))
+      .map(({ order: _order, ...c }) => c),
   };
 }
 
@@ -46,7 +48,7 @@ export interface CourseChoice {
   ready: boolean;
   /** Those ticked, of the courses there are to tick. */
   ids: string[];
-  /** A course ticked here has since been archived, or is no longer this person's. */
+  /** A course ticked here has since been archived. */
   lost: boolean;
   set: (ids: string[]) => void;
 }

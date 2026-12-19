@@ -42,6 +42,7 @@ import type { RecordingRow } from '../recordings';
 import { getTheme, spacing } from '../theme';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
+import { useMayEdit } from '../courseAccess';
 
 const t = getTheme();
 
@@ -60,6 +61,8 @@ export function RecordingLedgerScreen({
   cls: CourseRow;
 }) {
   const today = todayInZone(INSTITUTE_TIMEZONE);
+  // Overrides are for the class's own staff; others read the ledger.
+  const mayEdit = useMayEdit(cls);
   // A recording that is no longer published, or an archived class with
   // listening off, closes every open grant — the rows say which rather than
   // "Not complete", which reads as still doable.
@@ -170,7 +173,7 @@ export function RecordingLedgerScreen({
                   ? // A register never taken is not a register with nobody excused:
                     // the grants come from the submit, and Today counts this
                     // session as blocking for exactly that reason.
-                    'Attendance has not been taken for this session, so nobody has been granted this recording yet. Take attendance on the session.'
+                    `Attendance has not been taken for this session, so nobody has been granted this recording yet.${mayEdit ? ' Take attendance on the session.' : ''}`
                   : 'No one was excused from this session, so it is required of nobody.'
               : filter === 'missed'
                 ? 'Nobody missed the deadline — nice.'
@@ -187,7 +190,7 @@ export function RecordingLedgerScreen({
               closedBy={closedBy}
               givenUntil={givenUntil(r.studentUid)}
               busy={busy}
-              onRun={run}
+              onRun={mayEdit ? run : null}
             />
           ))}
         </Grid>
@@ -312,7 +315,8 @@ function LedgerRowCard({
   closedBy: ClosedBy;
   givenUntil: string | null;
   busy: string | null;
-  onRun: (key: string, fn: () => Promise<unknown>, shown: (text: string | null) => void) => void;
+  /** Null for staff who may not override: the row is read only. */
+  onRun: ((key: string, fn: () => Promise<unknown>, shown: (text: string | null) => void) => void) | null;
 }) {
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -363,68 +367,72 @@ function LedgerRowCard({
             <Text style={styles.override}>Override: {r.overrideReason}</Text>
           ) : null}
         </View>
-        <IconButton
-          testID={`override-open-${r.name}`}
-          icon="edit"
-          bare
-          label={r.source === 'override' ? `Change ${r.name}'s override` : `Override completion for ${r.name}`}
-          onPress={() => setOpen(true)}
-        />
-      </View>
-
-      <Sheet visible={open} title={`Override: ${r.name}`} onClose={close} closeLabel="Cancel">
-        {refused ? <Notice tone="error">{refused}</Notice> : null}
-        {caption}
-        <Field
-          testID={`override-reason-${r.name}`}
-          label="Reason (required, recorded in the audit log)"
-          value={reason}
-          onChangeText={setReason}
-          placeholder="e.g. attended in person"
-        />
-        <Row>
-          <Button
-            testID={`override-complete-${r.name}`}
-            label="Mark complete"
-            disabled={!reason.trim()}
-            busy={writing}
-            onPress={() =>
-              onRun(`ov-${r.studentUid}`, async () => {
-                await overrideCompletion({ studentUid: r.studentUid, recordingId, completed: true, reason: reason.trim() });
-                close();
-              }, setRefused)
-            }
-          />
-          <Button
-            testID={`override-incomplete-${r.name}`}
-            label="Mark not complete"
-            variant="secondary"
-            disabled={!reason.trim()}
-            busy={writing}
-            onPress={() =>
-              onRun(`ov-${r.studentUid}`, async () => {
-                await overrideCompletion({ studentUid: r.studentUid, recordingId, completed: false, reason: reason.trim() });
-                close();
-              }, setRefused)
-            }
-          />
-        </Row>
-        {r.source === 'override' ? (
-          <Button
-            testID={`override-remove-${r.name}`}
-            label="Remove override"
-            variant="secondary"
-            disabled={!reason.trim()}
-            busy={writing}
-            onPress={() =>
-              onRun(`rm-${r.studentUid}`, async () => {
-                await clearCompletionOverride({ studentUid: r.studentUid, recordingId, reason: reason.trim() });
-                close();
-              }, setRefused)
-            }
+        {onRun ? (
+          <IconButton
+            testID={`override-open-${r.name}`}
+            icon="edit"
+            bare
+            label={r.source === 'override' ? `Change ${r.name}'s override` : `Override completion for ${r.name}`}
+            onPress={() => setOpen(true)}
           />
         ) : null}
-      </Sheet>
+      </View>
+
+      {onRun ? (
+        <Sheet visible={open} title={`Override: ${r.name}`} onClose={close} closeLabel="Cancel">
+          {refused ? <Notice tone="error">{refused}</Notice> : null}
+          {caption}
+          <Field
+            testID={`override-reason-${r.name}`}
+            label="Reason (required, recorded in the audit log)"
+            value={reason}
+            onChangeText={setReason}
+            placeholder="e.g. attended in person"
+          />
+          <Row>
+            <Button
+              testID={`override-complete-${r.name}`}
+              label="Mark complete"
+              disabled={!reason.trim()}
+              busy={writing}
+              onPress={() =>
+                onRun(`ov-${r.studentUid}`, async () => {
+                  await overrideCompletion({ studentUid: r.studentUid, recordingId, completed: true, reason: reason.trim() });
+                  close();
+                }, setRefused)
+              }
+            />
+            <Button
+              testID={`override-incomplete-${r.name}`}
+              label="Mark not complete"
+              variant="secondary"
+              disabled={!reason.trim()}
+              busy={writing}
+              onPress={() =>
+                onRun(`ov-${r.studentUid}`, async () => {
+                  await overrideCompletion({ studentUid: r.studentUid, recordingId, completed: false, reason: reason.trim() });
+                  close();
+                }, setRefused)
+              }
+            />
+          </Row>
+          {r.source === 'override' ? (
+            <Button
+              testID={`override-remove-${r.name}`}
+              label="Remove override"
+              variant="secondary"
+              disabled={!reason.trim()}
+              busy={writing}
+              onPress={() =>
+                onRun(`rm-${r.studentUid}`, async () => {
+                  await clearCompletionOverride({ studentUid: r.studentUid, recordingId, reason: reason.trim() });
+                  close();
+                }, setRefused)
+              }
+            />
+          ) : null}
+        </Sheet>
+      ) : null}
     </View>
   );
 }

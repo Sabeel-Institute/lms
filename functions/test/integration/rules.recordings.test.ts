@@ -230,15 +230,13 @@ describe('recordings: staff reads', () => {
     );
   });
 
-  it('do NOT let a manager list the whole library — that shape is the admin\'s alone', async () => {
-    // `useAllRecordings` is gated by role on the client; this is what keeps a
-    // read-free manager arm from being added to the rule unnoticed.
-    await assertFails(getDocs(collection(mine().firestore(), COLLECTIONS.recordings)));
+  it('let a manager list the whole library', async () => {
+    await assertSucceeds(getDocs(collection(mine().firestore(), COLLECTIONS.recordings)));
   });
 
-  it('do NOT let a manager read another class\'s recordings', async () => {
-    await assertFails(getDoc(doc(mine().firestore(), COLLECTIONS.recordings, THEIR_REC)));
-    await assertFails(
+  it('let a manager read the recordings of a class they do not run', async () => {
+    await assertSucceeds(getDoc(doc(mine().firestore(), COLLECTIONS.recordings, THEIR_REC)));
+    await assertSucceeds(
       getDocs(
         query(
           collection(mine().firestore(), COLLECTIONS.recordings),
@@ -620,13 +618,12 @@ describe('listeningProgress', () => {
   });
 
   /*
-   * Scoped staff reads of this collection are the ledger's, and they live in
+   * Staff reads of this collection are the ledger's, and they live in
    * `rules.ledger.test.ts` — including the `get`-versus-`list` distinction.
-   * This asserts the two things that hold whatever the ledger may do: an
-   * UNCONSTRAINED list is refused, and no client writes it at all.
+   * This asserts what holds whatever the ledger may do: no client but the
+   * student writes it, not even an admin.
    */
-  it('does not let staff LIST it unscoped, and let NOBODY write it', async () => {
-    await assertFails(getDocs(collection(mine().firestore(), COLLECTIONS.listeningProgress)));
+  it('lets no staff member write it, not even an admin', async () => {
     await assertFails(
       setDoc(doc(admin().firestore(), COLLECTIONS.listeningProgress, mineId()), row(STUDENT)),
     );

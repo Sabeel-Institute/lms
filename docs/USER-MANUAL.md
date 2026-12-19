@@ -443,7 +443,7 @@ screen, and if it keeps saying that, tell Faisal.
 # Part 2 — For staff
 
 *Managers and admins both use this section. A few actions are admin-only and are
-marked; managers see only the courses they've been assigned to.*
+marked; managers read every course and change the ones they've been assigned to.*
 
 ## 2.1 Signing in and getting approved
 
@@ -503,7 +503,8 @@ recording is published, nothing closes this week, and no work is waiting to be
 graded.
 
 The rest of the navigation is the structure: **Courses** (cohorts and their
-courses for an admin, your own courses for a manager), **Library**, **People**,
+courses for an admin; for a manager, your own courses first, then every other),
+**Library**, **People**,
 and **More**.
 
 ## 2.3 Cohorts, courses, and a course at a glance
@@ -568,8 +569,9 @@ The **course page** is your dashboard for that course:
 - **Managers** (admins) lists the staff, with a tick on each who manages *this*
   course; tap a row to tick or untick it. Everyone ticked gets the course's
   reminder when attendance has not been taken, and its work to grade on
-  **Today**. Managers only ever see and act on the courses they're ticked on
-  here — being in a cohort grants nothing by itself. Admins see every course
+  **Today**. Every manager can open every course and add students to it, but
+  changes only the courses they're ticked on here — being in a cohort grants
+  nothing by itself. Admins change every course
   already; tick one who teaches the course, and it is marked *admin*. A
   manager who has been disabled stays ticked on their courses, marked
   *disabled*, until you untick them.
@@ -976,7 +978,7 @@ is where you deal with it.
 The **library** is every recording you can see, across all your courses, in one
 list with a count summary. It's the fastest way to answer "which recordings
 still need their files?" or "what's flagged?" without walking course by course.
-Admins see everything; managers see their assigned courses. Each row starts with
+Every staff member sees every recording. Each row starts with
 a large play button: **tap the row to play it**, and the small chart at its end
 to see its **Progress**.
 
@@ -999,8 +1001,7 @@ something is narrowing the list and puts everything back.
 the list; managers see the student directory and no switch, because approving
 staff isn't theirs to do. The directory is the whole institute for every staff
 member, and each row names the courses the student is in now, whoever runs
-them. What a manager cannot see is anyone's *progress* outside their own
-courses.
+them, and every course a student is in opens to their progress there.
 
 **Search** by any part of a name. Two filters sit under it: **Not in any class**,
 for students enrolled in nothing now, and **Never signed in**, for students who
@@ -1015,7 +1016,7 @@ account**. What you've ticked shows below the list; tap one there to take it
 off. The
 app emails them a link to set their own password — you never handle passwords.
 Each course shows its cohort, so two with the same name can be told apart. A
-manager sees the courses they manage, an admin every course. The list offers
+manager's own courses come first. The list offers
 only courses that are running; an archived course, or one
 in an archived cohort, is not listed there (you can still enrol someone into it
 from the course's own page).
@@ -1056,7 +1057,7 @@ student's **name** and **email**; other columns are ignored.
    until it finishes. Running the same
    sheet again creates nothing twice.
 
-A manager can import into the courses they manage. One file holds up to 500
+A manager can import into any running course. One file holds up to 500
 students.
 
 ### Finding someone
@@ -1087,10 +1088,6 @@ The **⋮** beside the name holds what can be done:
 
 Below that are **the courses they're in**. Tap one to open that student's
 progress for it.
-
-If you're a **manager**, this lists the courses *you* manage — it's headed
-**Courses you manage** to say so — and one line under it names the others they
-are in, without their progress there. An admin sees every course.
 
 A student who has never signed in has a line saying so.
 
@@ -1198,9 +1195,7 @@ it; on a computer it downloads.
   overrides the page leaves to each recording's ledger.
 - **Definitions** — as above.
 
-A manager's student workbook covers **the courses they manage**, and its
-Summary says so on the **Scope** line — the same view of the student their
-screens give. An admin's covers every course.
+A student workbook covers every course the student is in.
 
 The file's **Definitions** tab reads:
 
@@ -1391,13 +1386,16 @@ bottom, exactly as disabled students do — tap the heading to open it;
 Only staff on the institute's own Google domain can be approved at all — the app
 checks this on the server, not just in the browser.
 
-## 3.2 Managers are scoped course by course
+## 3.2 Managers change their own courses, and read every course
 
-A manager can't see anything until you give them a course. Do that on the
-**course page** (Section 2.3), under **Managers** — add them there, and they'll
-see that course's sessions, recordings, ledgers, attendance, and audit, and
-nothing else. Putting a course in a cohort a manager works in does *not* grant
-access; the assignment is always the specific course.
+Every manager can open every course: its sessions, attendance, recordings,
+ledgers, assignments, students' work and grades, handouts and audit, and add
+students to it while it runs. A course they don't teach reads **View only**
+at the top and offers nothing else to change. Give a manager a course on the
+**course page** (Section 2.3), under **Managers**: they can then change it,
+and its reminders and work to grade come to them on **Today**. Putting a
+course in a cohort a manager works in does *not* give them the course; the
+assignment is always the specific course.
 
 ## 3.3 The audit history
 
@@ -1425,7 +1423,7 @@ say so, for example *a session no longer in the app*.
 
 You can reach it two ways: **globally** from **More → Audit history** (admins,
 all courses), or **scoped to one course** from that course's page (managers see
-their own courses' history). It's there so that "who marked this complete, and
+any course's history there). It's there so that "who marked this complete, and
 why?" always has an answer.
 
 Times are the institute's, not your device's — the same clock as every due
@@ -1564,8 +1562,9 @@ offline, the app is holding your mark and will sync it once you're back online;
 it may briefly show as pending. If a *teacher* has overridden your status, their
 mark takes precedence — that's by design.
 
-**A manager can't see a course.** Managers only see courses they're assigned to.
-An admin adds them under **Managers** on the specific course page — being in the
+**A manager can't change a course.** It reads **View only**: managers change only
+the courses they're assigned to. An admin adds them under **Managers** on the
+specific course page — being in the
 cohort isn't enough.
 
 **Where did a recording go?** It may have been **unpublished** (back to draft) or

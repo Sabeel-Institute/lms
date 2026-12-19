@@ -12,7 +12,7 @@ import {
   type StudentDoc,
 } from '@sabeel/shared';
 import { noteInClass, noteOutOfClass } from './currentClasses';
-import { requireCourseScope } from './guards';
+import { requireCourseAdd, requireCourseScope } from './guards';
 import {
   deactivateStudentAssignmentsInCourse,
   reconcileCourseAssignments,
@@ -146,9 +146,9 @@ export async function enrol(callerUid: string, input: EnrollmentInput, options: 
 
 export const createEnrollment = auditedCall('createEnrollment', async (req, audit) => {
   const input = validateEnrollment(req.data);
-  const uid = await requireCourseScope(req, input.courseId);
+  const { uid, teaches } = await requireCourseAdd(req, input.courseId);
   audit.courseId = input.courseId;
-  const created = await enrol(uid, input);
+  const created = await enrol(uid, input, { requireRunning: !teaches });
   // A return through "Add a student" is a re-enrolment, and the student's
   // history reads it as one; a first enrolment says nothing extra.
   if (created.reenrolled) audit.detail = { reenrolled: true };
@@ -247,6 +247,7 @@ export async function applyEnrollmentActive(input: SetEnrollmentActiveInput) {
 
 export const setEnrollmentActive = auditedCall('setEnrollmentActive', async (req, audit) => {
   const input = validateSetEnrollmentActive(req.data);
+  // The class's own: another teacher adds a student back by `createEnrollment`.
   await requireCourseScope(req, input.courseId);
   audit.courseId = input.courseId;
   // WHICH WAY. The derivation picks up the ids and drops the boolean, so the

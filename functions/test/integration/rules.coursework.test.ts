@@ -165,10 +165,11 @@ describe('an assignment', () => {
     await assertFails(getDoc(doc(student(), COLLECTIONS.coursework, CW)));
   });
 
-  it('the class’s teachers read its assignments, drafts included; another class’s teacher does not', async () => {
+  it('every teacher reads a class’s assignments, drafts included, whether they teach it or not', async () => {
     await assertSucceeds(getDocs(query(collection(mgrMine(), COLLECTIONS.coursework), where('courseId', '==', CLASS))));
     await assertSucceeds(getDoc(doc(mgrMine(), COLLECTIONS.coursework, DRAFT_CW)));
-    await assertFails(getDoc(doc(mgrTheirs(), COLLECTIONS.coursework, CW)));
+    await assertSucceeds(getDoc(doc(mgrTheirs(), COLLECTIONS.coursework, CW)));
+    await assertSucceeds(getDoc(doc(mgrTheirs(), COLLECTIONS.coursework, DRAFT_CW)));
   });
 
   it('nobody writes one directly', async () => {
@@ -199,9 +200,9 @@ describe('a student’s work', () => {
     );
   });
 
-  it('the class’s teachers read the class’s work; another class’s do not', async () => {
+  it('every teacher reads a class’s work, whether they teach it or not', async () => {
     await assertSucceeds(getDocs(query(collection(mgrMine(), COLLECTIONS.submissions), where('courseId', '==', CLASS))));
-    await assertFails(getDocs(query(collection(mgrTheirs(), COLLECTIONS.submissions), where('courseId', '==', CLASS))));
+    await assertSucceeds(getDocs(query(collection(mgrTheirs(), COLLECTIONS.submissions), where('courseId', '==', CLASS))));
   });
 });
 
@@ -211,9 +212,9 @@ describe('grades', () => {
     await assertFails(getDocs(query(collection(classmate(), COLLECTIONS.grades), where('studentUid', '==', CLASSMATE))));
   });
 
-  it('the class’s teachers read them; another class’s do not; nobody writes them directly', async () => {
+  it('every teacher reads them, of the class or not; nobody writes them directly', async () => {
     await assertSucceeds(getDocs(query(collection(mgrMine(), COLLECTIONS.grades), where('courseId', '==', CLASS))));
-    await assertFails(getDoc(doc(mgrTheirs(), COLLECTIONS.grades, submissionId(CLASSMATE, CW))));
+    await assertSucceeds(getDoc(doc(mgrTheirs(), COLLECTIONS.grades, submissionId(CLASSMATE, CW))));
     await assertFails(
       updateDoc(doc(mgrMine(), COLLECTIONS.grades, submissionId(CLASSMATE, CW)), { grade: { points: 10 } }),
     );
@@ -221,16 +222,16 @@ describe('grades', () => {
 });
 
 /*
- * A CLASS'S FIGURES ARE ITS TEACHERS'. How many of the class have handed in,
- * are graded or missed it is what the work says, added up, and read no wider
- * than the work: its course's staff, never a student, never another class.
+ * A CLASS'S FIGURES ARE STAFF'S. How many of the class have handed in, are
+ * graded or missed it is what the work says, added up, and read no wider than
+ * the work: every staff member, never a student.
  */
 describe('courseworkTallies', () => {
-  it('the class’s teachers read them; another class’s do not; no student does', async () => {
+  it('every teacher reads them, of the class or not; no student does', async () => {
     await assertSucceeds(getDocs(query(collection(mgrMine(), COLLECTIONS.courseworkTallies), where('courseId', '==', CLASS))));
     await assertSucceeds(getDoc(doc(admin(), COLLECTIONS.courseworkTallies, CW)));
-    await assertFails(getDoc(doc(mgrTheirs(), COLLECTIONS.courseworkTallies, CW)));
-    await assertFails(getDocs(query(collection(mgrTheirs(), COLLECTIONS.courseworkTallies), where('courseId', '==', CLASS))));
+    await assertSucceeds(getDoc(doc(mgrTheirs(), COLLECTIONS.courseworkTallies, CW)));
+    await assertSucceeds(getDocs(query(collection(mgrTheirs(), COLLECTIONS.courseworkTallies), where('courseId', '==', CLASS))));
     await assertFails(getDoc(doc(student(), COLLECTIONS.courseworkTallies, CW)));
   });
 

@@ -8,13 +8,14 @@ import { seedStaffRecords, seedStudentRecords } from './staffRecords';
 /**
  * Two promises the rules keep.
  *
- * A HANDOUT: "everyone in the class reads it while the class runs, and nobody
- * else does". Leaving the class or archiving it closes it, whatever the class
- * says about its archived recordings.
+ * A HANDOUT: "every student in the class reads it while the class runs, and
+ * no other student does". Leaving the class or archiving it closes it to a
+ * student, whatever the class says about its archived recordings. Every staff
+ * member reads every class's handouts.
  *
  * A STUDENT'S ACCOUNT HISTORY: "any colleague sees what happened to a
- * student's account, whoever's class it was; what happened inside a class
- * stays with the people who run it".
+ * student's account, whoever's class it was, and what happened inside any
+ * class; no student reads it".
  */
 let env: RulesTestEnvironment;
 beforeAll(async () => {
@@ -82,9 +83,10 @@ describe('a handout', () => {
     await assertFails(listOf(student(IN), ARCHIVED));
   });
 
-  it('stays with the class’s own teachers, archived or not', async () => {
+  it('is read by every teacher, of the class or not, archived or not', async () => {
     await assertSucceeds(listOf(staff(MINE), ARCHIVED));
-    await assertFails(listOf(staff(THEIRS), RUNNING));
+    await assertSucceeds(listOf(staff(THEIRS), RUNNING));
+    await assertSucceeds(listOf(staff(THEIRS), ARCHIVED));
   });
 
   it('is written by nobody but the server', async () => {
@@ -109,14 +111,18 @@ describe('a student’s account history', () => {
     await assertSucceeds(getDoc(doc(staff(THEIRS), COLLECTIONS.auditLog, 'enrolled')));
   });
 
-  it('says nothing to them of what happened inside a class', async () => {
-    await assertFails(getDoc(doc(staff(THEIRS), COLLECTIONS.auditLog, 'override')));
-    await assertFails(getDocs(query(collection(staff(THEIRS), COLLECTIONS.auditLog), where('targets.studentUid', '==', IN))));
+  it('shows them what happened inside a class they do not run, too', async () => {
+    await assertSucceeds(getDoc(doc(staff(THEIRS), COLLECTIONS.auditLog, 'override')));
+    await assertSucceeds(
+      getDocs(query(collection(staff(THEIRS), COLLECTIONS.auditLog), where('courseId', '==', RUNNING), where('targets.studentUid', '==', IN))),
+    );
     await assertSucceeds(getDoc(doc(staff(MINE), COLLECTIONS.auditLog, 'override')));
   });
 
-  it('is not a student’s to read', async () => {
+  it('is not a student’s to read, account history or class history', async () => {
     await assertFails(getDoc(doc(student(IN), COLLECTIONS.auditLog, 'enrolled')));
+    await assertFails(getDoc(doc(student(IN), COLLECTIONS.auditLog, 'override')));
+    await assertFails(getDocs(query(collection(student(IN), COLLECTIONS.auditLog), where('targets.studentUid', '==', IN))));
   });
 
   it('does not open a colleague’s deletion to every manager', async () => {

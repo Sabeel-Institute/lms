@@ -29,7 +29,6 @@ export type PlaybackDenial =
   | 'past-due'
   | 'given-ended'
   | 'class-listening-off'
-  | 'not-your-class'
   | 'no-media';
 
 /**
@@ -51,22 +50,21 @@ export function playbackDenial(input: {
   recording: Pick<RecordingDoc, 'status'>;
   /** The file asked for, or null if the recording has no such item. */
   item: Pick<MediaItem, 'status' | 'hidden'> | null;
-  cls: Pick<CourseDoc, 'effectiveActive' | 'archivedAccess' | 'managerUids'>;
-  uid: string;
+  cls: Pick<CourseDoc, 'effectiveActive' | 'archivedAccess'>;
   assignment: Pick<AssignmentDoc, 'active' | 'dueDate'> | null;
   given: Pick<GivenRecordingDoc, 'openUntil'> | null;
   /** Whether the student's enrolment in the recording's class is active; read only when `given` is set. */
   enrolled: boolean;
   today: string;
 }): PlaybackDenial | null {
-  const { claims, recording, item, cls, uid, assignment, given, enrolled, today } = input;
+  const { claims, recording, item, cls, assignment, given, enrolled, today } = input;
   if (!item || item.status !== 'ready') return 'no-media';
 
   if (isStaffRole(claims.role)) {
-    // Staff may play ANY status — the brief requires them to listen in order to
-    // verify an import or check metadata before publishing.
-    if (claims.role === 'admin') return null;
-    return cls.managerUids.includes(uid) ? null : 'not-your-class';
+    // Staff may play ANY status, of any class: the brief requires them to
+    // listen to verify an import before publishing, and every teacher reads
+    // every class.
+    return null;
   }
 
   // Students: only published recordings, only ones excused or given to them,
@@ -94,7 +92,6 @@ const MESSAGES: Record<PlaybackDenial, string> = {
   'past-due': 'The due date for this recording has passed.',
   'given-ended': 'This recording is no longer open to you.',
   'class-listening-off': 'This class is archived and its recordings are closed.',
-  'not-your-class': 'You are not assigned to that class.',
 };
 
 /**
@@ -148,7 +145,6 @@ export const getPlaybackUrl = reportedCall(async (req) => {
       recording,
       item,
       cls: clsSnap.data() as CourseDoc,
-      uid: req.auth.uid,
       assignment: asgSnap.exists ? (asgSnap.data() as AssignmentDoc) : null,
       given: givenSnap.exists ? (givenSnap.data() as GivenRecordingDoc) : null,
       enrolled,

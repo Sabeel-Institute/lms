@@ -674,7 +674,7 @@ describe('studentWorkbook', () => {
       ],
       historyComplete: true,
     },
-    { ...ctx, scopeNote: 'the courses you manage' },
+    ctx,
   );
 
   it('has the seven tabs and one row per course', () => {
@@ -756,9 +756,8 @@ describe('studentWorkbook', () => {
     expect(sheet(wb, 'History').rows.slice(1).some((r) => r.some((c) => /Earlier changes/.test(String(c.v))))).toBe(false);
   });
 
-  it('carries the scope and the history', () => {
+  it('carries the totals and the history', () => {
     const summary = Object.fromEntries(sheet(wb, 'Summary').rows.map((r) => [String(r[0].v), String(r[1].v)]));
-    expect(summary.Scope).toBe('the courses you manage');
     expect(summary['Catch-up, all courses']).toBe('0 completed · 0 still open · 1 missed deadline');
     expect(table(wb, 'History', 1).map((r) => r.What)).toEqual(['Enrolled in Hikam Foundations', 'Enrolled in Arabic I']);
   });

@@ -3,6 +3,7 @@ import { INSTITUTE_TIMEZONE, todayInZone, unbreakableDate } from '@sabeel/shared
 import { Empty, Grid, IconButton, ListRow, Screen } from '../components/ui';
 import { useClassHandoutsState, type HandoutRow } from '../handouts';
 import type { CourseRow } from '../structure';
+import { useMayEdit } from '../courseAccess';
 
 /** A class's handouts, newest first: what both its teachers and its students see. */
 export function HandoutList({ handouts, empty, onOpen }: { handouts: HandoutRow[] | null; empty: ReactNode; onOpen: (id: string) => void }) {
@@ -29,7 +30,7 @@ export function HandoutList({ handouts, empty, onOpen }: { handouts: HandoutRow[
   );
 }
 
-/** The teachers' list, with the plus that posts one. */
+/** The teachers' list, with the plus that posts one for the class's own staff. */
 export function HandoutsScreen({
   cls,
   onOpenCourse,
@@ -42,17 +43,22 @@ export function HandoutsScreen({
   onOpen: (handoutId: string) => void;
 }) {
   const handouts = useClassHandoutsState(cls.id);
+  const mayEdit = useMayEdit(cls);
   return (
     <Screen
       title="Handouts"
       subtitle={cls.effectiveActive ? undefined : 'Closed to students while the course is archived'}
       parent={{ label: cls.name, testID: 'up-to-course-from-handouts', onPress: onOpenCourse }}
       width="list"
-      actions={cls.effectiveActive ? <IconButton testID="handout-new" icon="add" label="New handout" onPress={onNew} /> : undefined}
+      actions={mayEdit && cls.effectiveActive ? <IconButton testID="handout-new" icon="add" label="New handout" onPress={onNew} /> : undefined}
     >
       <HandoutList
         handouts={handouts}
-        empty="No handouts yet. Everyone in the class sees one as soon as you post it, and so does anyone who joins later."
+        empty={
+          mayEdit
+            ? 'No handouts yet. Everyone in the class sees one as soon as you post it, and so does anyone who joins later.'
+            : 'No handouts yet.'
+        }
         onOpen={onOpen}
       />
     </Screen>

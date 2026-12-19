@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AUDIT_PAGE, INSTITUTE_TIMEZONE, stampInZone } from '@sabeel/shared';
 import {
@@ -10,7 +10,6 @@ import {
   IconButton,
   ListRow,
   Notice,
-  RowList,
   Screen,
   SectionTitle,
   StatusChip,
@@ -20,7 +19,6 @@ import { resendPasswordSetup, setStudentAccess, useStudentState, type StudentRow
 import { deleteAccount } from '../accounts';
 import { useDecidedStaff } from '../staff';
 import { useStudentAudit } from '../ledger';
-import { classNames } from '../people';
 import { studentHistory } from '../studentHistory';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
@@ -28,8 +26,6 @@ import { exportStudentWorkbook } from '../workbookData';
 import {
   useAllCoursesState,
   useCohortName,
-  useEnrollmentIn,
-  useMyCoursesState,
   useStudentEnrollmentsState,
   type CourseRow,
   type EnrollmentRow,
@@ -209,20 +205,16 @@ export function StudentDetailScreen({
 
           {student.firstSignedInAt === undefined ? <Notice tone="info">Never signed in.</Notice> : null}
 
-          {isAdmin ? (
-            <AdminCourses studentUid={studentUid} who={who} deleted={student.status === 'deleted'} onOpenCourse={onOpenCourse} />
-          ) : (
-            <ManagerCourses
-              studentUid={studentUid}
-              uid={uid}
-              who={who}
-              onOpenCourse={onOpenCourse}
-              onManages={setManagesThem}
-            />
-          )}
-          {isAdmin ? null : <OtherCourses student={student} uid={uid} />}
+          <StudentCourses
+            studentUid={studentUid}
+            uid={uid}
+            who={who}
+            deleted={student.status === 'deleted'}
+            onOpenCourse={onOpenCourse}
+            onManages={setManagesThem}
+          />
 
-          <History student={student} isAdmin={isAdmin} uid={uid} />
+          <History student={student} />
         </>
       )}
     </Screen>
@@ -240,13 +232,11 @@ export function StudentDetailScreen({
  * same history, classes they do not run included: those are named as the log
  * named them.
  */
-function History({ student, isAdmin, uid }: { student: StudentRow; isAdmin: boolean; uid: string }) {
+function History({ student }: { student: StudentRow }) {
   const staff = useDecidedStaff(true);
-  // The `State` variants, whose "not subscribed" value is a stable `null`
-  // rather than a fresh `[]` per render — these feed memos below.
-  const allCourses = useAllCoursesState(isAdmin) ?? NO_COURSES;
-  const myCourses = useMyCoursesState(isAdmin ? null : uid) ?? NO_COURSES;
-  const courses = isAdmin ? allCourses : myCourses;
+  // The `State` variant, whose "not subscribed" value is a stable `null`
+  // rather than a fresh `[]` per render: it feeds a memo below.
+  const courses = useAllCoursesState(true) ?? NO_COURSES;
   const cohortNameOf = useCohortName();
   const entries = useStudentAudit(student.uid);
 
@@ -331,17 +321,22 @@ function HistoryRow({
 }
 
 /** Admin: one query for the student's enrollments, joined to the course list. */
-function AdminCourses({
+function StudentCourses({
   studentUid,
+  uid,
   who,
   deleted,
   onOpenCourse,
+  onManages,
 }: {
   studentUid: string;
+  uid: string;
   who: string;
   /** No "yet" for an account that is gone. */
   deleted: boolean;
   onOpenCourse: (cls: CourseRow) => void;
+  /** Whether the reader teaches a course the student is in now. */
+  onManages: (manages: boolean) => void;
 }) {
   // Both `State` variants: a row needs its enrolment AND its course, and
   // "Not enrolled in any course yet" is a claim about the student that the
@@ -360,6 +355,8 @@ function AdminCourses({
         .filter((r): r is { enrollment: typeof r.enrollment; course: CourseRow } => !!r.course),
     [enrollments, byId],
   );
+  const managesNow = rows.some((r) => r.enrollment.active && r.course.managerUids.includes(uid));
+  useEffect(() => onManages(managesNow), [managesNow, onManages]);
 
   return (
     <>
@@ -388,127 +385,6 @@ function AdminCourses({
       )}
     </>
   );
-}
-
-/**
- * Manager: start from the courses they run and read one enrollment document per
- * course. One subscription per course, held by a child component — the only way
- * to have a variable number of live reads without breaking the rules of hooks.
- */
-function ManagerCourses({
-  studentUid,
-  uid,
-  who,
-  onOpenCourse,
-  onManages,
-}: {
-  studentUid: string;
-  uid: string;
-  who: string;
-  onOpenCourse: (cls: CourseRow) => void;
-  /** Whether the student is in one of these courses now. */
-  onManages: (manages: boolean) => void;
-}) {
-  const coursesState = useMyCoursesState(uid);
-  const courses = coursesState ?? NO_COURSES;
-  const cohortNameOf = useCohortName();
-  // Only the rows know whether they matched — each owns its own enrollment
-  // listener, because one read per managed course is the only shape a manager
-  // may issue. So they report back; without it a student in none of these
-  // courses left the heading standing over nothing.
-  // `null`: asked, and not enrolled; absent: not answered yet.
-  const [enrolledIn, setEnrolledIn] = useState<Record<string, { active: boolean } | null>>({});
-  const report = useCallback((courseId: string, enrolment: { active: boolean } | null) => {
-    setEnrolledIn((m) =>
-      courseId in m && m[courseId]?.active === enrolment?.active ? m : { ...m, [courseId]: enrolment },
-    );
-  }, []);
-  const allAnswered = courses.length > 0 && courses.every((c) => c.id in enrolledIn);
-  const noneMatched = allAnswered && courses.every((c) => !enrolledIn[c.id]);
-  // Only the courses that hold them are rows: a probe that found nothing must
-  // not leave an empty row between two dividers.
-  const matched = courses.filter((c) => enrolledIn[c.id]);
-  const managesNow = courses.some((c) => enrolledIn[c.id]?.active === true);
-  useEffect(() => onManages(managesNow), [managesNow, onManages]);
-
-  return (
-    <>
-      <SectionTitle>Courses you manage</SectionTitle>
-      {coursesState === null ? (
-        <Empty>Checking your courses…</Empty>
-      ) : courses.length === 0 ? (
-        <Empty>You are not assigned to any courses.</Empty>
-      ) : (
-        <>
-          {courses.map((c) => (
-            <EnrollmentProbe key={c.id} course={c} studentUid={studentUid} onAnswered={report} />
-          ))}
-          {matched.length > 0 ? (
-            <Grid min={330} rows>
-              {matched.map((c) => (
-                <CourseEnrollmentRow
-                  key={c.id}
-                  course={c}
-                  cohortName={cohortNameOf(c.cohortId)}
-                  active={enrolledIn[c.id]?.active ?? false}
-                  who={who}
-                  onOpenCourse={onOpenCourse}
-                />
-              ))}
-            </Grid>
-          ) : null}
-          {noneMatched ? (
-            <Empty>{who} is not in any of the courses you manage.</Empty>
-          ) : null}
-        </>
-      )}
-    </>
-  );
-}
-
-/**
- * The student's current courses a manager does NOT run: their names and no
- * more, from the student's own record. Nothing opens, because nothing in
- * those courses is this manager's to see.
- */
-function OtherCourses({ student, uid }: { student: StudentRow; uid: string }) {
-  const mine = useMyCoursesState(uid);
-  if (mine === null) return null;
-  const others = classNames({ classes: Object.fromEntries(Object.entries(student.classes).filter(([id]) => !mine.some((c) => c.id === id))) });
-  if (others.length === 0) return null;
-  return (
-    <>
-      <SectionTitle>Their other courses ({others.length})</SectionTitle>
-      <RowList testID="student-other-courses">
-        {others.map((name, i) => (
-          <ListRow key={i} name={name} />
-        ))}
-      </RowList>
-    </>
-  );
-}
-
-/** Asks whether this student is in this manager's course, and says so; draws nothing. */
-function EnrollmentProbe({
-  course,
-  studentUid,
-  onAnswered,
-}: {
-  course: CourseRow;
-  studentUid: string;
-  onAnswered: (courseId: string, enrolment: { active: boolean } | null) => void;
-}) {
-  // Scoped to one course, so the rule resolves one class get() however big the
-  // roster — and asked as a LIST, because the answer is usually "no such
-  // enrollment" and the rule refuses that read outright when it is a get. See
-  // useEnrollmentIn.
-  const enrollment = useEnrollmentIn(studentUid, course.id);
-  const { resolved } = enrollment;
-  const active = enrollment.value ? enrollment.value.active : null;
-  useEffect(() => {
-    if (resolved) onAnswered(course.id, active === null ? null : { active });
-  }, [resolved, active, course.id, onAnswered]);
-  return null;
 }
 
 function CourseEnrollmentRow({

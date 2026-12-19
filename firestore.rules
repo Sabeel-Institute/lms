@@ -82,16 +82,6 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/students/$(request.auth.uid)).data.status == 'active';
     }
 
-    // Staff who may see one class's data: an admin (reads nothing), or a manager
-    // assigned to that class. The per-row get() means a query using this must be
-    // constrained to a single class — the same affordability rule as /assignments
-    // and /enrollments. Introduced for the Phase 5 ledger reads.
-    function staffManagesCourse(courseId) {
-      return isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(courseId)).data.managerUids);
-    }
-
     /*
      * The class a student's own grant for one recording belongs to.
      *
@@ -181,9 +171,8 @@ service cloud.firestore {
     //
     // The directory is readable by ALL staff, not only a manager's own courses
     // (Faisal, 2026-07-21). That is what makes "enrol an existing student into
-    // my class" possible at all. Scoping it would also need a per-row class
-    // lookup — the same document-access-limit problem documented on
-    // /enrollments below. Every student MUTATION is still scoped or admin-only,
+    // my class" possible at all, as every class's data is (see /courses).
+    // Every student MUTATION is still scoped or admin-only,
     // but for a name, which any staff member may put right as they import.
     // This is a deliberate privacy call, not an oversight; do not "fix" it.
     match /students/{uid} {
@@ -203,13 +192,11 @@ service cloud.firestore {
 
     // ---- Coursees ----
     match /courses/{courseId} {
-      // The admin arm reads no documents, so an admin lists every class freely.
-      // The manager arm depends on resource.data, and THAT is what forces a
-      // manager's query to carry where('managerUids','array-contains',uid) —
-      // Firestore rejects a list it cannot prove is constrained. A comment
-      // saying "managers must constrain their query" would enforce nothing.
-      allow get, list: if isAdmin()
-        || (isStaff() && request.auth.uid in resource.data.managerUids);
+      // EVERY STAFF MEMBER READS EVERY CLASS, and everything in it: they teach
+      // at one institute, and a student asks any of them. Changing a class is
+      // for its own teachers and admins, and every staff change goes through a
+      // callable, which checks that (`requireCourseScope`).
+      allow get, list: if isStaff();
 
       // A student reads a class only through their own ACTIVE enrollment. The
       // path is built from the PATH SEGMENT courseId plus their own uid, never
@@ -229,43 +216,18 @@ service cloud.firestore {
     // ---- Enrollments ----
     // Document id is `${studentUid}_${courseId}`.
     match /enrollments/{enrollmentId} {
-      // The staff arm resolves a class get() FROM EACH ROW'S DATA. Firestore caps
-      // document-access calls per query, so that arm is only affordable when
-      // every row resolves the same path — which a roster query
-      // (where courseId == X) guarantees, and nothing else does.
-      //
-      // What keeps a student's cross-class query cheap is the `isStaff() &&`
-      // guard, not the order of the arms: `&&` short-circuits, so a student
-      // token never evaluates the get() at all. Verified by reordering the arms
-      // and re-running the 25-row scale tests in rules.structure.test.ts — they
-      // stay green either way. Read-free arms are still written first as
-      // defence in depth and to match the sibling kanban app's card rule, but do
-      // not rely on ordering alone: keep every read-requiring arm behind a role
-      // guard that excludes the population whose queries span many parents.
-      //
-      // An unconstrained enrollments list by a manager exceeds the limit and
-      // fails closed, which is the correct outcome.
+      // Every staff member reads every class's roster (see /courses); a student
+      // their own enrolments.
       allow get, list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+        || isStaff();
 
       allow write: if false;
     }
 
     // ---- Recordings ----
     match /recordings/{recordingId} {
-      // Same discipline as /courses and /enrollments: the admin arm reads no
-      // documents, and the staff arm depends on resource.data, which is what
-      // forces a staff query to be constrained. That arm resolves a course
-      // lookup per row, cached per distinct path, so it is affordable only for a
-      // query over a SMALL, BOUNDED set of courseIds — one for most staff lists,
-      // and at most `QUEUE_SCOPE.manager` for the work queue. That ceiling is
-      // Firestore's ten document-access calls per query request, and the
-      // emulator does not enforce it: see the note on QUEUE_SCOPE itself.
-      allow get, list: if isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+      // Every staff member reads every class's recordings (see /courses).
+      allow get, list: if isStaff();
 
       // A student reads a recording only through their own ASSIGNMENT — the
       // document created because they were marked excused. Enrolment grants
@@ -315,9 +277,7 @@ service cloud.firestore {
     // a course.
     match /attendanceRecords/{recordId} {
       allow get, list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+        || isStaff();
 
       allow write: if false;
     }
@@ -325,18 +285,9 @@ service cloud.firestore {
     // ---- Sessions ----
     // A dated meeting: attendance lives here. Staff-only — students never read a
     // session or who attended (that is what makes attendance private). Managers
-    // are scoped to their own courses; the admin arm reads no documents.
-    //
-    // The manager arm resolves a course lookup per row, cached per distinct
-    // path, so a manager query has to span a bounded set of courses. The widest
-    // one the app sends is the staff work queue's — `QUEUE_SCOPE.manager` ids in
-    // one `in` clause, one document-access call each against Firestore's ten.
-    // `rules.sessions.test.ts` sends exactly that query at exactly that width;
-    // read the note on QUEUE_SCOPE for what that test can and cannot prove.
+    // read every class's, as /courses says.
     match /sessions/{sessionId} {
-      allow get, list: if isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+      allow get, list: if isStaff();
       allow write: if false;
     }
 
@@ -409,12 +360,12 @@ service cloud.firestore {
           && (resource == null
                 ? progressId.split('_')[0] == request.auth.uid
                 : resource.data.studentUid == request.auth.uid))
-        || (resource != null && staffManagesCourse(resource.data.courseId));
+        || (resource != null && isStaff());
       // A list always evaluates against real documents, so no guard is needed —
       // and adding one would widen it. Staff read it for the ledger's
       // listened-% / last-listened columns, class-scoped.
       allow list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
 
       /*
        * AND THE CLASS IS THE GRANT'S, not the writer's to choose.
@@ -500,8 +451,7 @@ service cloud.firestore {
     // recording at all, which is why a client-writable one would hand out
     // access. Reads follow the same read-free-arm-first, resource.data-
     // constrained discipline as /enrollments — a student lists their own
-    // (constrained by studentUid), a manager reads their courses' (one class
-    // get() per row, affordable only for a query scoped to a class).
+    // (constrained by studentUid); staff read every class's.
     match /assignments/{assignmentId} {
       // A student's own grant that does not exist reads as absent: a recording
       // opened with no grant (an old link, a shared device) is not theirs to
@@ -512,13 +462,9 @@ service cloud.firestore {
           && (resource == null
                 ? assignmentId.split('_')[0] == request.auth.uid
                 : resource.data.studentUid == request.auth.uid))
-        || isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+        || isStaff();
       allow list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || isAdmin()
-        || (isStaff() && request.auth.uid in
-            get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+        || isStaff();
       allow write: if false;
     }
 
@@ -529,17 +475,15 @@ service cloud.firestore {
     // the register and the date; a client-writable one would hand out
     // recordings. Reads follow /assignments: a student their own (bound to
     // their own id when it does not exist, so absence tells nobody whether a
-    // classmate was given one), staff of the class with the per-row class
-    // get(), affordable only for a query scoped to one class. The admin arm of
-    // `staffManagesCourse` reads nothing.
+    // classmate was given one); staff read every class's.
     match /givenRecordings/{givenId} {
       allow get: if (isStudent()
           && (resource == null
                 ? givenId.split('_')[0] == request.auth.uid
                 : resource.data.studentUid == request.auth.uid))
-        || (resource != null && staffManagesCourse(resource.data.courseId));
+        || (resource != null && isStaff());
       allow list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       allow write: if false;
     }
 
@@ -550,7 +494,7 @@ service cloud.firestore {
     // through a callable, where the dates are checked against the institute's
     // clock; the one is a student typing the note on their own draft.
     match /coursework/{courseworkId} {
-      allow get, list: if staffManagesCourse(resource.data.courseId);
+      allow get, list: if isStaff();
       // A student reads an assignment only through their own work on it, the
       // way a recording is read through a grant — and never a draft one. GET
       // only, for the cost reason `/recordings` gives; the exists() guards the
@@ -567,7 +511,7 @@ service cloud.firestore {
     // the archived-recordings switch says. A student's list is pinned to one
     // class, which is what lets these lookups answer for the whole query.
     match /handouts/{handoutId} {
-      allow get, list: if staffManagesCourse(resource.data.courseId)
+      allow get, list: if isStaff()
         || (isStudent()
             && enrolledIn(resource.data.courseId)
             && get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.effectiveActive == true);
@@ -584,9 +528,9 @@ service cloud.firestore {
           && (resource == null
                 ? submissionId.split('_')[0] == request.auth.uid
                 : resource.data.studentUid == request.auth.uid))
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       allow list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       allow write: if false;
     }
 
@@ -639,21 +583,21 @@ service cloud.firestore {
     // no field-level security, so a draft grade lives where no student rule
     // reaches, and is copied onto the submission when the work is returned.
     match /grades/{gradeId} {
-      allow get, list: if staffManagesCourse(resource.data.courseId);
+      allow get, list: if isStaff();
       allow write: if false;
     }
 
     // One assignment's figures, kept by the server: the course's staff read
     // them, and nobody else, as the work they count.
     match /courseworkTallies/{courseworkId} {
-      allow get, list: if staffManagesCourse(resource.data.courseId);
+      allow get, list: if isStaff();
       allow write: if false;
     }
 
     // Each hand-in and take-back, append-only, written by the callables.
     match /submissionEvents/{eventId} {
       allow get, list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       allow write: if false;
     }
 
@@ -689,11 +633,11 @@ service cloud.firestore {
           && (resource == null
                 ? completionId.split('_')[0] == request.auth.uid
                 : resource.data.studentUid == request.auth.uid))
-        || (resource != null && staffManagesCourse(resource.data.courseId));
+        || (resource != null && isStaff());
       // Staff read the roster's completions for the recording/class ledger,
       // class-scoped.
       allow list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       // The class is the grant's, for the same reason as `listeningProgress`
       // above — this is the collection the ledger's completion column reads, so
       // a wrong `courseId` shows a student complete on their own home and not
@@ -746,7 +690,7 @@ service cloud.firestore {
        * needs no guard.
        */
       allow get, list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       allow update, delete: if false;
     }
 
@@ -773,9 +717,9 @@ service cloud.firestore {
           && (resource == null
                 ? overrideId.split('_')[0] == request.auth.uid
                 : resource.data.studentUid == request.auth.uid))
-        || (resource != null && staffManagesCourse(resource.data.courseId));
+        || (resource != null && isStaff());
       allow list: if (isStudent() && resource.data.studentUid == request.auth.uid)
-        || staffManagesCourse(resource.data.courseId);
+        || isStaff();
       allow write: if false;
     }
 
@@ -809,9 +753,7 @@ service cloud.firestore {
              ['createStudent', 'createEnrollment', 'setEnrollmentActive', 'setStudentAccess',
               'renameStudent', 'firstSignIn', 'sendPasswordLink', 'deleteAccount']
              && resource.data.targets.get('studentUid', '') != '')
-        || (isStaff() && resource.data.courseId != null
-            && request.auth.uid in
-               get(/databases/$(database)/documents/courses/$(resource.data.courseId)).data.managerUids);
+        || (isStaff() && resource.data.courseId != null);
       allow write: if false;
     }
 

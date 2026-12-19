@@ -81,6 +81,7 @@ const RECORDING = 'recording-theirs';
 const STUDENT = 'student-theirs';
 const COURSEWORK = 'coursework-theirs';
 const HANDOUT = 'handout-theirs';
+const ARCHIVED = 'course-theirs-archived';
 
 const req = async (uid: string, role: 'manager' | 'admin', data: unknown): Promise<CallableRequest> =>
   ({
@@ -101,6 +102,14 @@ async function seed() {
       name: 'Theirs',
       managerUids: [OWNER],
       active: true,
+      effectiveActive: true,
+    }),
+    d.collection(COLLECTIONS.courses).doc(ARCHIVED).set({
+      cohortId: 'cohort1',
+      name: 'Archived',
+      managerUids: [OWNER],
+      active: false,
+      effectiveActive: false,
     }),
     d.collection(COLLECTIONS.courses).doc(MINE).set({
       cohortId: 'cohort1',
@@ -235,7 +244,6 @@ const SCOPED: Array<{
    */
   owner?: 'admin';
 }> = [
-  { name: 'createEnrollment', call: (r) => createEnrollment.run(r), data: { studentUid: STUDENT, courseId: THEIRS } },
   { name: 'setEnrollmentActive', call: (r) => setEnrollmentActive.run(r), data: { studentUid: STUDENT, courseId: THEIRS, active: false } },
   { name: 'overrideCompletion', call: (r) => overrideCompletion.run(r), data: { studentUid: STUDENT, recordingId: RECORDING, completed: true, reason: 'attended live' } },
   { name: 'clearCompletionOverride', call: (r) => clearCompletionOverride.run(r), data: { studentUid: STUDENT, recordingId: RECORDING, reason: 'set in error' } },
@@ -247,7 +255,6 @@ const SCOPED: Array<{
   { name: 'deleteSession', call: (r) => deleteSession.run(r), data: { sessionId: SESSION } },
   { name: 'clearAttendance', call: (r) => clearAttendance.run(r), data: { sessionId: SESSION, submittedAt: 1 } },
   { name: 'editCourse', call: (r) => editCourse.run(r), data: { courseId: THEIRS, name: 'Renamed' } },
-  { name: 'importStudents', call: (r) => importStudents.run(r), data: { students: [{ email: `import-${Date.now()}@example.com`, name: 'New Student', renameFrom: null }], courseIds: [THEIRS] } },
   { name: 'createHandout', call: (r) => createHandout.run(r), data: { courseId: THEIRS, title: 'New', body: 'Read this' } },
   { name: 'updateHandout', call: (r) => updateHandout.run(r), data: { handoutId: HANDOUT, title: 'New', body: 'Read that', ifUnchanged: { title: 'Notes', body: 'Read this' } } },
   { name: 'deleteHandout', call: (r) => deleteHandout.run(r), data: { handoutId: HANDOUT } },
@@ -260,7 +267,6 @@ const SCOPED: Array<{
   { name: 'removeRecordingMedia', call: (r) => removeRecordingMedia.run(r), data: { recordingId: RECORDING, itemId: 'item1' } },
   { name: 'deleteRecording', call: (r) => deleteRecording.run(r), data: { recordingId: RECORDING } },
   { name: 'deleteRecording, only if still empty', call: (r) => deleteRecording.run(r), data: { recordingId: RECORDING, ifEmpty: true } },
-  { name: 'createStudent', call: (r) => createStudent.run(r), data: { displayName: 'New Student', email: `scoped-${Date.now()}@example.com`, courseIds: [THEIRS] } },
   { name: 'createCoursework', call: (r) => createCoursework.run(r), data: { courseId: THEIRS, title: 'New', instructions: '', dueDate: '2099-03-01', lateUntil: null, grading: { kind: 'scale' } } },
   { name: 'updateCoursework', call: (r) => updateCoursework.run(r), data: { courseworkId: COURSEWORK, title: 'Renamed', instructions: '', dueDate: '2099-03-01', lateUntil: null, grading: { kind: 'scale' } } },
   { name: 'postCoursework', call: (r) => postCoursework.run(r), data: { courseworkId: COURSEWORK } },
@@ -274,11 +280,33 @@ const SCOPED: Array<{
   { name: 'startAttachmentUpload', call: (r) => startAttachmentUpload.run(r), data: { target: 'coursework', courseworkId: COURSEWORK, name: 'Sheet.pdf', sizeBytes: 100 } },
   { name: 'finalizeAttachment', call: (r) => finalizeAttachment.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
   { name: 'removeAttachment', call: (r) => removeAttachment.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
-  { name: 'getAttachmentUrl', call: (r) => getAttachmentUrl.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
-  { name: 'getAttachmentUrl, on a handout', call: (r) => getAttachmentUrl.run(r), data: { handoutId: HANDOUT, fileId: 'file1' } },
   { name: 'removeAttachment, a held file', call: (r) => removeAttachment.run(r), data: { courseworkId: 'reservedcw0000000000', fileId: 'held1' } },
   { name: 'importZoomFiles', call: (r) => importZoomFiles.run(r), data: { sessionId: SESSION, files: [{ meetingUuid: 'uuid', fileId: 'file' }] } },
   { name: 'retryZoomImport', call: (r) => retryZoomImport.run(r), data: { recordingId: RECORDING } },
+];
+
+/**
+ * ADDING A STUDENT, which every teacher may do in any running class
+ * (`requireCourseAdd`), and the class's own teachers in an archived one too.
+ * The promise, both ways: a teacher of another class is not refused in a
+ * running class, and is refused in an archived one, where the class's own
+ * teacher is not.
+ */
+const students = () => ({
+  createEnrollment: (courseId: string) => ({ studentUid: STUDENT, courseId }),
+  importStudents: (courseId: string) => ({ students: [{ email: `import-${Date.now()}@example.com`, name: 'New Student', renameFrom: null }], courseIds: [courseId] }),
+  createStudent: (courseId: string) => ({ displayName: 'New Student', email: `added-${Date.now()}@example.com`, courseIds: [courseId] }),
+});
+const ADDS: Array<{ name: keyof ReturnType<typeof students>; call: (r: CallableRequest) => Promise<unknown> }> = [
+  { name: 'createEnrollment', call: (r) => createEnrollment.run(r) },
+  { name: 'importStudents', call: (r) => importStudents.run(r) },
+  { name: 'createStudent', call: (r) => createStudent.run(r) },
+];
+
+/** Reads, which every teacher may make of every class. */
+const READS: Array<{ name: string; call: (r: CallableRequest) => Promise<unknown>; data: unknown }> = [
+  { name: 'getAttachmentUrl', call: (r) => getAttachmentUrl.run(r), data: { courseworkId: COURSEWORK, fileId: 'file1' } },
+  { name: 'getAttachmentUrl, on a handout', call: (r) => getAttachmentUrl.run(r), data: { handoutId: HANDOUT, fileId: 'file1' } },
 ];
 
 const codeOf = async (p: Promise<unknown>): Promise<string | null> => {
@@ -301,6 +329,34 @@ describe('every course-scoped callable is scoped', () => {
         ? await req(ADMIN, 'admin', entry.data)
         : await req(OWNER, 'manager', entry.data);
     expect(await codeOf(entry.call(caller))).not.toBe('permission-denied');
+  });
+});
+
+describe('adding a student is open to every teacher, in a running class', () => {
+  it.each(ADDS)('$name lets a teacher of another class add to a running one', async (entry) => {
+    expect(await codeOf(entry.call(await req(OTHER, 'manager', students()[entry.name](THEIRS))))).not.toBe('permission-denied');
+  });
+  it.each(ADDS)('$name refuses them an archived one', async (entry) => {
+    expect(await codeOf(entry.call(await req(OTHER, 'manager', students()[entry.name](ARCHIVED))))).toBe('permission-denied');
+  });
+  it.each(ADDS)('$name lets the class’s own teacher add to it archived', async (entry) => {
+    expect(await codeOf(entry.call(await req(OWNER, 'manager', students()[entry.name](ARCHIVED))))).not.toBe('permission-denied');
+  });
+  it('has one row per requireCourseAdd in functions/src', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const dir = resolve(import.meta.dirname, '../../src');
+    let sites = 0;
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'guards.ts')) {
+      sites += [...readFileSync(resolve(dir, file), 'utf8').matchAll(/requireCourseAdd\(/g)].length;
+    }
+    expect(sites).toBe(ADDS.length);
+  });
+});
+
+describe('reading is open to every teacher', () => {
+  it.each(READS)('$name does not refuse a teacher of another class', async (entry) => {
+    expect(await codeOf(entry.call(await req(OTHER, 'manager', entry.data)))).not.toBe('permission-denied');
   });
 });
 
@@ -356,7 +412,7 @@ describe('the table covers every call site', () => {
      * manager of another course and one whose student has left send nothing.
      */
     const STUDENT_SCOPED = ['sendPasswordLink'];
-    const scoped = new Set(SCOPED.map((row) => row.name));
+    const scoped = new Set([...SCOPED.map((row) => row.name), ...ADDS.map((row) => row.name)]);
     const dir = resolve(import.meta.dirname, '../../src');
     const seen: string[] = [];
     let sites = 0;
