@@ -294,9 +294,10 @@ export async function deactivateStudentCoursework(courseId: string, studentUid: 
  * the id it reserved and the files it showed: those, held under that id, join
  * it here in the same transaction, so the assignment carries exactly the files
  * the teacher saw — not one the form lost track of. Only the caller's own held
- * files, for this class, are taken. An id already saved is this form's own
- * save whose answer was lost, and takes the form's words again; anyone else's
- * is refused.
+ * files, for this class, are taken. An id already saved by the caller, in
+ * this class, with these words, is this form's own save whose answer was
+ * lost, and is done. Anything else is refused: with other words, Post would
+ * publish what is stored while the form shows what it sent.
  */
 export async function createCourseworkRecord(callerUid: string, courseId: string, fields: CourseworkFields, form?: ReservedForm) {
   const ref = form ? cwRef(form.id) : db().collection(COLLECTIONS.coursework).doc();
@@ -309,10 +310,16 @@ export async function createCourseworkRecord(callerUid: string, courseId: string
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
     if (existing.exists) {
       const cw = existing.data() as CourseworkDoc;
-      // Saved already, by the person saving: the answer was lost, and it is done.
       if (cw.status !== 'draft' || cw.createdBy !== callerUid || cw.courseId !== courseId) {
         throw new HttpsError('already-exists', 'That assignment is already saved.');
       }
+      const same =
+        cw.title === fields.title &&
+        cw.instructions === fields.instructions &&
+        cw.dueDate === fields.dueDate &&
+        cw.lateUntil === fields.lateUntil &&
+        JSON.stringify(cw.grading) === JSON.stringify(fields.grading);
+      if (!same) throw new HttpsError('failed-precondition', 'That assignment is already saved, and has changed since. Open it again to see it.');
       return;
     }
     const held = await adoptHeldFiles(tx, { kind: 'coursework', id: ref.id }, form, callerUid, courseId);

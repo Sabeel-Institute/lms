@@ -44,6 +44,22 @@ export async function runImport(
   }
 }
 
+/**
+ * A row Try again sent again, read with what the run before did for it. The
+ * server finds the account made then and reports neither the account nor its
+ * email, which it does not send twice: without the earlier run's word, an
+ * email that never went would vanish from the page, and nothing else says so.
+ */
+export function carryOver(before: ImportResult | undefined, now: ImportResult): ImportResult {
+  if (!before) return now;
+  return {
+    ...now,
+    created: now.created || before.created,
+    emailSent: now.emailSent ?? before.emailSent,
+    enrolled: [...new Set([...before.enrolled, ...now.enrolled])],
+  };
+}
+
 /** Whether anything is still owed another run; a kept name from a colleague is not. */
 export function importUnfinished(results: readonly ImportResult[]): boolean {
   return results.some((r) => r.problem !== null && r.problemCode !== 'name-moved');

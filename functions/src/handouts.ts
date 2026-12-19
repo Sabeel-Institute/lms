@@ -66,11 +66,15 @@ async function createHandoutRecord(callerUid: string, courseId: string, fields: 
     if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
     const course = courseSnap.data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
-    // POSTED ALREADY, by the person posting: the answer to their first Post
-    // was lost, and it is done. Anyone else's is refused.
+    // POSTED ALREADY, by the person posting, with these words: the answer to
+    // their first Post was lost, and it is done. Other words would leave the
+    // form believing students see what they do not; anyone else's is refused.
     if (existing.exists) {
       const posted = existing.data() as HandoutDoc;
       if (posted.createdBy !== callerUid || posted.courseId !== courseId) throw new HttpsError('already-exists', 'That handout is already posted.');
+      if (posted.title !== fields.title || posted.body !== fields.body) {
+        throw new HttpsError('failed-precondition', 'This handout was changed while your Post was on its way. Open it again to see it.');
+      }
       return;
     }
     const held = await adoptHeldFiles(tx, { kind: 'handout', id: handout.id }, form, callerUid, courseId);

@@ -321,10 +321,12 @@ describe('a class too large for one transaction', () => {
     expect((await db().collection(COLLECTIONS.cleanupTasks).get()).size).toBe(0);
   });
 
-  it('will not delete one too big for one transaction, and changes nothing', async () => {
+  it('will not delete one too big for one transaction, says to archive it, and changes nothing', async () => {
     const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Big' });
     await addRoster(id, 'Big', 105);
-    await expect(deleteCourse.run(await as(ADMIN, 'admin', { courseId: id }))).rejects.toThrow(/Remove its students first/);
+    // Removing the students would not help: a removal keeps the enrolment,
+    // the history of who was in the class. Archiving is the way out.
+    await expect(deleteCourse.run(await as(ADMIN, 'admin', { courseId: id }))).rejects.toThrow(/archive it instead/i);
     expect(await get(COLLECTIONS.courses, id)).toBeDefined();
     expect((await db().collection(COLLECTIONS.enrollments).where('courseId', '==', id).get()).size).toBe(105);
   });
@@ -428,8 +430,11 @@ describe('a handout', () => {
       await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: 'toolshandout00000002', held: [] }),
     );
     await updateHandout.run(await as(ADMIN, 'admin', { handoutId: mine, title: 'Week 1', body: 'Theirs', ifUnchanged: { title: 'Week 1', body: 'One' } }));
-    // The replay is answered as done, and writes nothing over the edit.
-    expect((await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: mine, held: [] }))).id).toBe(mine);
+    // A replay that no longer matches what is posted is not done: told so,
+    // the person opens it and sees what students see.
+    await expect(
+      createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: mine, held: [] })),
+    ).rejects.toThrow(/changed/i);
     expect((await get<HandoutDoc>(COLLECTIONS.handouts, mine))?.body).toBe('Theirs');
 
     const { id: archived } = await createHandout.run(
@@ -546,6 +551,11 @@ describe('an assignment save replayed after a lost answer', () => {
     expect((await createCoursework.run(req)).id).toBe(id);
     expect((await createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, id, held: [] }))).id).toBe(id);
     expect(await entries('createCoursework')).toHaveLength(1);
+    // Edited between the lost answer and the retry: Post would publish the
+    // first words while the form shows the second, so the retry is refused.
+    await expect(
+      createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, title: 'Changed', id, held: [] })),
+    ).rejects.toThrow(/changed/i);
   });
 
   it('a manager delete refused by work started at that moment destroys no open submission', async () => {

@@ -517,8 +517,7 @@ describe('a teacher’s files on an assignment not yet saved', () => {
     const id = reserved();
     const sheet = await hold(TEACHER, id, 'Sheet.pdf', PDF);
     await createCourseworkRecord(TEACHER, courseId, fields(), { id, held: [sheet.id] });
-    // Its own form sent again is answered as done; nothing it sends is written.
-    await createCourseworkRecord(TEACHER, courseId, { ...fields(), title: 'Over it' }, { id, held: [] });
+    await expect(createCourseworkRecord(TEACHER, courseId, { ...fields(), title: 'Over it' }, { id, held: [] })).rejects.toThrow(/changed/i);
     await expect(createCourseworkRecord('att-colleague', courseId, { ...fields(), title: 'Over it' }, { id, held: [] })).rejects.toThrow(/already/i);
     const kept = await cw2(id);
     expect(kept.title).toBe('Letter forms, week 2');

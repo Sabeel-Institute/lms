@@ -1467,8 +1467,8 @@ unpublish, or archive first.
 while no attendance was taken in it and it has no recording, assignment or
 handout: **Archive course** then offers **Delete instead**, which removes the
 course, its sessions and its enrolments. The students' accounts stay, and their
-history says they left it. A course with more than about a hundred students
-enrolled asks you to remove them first. A session is empty while it has neither attendance
+history says they left it. A very large course cannot be deleted: archive it
+instead. A session is empty while it has neither attendance
 nor a recording, and its teacher can delete it (Section 2.4). Once there is
 something in it, archive it.
 

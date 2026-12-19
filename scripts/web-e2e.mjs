@@ -2394,7 +2394,7 @@ await (await sheetChooser).setFiles({
   ),
 });
 await mgr.getByTestId('import-row-2').waitFor({ timeout: 20000 });
-// The guess takes the fuller column, the payer's; staff choose the student's.
+// The guess takes the first address column, the payer's; staff choose the student's.
 await mgr.getByTestId('import-email-column').selectOption({ label: 'Student email' });
 await until(() => mgr.getByTestId('import-email-2').inputValue(), (v) => v === IMPORTED, 10000).catch(() => {});
 check('choosing the address column reads the student’s, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
@@ -2430,6 +2430,39 @@ check('Try again repeats the import as it was asked for, and makes nobody withou
     !(await readCollection('students')).some((d) => d.fields.email?.stringValue === IMPORTED),
   JSON.stringify(askedFor));
 await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
+await mgr.unroute('**/importStudents');
+// A run that did some of it, then a Try again that fails at once (still
+// offline): what the first run did stays on the page until another answers.
+let resumes = 0;
+await mgr.route('**/importStudents', async (route) => {
+  if (route.request().method() !== 'POST') return route.continue();
+  resumes += 1;
+  if (resumes === 2) return route.abort('internetdisconnected');
+  const row = (email, over) => ({ email, created: false, renamed: false, enrolled: [], emailSent: null, problem: null, ...over });
+  // The first run makes the account and its email fails; the third, finding
+  // the account, reports neither, as the server does.
+  const imported = resumes === 1 ? row(IMPORTED, { created: true, enrolled: [importHikam], emailSent: false }) : row(IMPORTED, {});
+  return route.fulfill({
+    status: 200,
+    headers: { 'access-control-allow-origin': '*' },
+    contentType: 'application/json',
+    body: JSON.stringify({ result: { results: [imported, row('fatima@example.com', { problem: 'Something went wrong.' })] } }),
+  });
+});
+await tap(mgr, 'import-resume');
+await until(() => mgr.getByTestId('import-created').textContent().catch(() => ''), (t) => t.startsWith('1 new'), 20000).catch(() => {});
+await tap(mgr, 'import-resume');
+await until(async () => resumes, (n) => n === 2, 20000).catch(() => {});
+await mgr.getByTestId('import-resume').waitFor({ timeout: 20000 }).catch(() => {});
+check('a Try again that fails at once leaves the summary of what was done',
+  resumes === 2 && ((await mgr.getByTestId('import-created').textContent().catch(() => '')) ?? '').startsWith('1 new'));
+await tap(mgr, 'import-resume');
+await until(async () => resumes, (n) => n === 3, 20000).catch(() => {});
+await mgr.getByTestId('import-resume').waitFor({ timeout: 20000 }).catch(() => {});
+check('…and one that answers still names the account it made and the email that did not go',
+  resumes === 3 &&
+    ((await mgr.getByTestId('import-created').textContent().catch(() => '')) ?? '').startsWith('1 new') &&
+    (await mgr.getByText(`The set-password email did not go to ${IMPORTED}`, { exact: false }).count()) === 1);
 await mgr.unroute('**/importStudents');
 // Changed instead: the accounts are checked again, the choice is still there.
 await tap(mgr, 'import-change');

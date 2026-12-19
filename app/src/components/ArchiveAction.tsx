@@ -119,7 +119,17 @@ export function ArchiveAction({
         )}
         {error ? <Notice tone="error">{error}</Notice> : null}
         {deleting && onDelete ? (
-          <Button testID={`${testID}-delete-confirm`} label="Delete permanently" variant="danger" block busy={active === 'delete'} onPress={() => act('delete', onDelete)} />
+          <Button testID={`${testID}-delete-confirm`} label="Delete permanently" variant="danger" block busy={active === 'delete'} onPress={() =>
+              act('delete', () =>
+                // Refused, it goes back to the question with Archive on it: the
+                // refusal for a course too big to delete says to archive it.
+                onDelete().catch((e: unknown) => {
+                  setDeleting(false);
+                  throw e;
+                }),
+              )
+            }
+          />
         ) : (
           <>
             <Button
