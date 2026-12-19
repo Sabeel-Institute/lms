@@ -45,6 +45,21 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-19 — Teachers read every course — v1.6.0
+
+**For teachers**
+- **Every course is open to every teacher.** Courses lists your own first, then **Other courses**, then the archived. A course you don't teach opens **View only**: its sessions, registers, recordings, listening, assignments, grades and handouts are all there to read, and nothing in it can be changed.
+- **Add a student to any running course**, from its page, from **Add a student** or from an import. Taking a student off a course stays with its own teachers and the administrators.
+- **The Library** lists every recording, and **a student's page** and their spreadsheet cover every course they are in.
+- **Today, reminders and notifications** stay about your own courses.
+- **Importing students** shows its progress as it goes, and **Try again** after an interrupted import keeps the summary of what was already done.
+- **Deleting a course** that has had too many students to delete says so and offers to archive it instead.
+
+**For everyone**
+- The fixes the website had on 16 December reach the phone apps: Play keeps working after a refused start, a completion marked after one from a device whose clock was ahead is kept, and error messages no longer end in a code.
+
+The phone apps are new builds. Phones need this version: an older one asks to be updated before sign-in.
+
 ### 2026-12-16 — Web: playback, completions and error messages
 
 - **Play keeps working after the browser refuses to start.** A recording whose
