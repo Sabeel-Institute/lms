@@ -1331,6 +1331,7 @@ async function tourStaff(page, tag) {
           '4,payer@example.com,Zaynab Again,zaynab.alqurashi@example.com\n',
       ),
     });
+    await byId(page, 'import-email-column').selectOption({ label: 'Student email' });
   };
   await visit('students-import', openImport, 'import-choose');
   await visit('students-import-preview', importPreview, 'import-problem-5');

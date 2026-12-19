@@ -1031,10 +1031,11 @@ To add many at once, tap the **table** icon beside the **+**, on the website, an
 choose an Excel (`.xlsx`) or `.csv` file. The sheet needs two things, each
 student's **name** and **email**; other columns are ignored.
 
-1. **Check the list.** The app reads the headings and picks the name and email
-   columns. If it picked wrongly (a payer's billing address beside the
-   student's, say), choose the right one above the list. A name in two columns,
-   first and last, can be joined. Below is every student it read: correct a
+1. **Check the columns.** The app starts with the first column whose heading
+   says "name" and the first that says "email". Choose the right ones above
+   the list if they are not (a payer's billing address beside the student's,
+   say), or if it found none. A name in two columns, first and last, can be
+   joined. Below is every student it read: correct a
    name or an address where it stands, **×** leaves a row out, and
    **Fix the capitals** tidies names typed all in capitals. A row with no name, no
    address, or an address that isn't one says so. An address there twice is
@@ -1049,8 +1050,9 @@ student's **name** and **email**; other columns are ignored.
 3. **Choose their courses**: tick as many as you need, or none, from the same
    list as when you add one student. Then start. New students get an account and
    the email to set their password, and everyone is enrolled in every course you
-   ticked. The page says
-   what was done, and for anyone it could not finish, why. Running the same
+   ticked. A bar shows how far it has got, and the page says
+   what was done, and for anyone it could not finish, why. Keep the page open
+   until it finishes. Running the same
    sheet again creates nothing twice.
 
 A manager can import into the courses they manage. One file holds up to 500

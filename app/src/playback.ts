@@ -489,6 +489,10 @@ function keepHere(): void {
  */
 export async function drainProgressJournal(studentUid: string): Promise<void> {
   for (const entry of await journaledFor(studentUid)) {
+    // Not the sitting playing now: it saves itself, and its record, kept every
+    // second, is always ahead of the server, so each sync replayed it as a
+    // second save of every save.
+    if (subject() && entry.sitting === sitting) continue;
     const { sitting: from, listenedMs, updatedAt, ...who } = entry;
     void enqueue({ gen: -1, who, sitting: from, listenedMs, updatedAt });
   }

@@ -341,6 +341,11 @@ export async function applySubmitAttendance(
     const currentSnap = await tx.get(ref);
     if (!currentSnap.exists) throw new HttpsError('not-found', 'No such session.');
     const session = currentSnap.data() as SessionDoc;
+    // A class being deleted loses its record first and its sessions after; a
+    // register taken in between would hold that deletion up for good.
+    if (!(await tx.get(db.collection(COLLECTIONS.courses).doc(session.courseId))).exists) {
+      throw new HttpsError('not-found', 'This class has been deleted.');
+    }
     const rosterSnap = await tx.get(
       db
         .collection(COLLECTIONS.enrollments)

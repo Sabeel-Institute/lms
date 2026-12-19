@@ -1319,6 +1319,20 @@ describe('listening with the screen locked', () => {
     expect(docOf('rec-a')?.listenedMs).toBeGreaterThanOrEqual(3_600_000 - PROGRESS_WRITE_INTERVAL_MS);
   });
 
+  // Every Firestore sync replays the journal while the player is open.
+  it('replays nothing of the sitting that is playing: it saves itself', async () => {
+    const pb = await load();
+    pb.openPlayback(recording('rec-a'));
+    await flush();
+    pb.playback.play();
+    listen(players[0], 0, 20_000);
+    await flush();
+    const before = writes.mock.calls.length;
+    await pb.drainProgressJournal('stu-1');
+    await flush();
+    expect(writes.mock.calls.length).toBe(before);
+  });
+
   it('a replayed record never displaces a newer save waiting to go', async () => {
     const pb = await load();
     pb.openPlayback(recording('rec-a'));

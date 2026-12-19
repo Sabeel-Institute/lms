@@ -167,12 +167,32 @@ describe('a delete the media store refuses', () => {
     });
     await applyDeleteRecording('rec-sf');
     expect((await db().collection(COLLECTIONS.recordings).doc('rec-sf').get()).exists).toBe(false);
-    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m2').get()).exists).toBe(true);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('rec-sf_m2').get()).exists).toBe(true);
     vi.mocked(deleteObject).mockReset();
     vi.mocked(deleteObject).mockResolvedValue(undefined);
     await sweepAttachmentUploads(Date.now());
     expect(vi.mocked(deleteObject)).toHaveBeenCalledWith('media/rec-sf/m2');
-    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m2').get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('rec-sf_m2').get()).exists).toBe(false);
+  });
+
+  // Every recording copied from the old app has one file id, 'audio1'.
+  it('two recordings whose files share an id: each file the store refused is still swept', async () => {
+    const item = (rec: string) => ({
+      id: 'audio1', part: 1, version: 'audio' as const, kind: 'audio' as const, label: null, status: 'ready' as const,
+      failReason: null, hidden: false, storageKey: `media/${rec}/audio1`, contentType: 'audio/mp4', sizeBytes: 10,
+      durationSec: 1, width: null, height: null, source: 'manual' as const, zoom: null, addedAt: 1, addedBy: TEACHER,
+    });
+    for (const rec of ['rec-old-1', 'rec-old-2']) {
+      await db().collection(COLLECTIONS.recordings).doc(rec).set({ sessionId: 'session-sf', courseId, status: 'draft', media: { audio1: item(rec) } });
+    }
+    storeRefuses();
+    await applyDeleteRecording('rec-old-1');
+    await applyDeleteRecording('rec-old-2');
+    vi.mocked(deleteObject).mockReset();
+    vi.mocked(deleteObject).mockResolvedValue(undefined);
+    await sweepAttachmentUploads(Date.now());
+    const swept = vi.mocked(deleteObject).mock.calls.map(([key]) => key);
+    expect(swept).toEqual(expect.arrayContaining(['media/rec-old-1/audio1', 'media/rec-old-2/audio1']));
   });
 
   it('removing one recording file queues bytes the store refused, so its audit row is still written', async () => {
@@ -205,13 +225,13 @@ describe('a delete the media store refuses', () => {
     storeRefuses();
     await removeRecordingMedia.run(await as(TEACHER, { recordingId: 'rec-sf', itemId: 'm1' }));
     expect((await db().collection(COLLECTIONS.recordings).doc('rec-sf').get()).data()?.media).toEqual({});
-    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m1').get()).exists).toBe(true);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('rec-sf_m1').get()).exists).toBe(true);
     expect((await db().collection(COLLECTIONS.auditLog).where('action', '==', 'removeRecordingMedia').get()).size).toBe(1);
     vi.mocked(deleteObject).mockReset();
     vi.mocked(deleteObject).mockResolvedValue(undefined);
     await sweepAttachmentUploads(Date.now());
     expect(vi.mocked(deleteObject)).toHaveBeenCalledWith('media/rec-sf/m1');
-    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('m1').get()).exists).toBe(false);
+    expect((await db().collection(COLLECTIONS.attachmentUploads).doc('rec-sf_m1').get()).exists).toBe(false);
   });
 
   it('a recording: media that arrives before the delete transaction is queued too', async () => {

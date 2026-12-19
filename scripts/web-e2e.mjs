@@ -2394,7 +2394,10 @@ await (await sheetChooser).setFiles({
   ),
 });
 await mgr.getByTestId('import-row-2').waitFor({ timeout: 20000 });
-check('the import takes the student’s address, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
+// The guess takes the fuller column, the payer's; staff choose the student's.
+await mgr.getByTestId('import-email-column').selectOption({ label: 'Student email' });
+await until(() => mgr.getByTestId('import-email-2').inputValue(), (v) => v === IMPORTED, 10000).catch(() => {});
+check('choosing the address column reads the student’s, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
 check('a row with no address says so', await shows(mgr, 'import-problem-5'));
 await mgr.getByTestId('import-name-2').fill('Maryam Import');
 await tap(mgr, 'import-check');
@@ -2432,8 +2435,23 @@ await mgr.unroute('**/importStudents');
 await tap(mgr, 'import-change');
 await mgr.getByTestId('enrolling-in-Hikam Foundations').waitFor({ timeout: 20000 });
 await tap(mgr, 'import-keep-fatima@example.com');
+// A slow answer, as ten accounts and their emails are: the page says it is
+// working while it waits, and claims nothing done before anything is.
+let releaseImport;
+const importHeld = new Promise((r) => (releaseImport = r));
+await mgr.route('**/importStudents', async (route) => {
+  await importHeld;
+  return route.continue();
+});
 await tap(mgr, 'import-start');
+const working = await mgr.getByTestId('import-working').waitFor({ timeout: 15000 }).then(() => true, () => false);
+await shot(mgr, '15a-import-working');
+check('an import says it is working until the server answers, and claims nothing made before then',
+  working && (await mgr.getByTestId('import-created').count()) === 0);
+releaseImport();
 await mgr.getByTestId('import-done').waitFor({ timeout: 60000 });
+await mgr.unroute('**/importStudents');
+check('…and stops saying so once it has finished', (await mgr.getByTestId('import-working').count()) === 0);
 const imported = (await readCollection('students')).filter((d) => d.fields.email?.stringValue === IMPORTED);
 check('the import makes one account, under the name as it was corrected',
   imported.length === 1 && imported[0].fields.displayName.stringValue === 'Maryam Import');
@@ -2457,10 +2475,10 @@ await tap(mgr, 'students-add');
 await mgr.getByTestId('enrol-in-Hikam Foundations').waitFor({ timeout: 20000 });
 await tap(mgr, 'enrol-in-Hikam Foundations');
 await patchField('courses', importHikam, 'effectiveActive', false, 'booleanValue');
-await sawText(mgr, 'A course you ticked is no longer running, so it has left the list.');
+await sawText(mgr, 'A course you ticked has left the list: it was archived, or you no longer teach it.');
 check(
   'a course archived under an open add form says it has left the list, even when it was the only one',
-  await showsText(mgr, 'A course you ticked is no longer running, so it has left the list.'),
+  await showsText(mgr, 'A course you ticked has left the list: it was archived, or you no longer teach it.'),
 );
 await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
 await mgr.getByText('Cancel', { exact: true }).filter({ visible: true }).first().click();
