@@ -576,8 +576,9 @@ The **course page** is your dashboard for that course:
 - **Settings** (admins), at the bottom: **Keep recordings open when archived**
   decides whether an archived course's recordings stay open to the students they
   were required of, and **Archive course** ends the term. It asks first, and
-  says what is still open: recordings students can play now, assignments still
-  taking work, registers not taken. A course with nothing in it yet offers
+  says what is still open: assignments still taking work and registers not
+  taken. Archiving closes its recordings to students, unless Keep recordings
+  open when archived is on. A course with nothing in it yet offers
   **Delete instead** there (Section 3.4). A recording whose due
   date came while the course was archived with its recordings closed reads
   *Closed* in every ledger and workbook, never *Missed*, even after the course
@@ -1466,7 +1467,8 @@ unpublish, or archive first.
 while no attendance was taken in it and it has no recording, assignment or
 handout: **Archive course** then offers **Delete instead**, which removes the
 course, its sessions and its enrolments. The students' accounts stay, and their
-history says they left it. A session is empty while it has neither attendance
+history says they left it. A course with more than about a hundred students
+enrolled asks you to remove them first. A session is empty while it has neither attendance
 nor a recording, and its teacher can delete it (Section 2.4). Once there is
 something in it, archive it.
 

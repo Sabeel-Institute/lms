@@ -4,7 +4,7 @@ import type { ImportAccount, ImportResult, ImportStudent } from '@sabeel/shared'
 const call = vi.fn();
 vi.mock('./firebase', () => ({ functions: {} }));
 vi.mock('firebase/functions', () => ({ httpsCallable: () => call }));
-const { importStudentsFor, importUnfinished, mergeResults, planImport, reconcileLostAnswer, runImport } = await import('./studentImport');
+const { importStudentsFor, importUnfinished, planImport, runImport } = await import('./studentImport');
 
 const row = (line: number, name: string, email: string) => ({ line, name, email });
 const account = (email: string, name: string): [string, ImportAccount] => [email, { email, kind: 'student', uid: email, name, classes: {} }];
@@ -55,21 +55,6 @@ describe('running it', () => {
     expect(call).toHaveBeenCalledTimes(1);
   });
 
-  it('a second run forgets nothing the first one found', () => {
-    const first = [{ ...made('a@example.com'), emailSent: false }, made('b@example.com')];
-    const second = [
-      { ...made('a@example.com'), created: false, enrolled: [], emailSent: null },
-      { ...made('b@example.com'), created: false, enrolled: ['d'], emailSent: null },
-      made('c@example.com'),
-    ];
-    const all = mergeResults(first, second);
-    expect(all.map((r) => [r.email, r.created, r.emailSent, r.enrolled])).toEqual([
-      ['a@example.com', true, false, ['c']],
-      ['b@example.com', true, true, ['c', 'd']],
-      ['c@example.com', true, true, ['c']],
-    ]);
-  });
-
   it('does not keep Try again open for a name a colleague changed meanwhile', () => {
     const moved = {
       ...made('a@example.com'),
@@ -80,27 +65,5 @@ describe('running it', () => {
     };
     expect(importUnfinished([moved])).toBe(false);
     expect(importUnfinished([{ ...moved, problem: 'No such class.', problemCode: undefined }])).toBe(true);
-    const merged = mergeResults([], [moved]);
-    expect(merged[0].problemCode).toBe('name-moved');
-  });
-
-  it('reads a lost batch’s effects from what the form knew before it retried', () => {
-    const before = [made('earlier@example.com')];
-    const now = [
-      { ...made('earlier@example.com'), created: false, enrolled: [], emailSent: null },
-      // Lost answer: the account exists now, but the server cannot say this run made it.
-      { ...made('lost@example.com'), created: false, enrolled: [], emailSent: null },
-      // A genuinely existing account from the plan is left as the server said.
-      { ...made('known@example.com'), created: false, enrolled: [], emailSent: null },
-      { ...made('failed@example.com'), created: false, enrolled: [], emailSent: null, problem: 'No such class.' },
-    ];
-    const fresh = new Set(['lost@example.com', 'failed@example.com', 'earlier@example.com']);
-    const fixed = reconcileLostAnswer(now, before, fresh, ['c', 'd']);
-    expect(fixed.map((r) => [r.email, r.created, r.enrolled, r.emailSent, r.problem])).toEqual([
-      ['earlier@example.com', false, [], null, null],
-      ['lost@example.com', true, ['c', 'd'], null, null],
-      ['known@example.com', false, [], null, null],
-      ['failed@example.com', false, [], null, 'No such class.'],
-    ]);
   });
 });

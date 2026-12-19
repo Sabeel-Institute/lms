@@ -44,58 +44,6 @@ export async function runImport(
   }
 }
 
-/**
- * What a repeat of the import sees (Try again, or Change the import and import
- * again) when a batch before it committed on the server but its answer was lost: those rows now look like accounts that were already
- * there, so their creation and chosen classes are read from what the form knew
- * before it sent them. The email outcome stays null, which the results screen
- * reports as unconfirmed rather than as a failure.
- */
-export function reconcileLostAnswer(
-  now: readonly ImportResult[],
-  before: readonly ImportResult[],
-  freshEmails: ReadonlySet<string>,
-  courseIds: readonly string[],
-): ImportResult[] {
-  const seen = new Set(before.map((r) => cleanEmail(r.email)));
-  return now.map((r) => {
-    const email = cleanEmail(r.email);
-    if (!freshEmails.has(email) || seen.has(email) || r.created || r.problem !== null) return r;
-    return {
-      ...r,
-      created: true,
-      enrolled: [...new Set([...r.enrolled, ...courseIds])],
-    };
-  });
-}
-
-/**
- * What two runs of one import did between them. The second finds the first's
- * accounts already there and says nothing of their emails, so an email that
- * did not go would be forgotten by pressing Try again.
- */
-export function mergeResults(before: readonly ImportResult[], now: readonly ImportResult[]): ImportResult[] {
-  const all = new Map(before.map((r) => [r.email, r]));
-  for (const r of now) {
-    const b = all.get(r.email);
-    all.set(
-      r.email,
-      b
-        ? {
-            email: r.email,
-            created: b.created || r.created,
-            renamed: b.renamed || r.renamed,
-            enrolled: [...new Set([...b.enrolled, ...r.enrolled])],
-            emailSent: r.emailSent ?? b.emailSent,
-            problem: r.problem,
-            ...(r.problemCode ? { problemCode: r.problemCode } : {}),
-          }
-        : r,
-    );
-  }
-  return [...all.values()];
-}
-
 /** Whether anything is still owed another run; a kept name from a colleague is not. */
 export function importUnfinished(results: readonly ImportResult[]): boolean {
   return results.some((r) => r.problem !== null && r.problemCode !== 'name-moved');

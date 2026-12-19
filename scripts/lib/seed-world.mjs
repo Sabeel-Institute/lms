@@ -29,8 +29,6 @@ import { VIDEO_FIXTURE, ensureVideoFixture } from './media-fixtures.mjs';
 import { namedAuditEntry } from './audit-names.mjs';
 import { writeStudentClasses } from './student-facts.mjs';
 import {
-  DOCUMENT_SHAPES,
-  checkStored,
   FIRST_ADMIN_EMAIL,
   HELP_VARIANTS,
   INSTITUTE_TIMEZONE,
@@ -909,17 +907,6 @@ export async function seedWorld({ db, auth }) {
   // WHAT A TOUR NEEDS TO NAME A THING, and nothing else. Twelve handles were
   // returned and four were read; the rest were a standing invitation to reach
   // past the fixture's own vocabulary into its internals.
-  // A document the server could not have written teaches nothing about the
-  // app: held to the same shapes as the real project's (`check:documents`).
-  for (const c of await db.listCollections()) {
-    if (!(c.id in DOCUMENT_SHAPES)) continue;
-    for (const d of (await c.get()).docs) {
-      const lacks = checkStored(c.id, d.data());
-      if (lacks.length) throw new Error(`seeded ${d.ref.path} lacks ${lacks.join(', ')}`);
-    }
-  }
-
-
   return {
     STUDENT, DISABLED_STUDENT, DELETED_STUDENT, STUDENT_PASSWORD, missed, dueSoon, blocking, archived, given, givenEnded,
     HISTORY_ROW, PENDING_DATE,

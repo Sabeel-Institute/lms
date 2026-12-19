@@ -52,10 +52,8 @@ export function ArchiveAction({
       .then((contents) => {
         if (!current) return;
         // A class that is not running has nothing open to cut short.
-        const running = asked.map((c, i) => ({ c, open: contents[i].open })).filter(({ c }) => c.effectiveActive);
-        const stay = running.filter(({ c }) => c.archivedAccess).length;
-        const fate = stay === 0 ? 'close' : stay === running.length ? 'stay' : 'mixed';
-        setFound({ lines: stillOpenLines(sumStillOpen(running.map((r) => r.open)), fate), empty: contents.every((c) => c.empty) });
+        const running = contents.filter((_, i) => asked[i].effectiveActive).map((c) => c.open);
+        setFound({ lines: stillOpenLines(sumStillOpen(running)), empty: contents.every((c) => c.empty) });
       })
       .catch(() => current && setFound('unknown'));
     return () => {
@@ -104,15 +102,19 @@ export function ArchiveAction({
           <Text style={styles.line}>Checking what is still open…</Text>
         ) : found === 'unknown' ? (
           <Text style={styles.line}>What is still open could not be checked. Archiving can be undone.</Text>
-        ) : lines.length === 0 ? (
-          <Text testID="archive-nothing-open" style={styles.line}>Nothing in it is still open. You can reactivate it later.</Text>
         ) : (
           <>
-            <Text style={styles.line}>Still open:</Text>
-            {lines.map((l) => (
-              <Text key={l} testID="archive-still-open" style={styles.line}>{`• ${l}`}</Text>
-            ))}
-            <Text style={styles.line}>You can reactivate it later.</Text>
+            {lines.length === 0 ? (
+              <Text testID="archive-nothing-open" style={styles.line}>No assignment is taking work, and every register is taken.</Text>
+            ) : (
+              <>
+                <Text style={styles.line}>Still open:</Text>
+                {lines.map((l) => (
+                  <Text key={l} testID="archive-still-open" style={styles.line}>{`• ${l}`}</Text>
+                ))}
+              </>
+            )}
+            <Text style={styles.line}>Students can no longer play its recordings, unless the course is set to keep them open. You can reactivate it later.</Text>
           </>
         )}
         {error ? <Notice tone="error">{error}</Notice> : null}

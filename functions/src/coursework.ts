@@ -45,7 +45,6 @@ import { notifyDueDateMoved, notifyPosted, notifyReturned } from './notifyCourse
 import {
   adoptHeldFiles,
   clearQueuedFiles,
-  isSameForm,
   letGo,
   queuedDeletionRecord,
   reservedFormOf,
@@ -310,17 +309,9 @@ export async function createCourseworkRecord(callerUid: string, courseId: string
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
     if (existing.exists) {
       const cw = existing.data() as CourseworkDoc;
-      if (cw.status !== 'draft' || !isSameForm(cw, form, callerUid, courseId)) {
+      // Saved already, by the person saving: the answer was lost, and it is done.
+      if (cw.status !== 'draft' || cw.createdBy !== callerUid || cw.courseId !== courseId) {
         throw new HttpsError('already-exists', 'That assignment is already saved.');
-      }
-      const same =
-        cw.title === fields.title &&
-        cw.instructions === fields.instructions &&
-        cw.dueDate === fields.dueDate &&
-        cw.lateUntil === fields.lateUntil &&
-        JSON.stringify(cw.grading) === JSON.stringify(fields.grading);
-      if (!same) {
-        throw new HttpsError('failed-precondition', 'That assignment is already saved, and has changed since this form saved it. Open it again to see it.');
       }
       return;
     }
