@@ -261,6 +261,14 @@ export const setRecordingStatus = auditedCall('setRecordingStatus', async (req, 
  * The object goes, the item goes, and a Zoom file's claim goes, so it can be
  * imported again.
  */
+/**
+ * The id a file's queued deletion is kept under. An item's id is unique in its
+ * recording only: every recording copied from the old app holds 'audio1', so
+ * two deleted together wrote one record, and the file of the first to clear it
+ * was named by nothing the sweep could find.
+ */
+const deletionId = (recordingId: string, itemId: string) => `${recordingId}_${itemId}`;
+
 export async function removeMedia(recordingId: string, itemId: string, asAdmin = false) {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.recordings).doc(recordingId);
@@ -288,7 +296,7 @@ export async function removeMedia(recordingId: string, itemId: string, asAdmin =
     // daily sweep instead of orphaning it with nothing naming it, and the
     // callable returns so its audit row is written.
     const file: AttachmentFile = {
-      id: itemId,
+      id: deletionId(recordingId, itemId),
       name: itemLabel(item),
       contentType: item.contentType as AttachmentFile['contentType'],
       sizeBytes: item.sizeBytes ?? 0,
@@ -582,7 +590,7 @@ export async function applyDeleteRecording(
     }
     const items = Object.values(current.media);
     const files: AttachmentFile[] = items.map((i) => ({
-      id: i.id,
+      id: deletionId(recordingId, i.id),
       name: itemLabel(i),
       contentType: i.contentType as AttachmentFile['contentType'],
       sizeBytes: i.sizeBytes ?? 0,

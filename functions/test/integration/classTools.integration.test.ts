@@ -254,6 +254,17 @@ describe('deleting a class', () => {
     expect(Object.values(left?.names ?? {}).join(' ')).toContain('Hikam');
   });
 
+  // A large class loses its record first and its sessions in parts after; a
+  // register taken in between held the rest of the deletion up for good.
+  it('takes no register for a class whose record is already gone', async () => {
+    const { id } = await session();
+    await db().collection(COLLECTIONS.courses).doc(courseId).delete();
+    await expect(submitAttendance.run(await as(ADMIN, 'admin', { sessionId: id, attendance: { [AMINAH]: 'present' } }))).rejects.toThrow(
+      /has been deleted/,
+    );
+    expect(await get(COLLECTIONS.sessions, id)).toMatchObject({ attendanceSubmittedAt: null });
+  });
+
   it.each([
     ['a session with attendance', async () => {
       const { id } = await session();
