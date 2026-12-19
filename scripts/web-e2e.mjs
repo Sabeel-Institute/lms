@@ -4862,6 +4862,7 @@ check('…with a way to add a student and none to rename it or take one off',
   (await shows(mgr, 'roster-add')) &&
     (await mgr.getByTestId('course-rename').count()) === 0 &&
     (await mgr.locator('[data-testid^="roster-remove-"]').count()) === 0);
+await mgr.getByText('Checking the roster…').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => {});
 await shot(mgr, '40-view-only-course');
 await tap(mgr, 'nav-sessions');
 await mgr.waitForTimeout(1500);

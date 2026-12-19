@@ -149,12 +149,8 @@ export async function exportCourseWorkbook(course: CourseDoc & { id: string }, b
 }
 
 /**
- * The student workbook: every course the file may cover.
- *
- * An admin's covers every course the student is or was in; a manager's the
- * courses they run that the student is or was in, each asked first
- * (`enrolment`), so a course the student never joined costs one query rather
- * than the whole course's reads. The Summary's Scope line says which.
+ * The student workbook: every course the student is or was in, for any
+ * staff member.
  */
 export async function exportStudentWorkbook(
   student: StudentDoc & { uid: string },
@@ -179,11 +175,10 @@ export async function exportStudentWorkbook(
       query(collection(db, COLLECTIONS.auditLog), ...pin, where('targets.studentUid', '==', student.uid), orderBy('at', 'desc'), limit(AUDIT_PAGE)),
     );
   /*
-   * A MANAGER'S READ IS PINNED TO THEIR COURSES, A FEW AT A TIME. Production
-   * serves a manager's `courseId in` list only up to a ceiling (QUEUE_SCOPE),
-   * and a long-serving teacher's student is in more of their courses than
-   * that, archived ones included: one query naming them all was refused, and
-   * the export with it. Each part names at most QUEUE_SCOPE.manager courses.
+   * A MANAGER'S READ IS PINNED TO COURSES, A FEW AT A TIME. Their audit rule
+   * serves a class's entries and a student's account history, not every entry
+   * about a student, so an unpinned query is refused: they ask for the account
+   * history, then the student's courses in parts of QUEUE_SCOPE.manager.
    */
   const accountHistory = () =>
     rows(
