@@ -1579,6 +1579,19 @@ publishing again; the card on the session says so.
 The changes you would notice, newest release first. Fixes for things that
 looked or behaved wrong are listed too, so you know a problem you met is gone.
 
+## 1.6.0 — December 2026
+
+- **Every teacher can open every course.** Your own courses come first, then
+  **Other courses**. A course you don't teach is **View only**: everything in
+  it is there to read, and nothing can be changed.
+- **Any teacher can add a student to any running course**, from the course,
+  from **Add a student** or from an import. Only a course's own teachers and
+  the administrators take a student off.
+- **The Library** shows every recording, and **a student's page** every course
+  they are in.
+- **Importing students** shows its progress, and **Try again** keeps what was
+  already done.
+
 ## 1.5.0 — December 2026
 
 - **Join class.** A course can hold the link to its online meeting, and
