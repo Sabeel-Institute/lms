@@ -2394,7 +2394,10 @@ await (await sheetChooser).setFiles({
   ),
 });
 await mgr.getByTestId('import-row-2').waitFor({ timeout: 20000 });
-check('the import takes the student’s address, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
+// The guess takes the fuller column, the payer's; staff choose the student's.
+await mgr.getByTestId('import-email-column').selectOption({ label: 'Student email' });
+await until(() => mgr.getByTestId('import-email-2').inputValue(), (v) => v === IMPORTED, 10000).catch(() => {});
+check('choosing the address column reads the student’s, not the payer’s', (await mgr.getByTestId('import-email-2').inputValue()) === IMPORTED);
 check('a row with no address says so', await shows(mgr, 'import-problem-5'));
 await mgr.getByTestId('import-name-2').fill('Maryam Import');
 await tap(mgr, 'import-check');

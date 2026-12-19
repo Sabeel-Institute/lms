@@ -1031,12 +1031,11 @@ To add many at once, tap the **table** icon beside the **+**, on the website, an
 choose an Excel (`.xlsx`) or `.csv` file. The sheet needs two things, each
 student's **name** and **email**; other columns are ignored.
 
-1. **Check the list.** The app reads the headings and picks the name and email
-   columns where the headings make them plain. Where they don't (a parent's
-   or a payer's details beside a column it cannot place, say), it leaves the
-   choice to you: pick the column above the list. If it picked wrongly, choose
-   the right one there too. A name in two columns,
-   first and last, can be joined. Below is every student it read: correct a
+1. **Check the columns.** The app starts with the first column whose heading
+   says "name" and the first that says "email". Choose the right ones above
+   the list if they are not (a payer's billing address beside the student's,
+   say), or if it found none. A name in two columns, first and last, can be
+   joined. Below is every student it read: correct a
    name or an address where it stands, **×** leaves a row out, and
    **Fix the capitals** tidies names typed all in capitals. A row with no name, no
    address, or an address that isn't one says so. An address there twice is
