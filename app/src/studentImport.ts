@@ -44,6 +44,34 @@ export async function runImport(
   }
 }
 
+/**
+ * A row Try again sent again, read with what the run before did for it. The
+ * server finds the account made then and reports neither the account nor its
+ * email, which it does not send twice: without the earlier run's word, an
+ * email that never went would vanish from the page, and nothing else says so.
+ */
+export function carryOver(before: ImportResult | undefined, now: ImportResult): ImportResult {
+  if (!before) return now;
+  return {
+    ...now,
+    created: now.created || before.created,
+    renamed: now.renamed || before.renamed,
+    emailSent: now.emailSent ?? before.emailSent,
+    enrolled: [...new Set([...before.enrolled, ...now.enrolled])],
+  };
+}
+
+/**
+ * What the page shows as Try again answers: the run before's rows, each one
+ * this run has reached read with its earlier outcome. Try again sends the same
+ * list, so a run cut short again loses nothing the one before it said.
+ */
+export function retryResults(before: readonly ImportResult[], now: readonly ImportResult[]): ImportResult[] {
+  const rows = new Map(before.map((r) => [r.email, r]));
+  for (const r of now) rows.set(r.email, carryOver(rows.get(r.email), r));
+  return [...rows.values()];
+}
+
 /** Whether anything is still owed another run; a kept name from a colleague is not. */
 export function importUnfinished(results: readonly ImportResult[]): boolean {
   return results.some((r) => r.problem !== null && r.problemCode !== 'name-moved');

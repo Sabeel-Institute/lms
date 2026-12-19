@@ -327,10 +327,10 @@ async function deleteCourseRecord(courseId: string): Promise<{ left: string[]; s
       const { studentUid, active } = e.data() as EnrollmentDoc;
       if (active) left.push(studentUid);
     }
-    // One transaction or nothing. A class too big for one is not one made
-    // by mistake, but for a mistaken import: its students are removed first.
+    // One transaction or nothing. Removing students would not shrink it, as a
+    // removal keeps the enrolment, so a class this big is archived instead.
     if (1 + sessions.size + enrollments.size + left.length > TX_WRITES) {
-      throw new HttpsError('failed-precondition', 'This class has too many students to delete at once. Remove its students first.');
+      throw new HttpsError('failed-precondition', 'This course has had too many students to delete. Archive it instead.');
     }
     for (const e of enrollments.docs) {
       const { studentUid, active } = e.data() as EnrollmentDoc;

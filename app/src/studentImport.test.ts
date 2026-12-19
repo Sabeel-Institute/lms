@@ -4,7 +4,7 @@ import type { ImportAccount, ImportResult, ImportStudent } from '@sabeel/shared'
 const call = vi.fn();
 vi.mock('./firebase', () => ({ functions: {} }));
 vi.mock('firebase/functions', () => ({ httpsCallable: () => call }));
-const { importStudentsFor, importUnfinished, planImport, runImport } = await import('./studentImport');
+const { carryOver, importStudentsFor, retryResults, importUnfinished, planImport, runImport } = await import('./studentImport');
 
 const row = (line: number, name: string, email: string) => ({ line, name, email });
 const account = (email: string, name: string): [string, ImportAccount] => [email, { email, kind: 'student', uid: email, name, classes: {} }];
@@ -53,6 +53,23 @@ describe('running it', () => {
       left = true;
     }, () => left);
     expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('Try again keeps what the run before did: the account it made, the email that did not go', () => {
+    const first = { ...made('a@example.com'), emailSent: false };
+    // The second run finds the account made and sends no email: it says neither.
+    const again = { ...made('a@example.com'), created: false, enrolled: [], emailSent: null };
+    expect(carryOver(first, again)).toMatchObject({ created: true, emailSent: false, enrolled: ['c'] });
+    expect(carryOver(undefined, again)).toEqual(again);
+  });
+
+  it('a Try again cut short again keeps the rows it has not reached, and what each said', () => {
+    const first = [{ ...made('a@example.com'), renamed: true }, { ...made('b@example.com'), emailSent: false }];
+    const again = [{ ...made('a@example.com'), created: false, renamed: false, enrolled: [], emailSent: null }];
+    expect(retryResults(first, again).map((r) => [r.email, r.created, r.renamed, r.emailSent])).toEqual([
+      ['a@example.com', true, true, true],
+      ['b@example.com', true, false, false],
+    ]);
   });
 
   it('does not keep Try again open for a name a colleague changed meanwhile', () => {

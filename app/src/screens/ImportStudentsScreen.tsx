@@ -28,6 +28,7 @@ import {
   importStudentsFor,
   importUnfinished,
   planImport,
+  retryResults,
   runImport,
   type ImportPlan,
   type NameChoice,
@@ -50,15 +51,10 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [choices, setChoices] = useState<ReadonlyMap<number, NameChoice>>(() => new Map());
-  /** What every run of this import has done so far; null before the first. */
+  /** What the last run to answer did; null before any has. */
   const [results, setResults] = useState<ImportResult[] | null>(null);
   /** The run on screen: how far it is, of how many, into which courses; null on the steps before it. */
   const [progress, setProgress] = useState<{ done: number; of: number; courseIds: string[]; names: Record<string, string> } | null>(null);
-  /**
-   * The names of the courses runs have used, as they were when first asked
-   * for: an archived course leaves the form's list, and a retained result
-   * (Try again, Change the import) must still show the name, never its id.
-   */
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { active, run } = useOneAtATime();
@@ -147,26 +143,29 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   /**
    * ONE RUN, SHOWN AS IT GOES. Try again sends the whole list again into the
    * courses the run was for (one archived meanwhile is refused again, not
-   * dropped): the server makes nobody twice and sends nobody a second email,
-   * so a run cut short needs nothing reconciled. The summary is the last
-   * run's. Course names are kept from the start, for a course that leaves the
-   * list meanwhile.
+   * dropped): the server makes nobody twice and sends nobody a second email.
+   * The run before stays on screen, and each row this one reaches is read
+   * with what the run before did for it (`retryResults`). A new import, after
+   * Change the import, starts from nothing. Course names carry over too, for
+   * a course archived since, which has left the form's list.
    */
-  const start = (courseIds: string[]) =>
+  const start = (courseIds: string[], retrying: boolean) =>
     act('import', async () => {
       if (!toSend) return;
-      const names = Object.fromEntries(
-        courses.options.filter((c) => courseIds.includes(c.id)).map((c) => [c.id, `${c.name} (${c.cohortName})`]),
-      );
+      const names = {
+        ...progress?.names,
+        ...Object.fromEntries(courses.options.filter((c) => courseIds.includes(c.id)).map((c) => [c.id, `${c.name} (${c.cohortName})`])),
+      };
+      const before = retrying ? (results ?? []) : [];
+      if (!retrying) setResults(null);
       let latest: ImportResult[] = [];
-      setResults(null);
       setProgress({ done: 0, of: toSend.length, courseIds, names });
       await runImport(
         toSend,
         courseIds,
         (now) => {
-          latest = now;
-          setResults(now);
+          latest = retryResults(before, now);
+          setResults(latest);
           setProgress({ done: now.length, of: toSend.length, courseIds, names });
         },
         () => gone.current,
@@ -294,7 +293,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
               label={`Import ${students(toSend?.length ?? good.length - plan.refused.length)}`}
               busy={active === 'import'}
               disabled={toSend === null || toSend.length === 0 || !courses.ready}
-              onPress={() => start(courses.ids)}
+              onPress={() => start(courses.ids, false)}
             />
             <Button testID="import-back" label="Back to the list" variant="quiet" disabled={active !== null} onPress={() => setPlan(null)} />
           </Row>
@@ -307,7 +306,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
             <Button testID="import-done" label="Done" onPress={onDone} />
           ) : (
             <>
-              <Button testID="import-resume" label="Try again" onPress={() => start(progress.courseIds)} />
+              <Button testID="import-resume" label="Try again" onPress={() => start(progress.courseIds, true)} />
               {/* What the server refused, a course archived meanwhile say, is
                   put right there; trying again would only be refused again. */}
               <Button testID="import-change" label="Change the import" variant="quiet" busy={active === 'check'} onPress={() => check(() => setProgress(null))} />
@@ -345,8 +344,7 @@ function Columns({
   const { headers } = file.sheet;
   const none = { value: '', label: 'Choose a column' };
   const single = headers.map((h, i) => ({ value: String(i), label: h }));
-  // A first and a last name in two columns: the pair guessed, offered whole,
-  // and any other pair built by choosing the two.
+  // A first and a last name in two columns: a pair built by choosing the two.
   const [first, last] = Array.isArray(columns.name) ? (columns.name as [number, number]) : [null, null];
   const two = first !== null && last !== null;
   return (
