@@ -27,9 +27,7 @@ import {
   checkStudentImport,
   importStudentsFor,
   importUnfinished,
-  mergeResults,
   planImport,
-  reconcileLostAnswer,
   runImport,
   type ImportPlan,
   type NameChoice,
@@ -55,24 +53,17 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   /** What every run of this import has done so far; null before the first. */
   const [results, setResults] = useState<ImportResult[] | null>(null);
   /** The run on screen: how far it is, of how many, into which courses; null on the steps before it. */
-  const [progress, setProgress] = useState<{ done: number; of: number; courseIds: string[] } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; of: number; courseIds: string[]; names: Record<string, string> } | null>(null);
   /**
    * The names of the courses runs have used, as they were when first asked
    * for: an archived course leaves the form's list, and a retained result
    * (Try again, Change the import) must still show the name, never its id.
    */
-  const [courseNames, setCourseNames] = useState<Record<string, string>>({});
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { active, run } = useOneAtATime();
   const courses = useCourseChoice(isAdmin, uid);
   const gone = useRef(false);
-  /**
-   * Every address any check of this import found without an account. A run
-   * whose answer was lost made some of them; checked again, by Change the
-   * import, they have accounts, and only this says they are the import's own.
-   */
-  const everFresh = useRef(new Set<string>());
   useEffect(() => {
     gone.current = false;
     return () => {
@@ -124,8 +115,6 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
       setPlan(null);
       setResults(null);
       setProgress(null);
-      setCourseNames({});
-      everFresh.current = new Set();
       courses.set([]);
       setFinished(false);
     });
@@ -156,39 +145,29 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
     });
 
   /**
-   * INTO THE COURSES GIVEN, which Try again takes from the run it repeats: one
-   * archived meanwhile has left the form's choice, and read from there the
-   * rest were imported into no course at all. Repeated, it is refused again.
-   * The names are kept across runs for the same reason: the summary must not
-   * show a course's document id once the course has left the list, however
-   * many runs or Change the import steps the results have passed through.
+   * ONE RUN, SHOWN AS IT GOES. Try again sends the whole list again into the
+   * courses the run was for (one archived meanwhile is refused again, not
+   * dropped): the server makes nobody twice and sends nobody a second email,
+   * so a run cut short needs nothing reconciled. The summary is the last
+   * run's. Course names are kept from the start, for a course that leaves the
+   * list meanwhile.
    */
   const start = (courseIds: string[]) =>
     act('import', async () => {
       if (!toSend) return;
-      // Outcomes belong to the rows this import still lists: a row removed or
-      // changed by Change the import cannot keep an old problem alive for ever.
-      const wanted = new Set(toSend.map((s) => cleanEmail(s.email)));
-      const before = (results ?? []).filter((r) => wanted.has(cleanEmail(r.email)));
-      if (results && before.length !== results.length) setResults(before);
-      const names = { ...courseNames };
-      for (const id of courseIds) {
-        if (names[id]) continue;
-        const c = courses.options.find((x) => x.id === id);
-        if (c) names[id] = `${c.name} (${c.cohortName})`;
-      }
-      setCourseNames(names);
-      for (const r of plan?.fresh ?? []) everFresh.current.add(cleanEmail(r.email));
-      let latest = before;
-      // This run's progress: Try again sends every row again, and starts at none.
-      setProgress({ done: 0, of: toSend.length, courseIds });
+      const names = Object.fromEntries(
+        courses.options.filter((c) => courseIds.includes(c.id)).map((c) => [c.id, `${c.name} (${c.cohortName})`]),
+      );
+      let latest: ImportResult[] = [];
+      setResults(null);
+      setProgress({ done: 0, of: toSend.length, courseIds, names });
       await runImport(
         toSend,
         courseIds,
         (now) => {
-          latest = mergeResults(before, results === null ? now : reconcileLostAnswer(now, before, everFresh.current, courseIds));
-          setResults(latest);
-          setProgress({ done: now.length, of: toSend.length, courseIds });
+          latest = now;
+          setResults(now);
+          setProgress({ done: now.length, of: toSend.length, courseIds, names });
         },
         () => gone.current,
       );
@@ -211,7 +190,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
           progress={progress}
           running={active === 'import'}
           finished={finished}
-          courseName={(id) => courseNames[id] ?? id}
+          courseName={(id) => progress.names[id] ?? 'a course no longer listed'}
         />
       ) : file === null ? (
         <Card>
@@ -613,8 +592,6 @@ function Results({
   const enrolled = new Map<string, number>();
   for (const r of results) for (const id of r.enrolled) enrolled.set(id, (enrolled.get(id) ?? 0) + 1);
   const unsent = results.filter((r) => r.emailSent === false);
-  // Created in a batch whose answer was lost, so whether its link went is unknown.
-  const unconfirmed = results.filter((r) => r.created && r.emailSent === null);
   const problems = results.filter((r) => r.problem !== null);
   return (
     <>
@@ -644,6 +621,9 @@ function Results({
           </View>
         </Card>
       ) : null}
+      {!running && !finished ? (
+        <Text style={styles.words}>Try again sends the list again: nobody is made twice, and nobody gets a second email.</Text>
+      ) : null}
       {results.length === 0 ? null : (
       <Card>
         <Text testID="import-created" style={styles.words}>{`${created} new ${created === 1 ? 'account' : 'accounts'} made.`}</Text>
@@ -654,11 +634,6 @@ function Results({
         {unsent.length > 0 ? (
           <Text style={[styles.words, styles.problem]}>
             {`The set-password email did not go to ${unsent.map((r) => r.email).join(', ')}. Open their page and use Resend password link.`}
-          </Text>
-        ) : null}
-        {unconfirmed.length > 0 ? (
-          <Text testID="import-unconfirmed" style={styles.words}>
-            {`The set-password email could not be confirmed for ${unconfirmed.map((r) => r.email).join(', ')}. Open their page to resend it if they did not get it.`}
           </Text>
         ) : null}
         {problems.map((r) => (

@@ -304,51 +304,11 @@ const CONTENT = [COLLECTIONS.recordings, COLLECTIONS.coursework, COLLECTIONS.han
  * current classes. Their enrolment is deleted rather than ended, since it
  * points at nothing; the removal stays in their history.
  */
-/**
- * Finish deleting a class's rows and taking it off students' records in
- * chunks. The class document is already gone, so nothing can be added to it
- * here; every step is idempotent for the daily cleanup sweep to retry.
- */
-export async function finishCourseDelete(courseId: string): Promise<void> {
-  const db = getFirestore();
-  const within = (collection: string) => db.collection(collection).where('courseId', '==', courseId);
-  for (;;) {
-    const sessions = await within(COLLECTIONS.sessions).limit(CHUNK).get();
-    if (sessions.empty) break;
-    await db.runTransaction(async (tx) => {
-      const fresh = await tx.getAll(...sessions.docs.map((d) => d.ref));
-      for (const snap of fresh) {
-        if (!snap.exists) continue;
-        const s = snap.data() as SessionDoc;
-        if (s.attendanceSubmittedAt !== null || s.recordingId !== null) {
-          throw new HttpsError('failed-precondition', 'A session gained attendance or a recording while its class was being deleted.');
-        }
-        tx.delete(snap.ref);
-      }
-    });
-    if (sessions.size < CHUNK) break;
-  }
-  for (;;) {
-    const enrollments = await within(COLLECTIONS.enrollments).limit(CHUNK).get();
-    if (enrollments.empty) break;
-    await db.runTransaction(async (tx) => {
-      const fresh = await tx.getAll(...enrollments.docs.map((d) => d.ref));
-      for (const snap of fresh) {
-        if (!snap.exists) continue;
-        const e = snap.data() as EnrollmentDoc;
-        if (e.active) noteOutOfClass(tx, e.studentUid, courseId);
-        tx.delete(snap.ref);
-      }
-    });
-    if (enrollments.size < CHUNK) break;
-  }
-}
-
 async function deleteCourseRecord(courseId: string): Promise<{ left: string[]; sessions: number }> {
   const db = getFirestore();
   const ref = db.collection(COLLECTIONS.courses).doc(courseId);
   const within = (collection: string) => db.collection(collection).where('courseId', '==', courseId);
-  const result = await db.runTransaction(async (tx) => {
+  return db.runTransaction(async (tx) => {
     if (!(await tx.get(ref)).exists) throw new HttpsError('not-found', 'No such class.');
     const [sessions, enrollments, ...content] = await Promise.all([
       tx.get(within(COLLECTIONS.sessions)),
@@ -367,33 +327,20 @@ async function deleteCourseRecord(courseId: string): Promise<{ left: string[]; s
       const { studentUid, active } = e.data() as EnrollmentDoc;
       if (active) left.push(studentUid);
     }
-    // A normal class fits in one transaction; a large one deletes the class
-    // now, blocking additions, and queues the row/student cleanup in chunks.
-    const writes = 1 + sessions.size + enrollments.size + left.length;
-    if (writes <= TX_WRITES) {
-      for (const e of enrollments.docs) {
-        const { studentUid, active } = e.data() as EnrollmentDoc;
-        if (active) noteOutOfClass(tx, studentUid, courseId);
-        tx.delete(e.ref);
-      }
-      for (const s of sessions.docs) tx.delete(s.ref);
-      tx.delete(ref);
-      return { left, sessions: sessions.size, cleanupTask: null };
+    // One transaction or nothing. A class too big for one is not one made
+    // by mistake, but for a mistaken import: its students are removed first.
+    if (1 + sessions.size + enrollments.size + left.length > TX_WRITES) {
+      throw new HttpsError('failed-precondition', 'This class has too many students to delete at once. Remove its students first.');
     }
+    for (const e of enrollments.docs) {
+      const { studentUid, active } = e.data() as EnrollmentDoc;
+      if (active) noteOutOfClass(tx, studentUid, courseId);
+      tx.delete(e.ref);
+    }
+    for (const s of sessions.docs) tx.delete(s.ref);
     tx.delete(ref);
-    const cleanupTask = db.collection(COLLECTIONS.cleanupTasks).doc();
-    tx.set(cleanupTask, { deleteCourse: { courseId } });
-    return { left, sessions: sessions.size, cleanupTask };
+    return { left, sessions: sessions.size };
   });
-  if (result.cleanupTask) {
-    try {
-      await finishCourseDelete(courseId);
-      await result.cleanupTask.delete();
-    } catch (e) {
-      await reportError(e, { source: 'deleteCourse:finish' });
-    }
-  }
-  return { left: result.left, sessions: result.sessions };
 }
 
 export const deleteCourse = auditedCall('deleteCourse', async (req, audit) => {

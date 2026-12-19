@@ -17,8 +17,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   onSnapshot,
   type DocumentReference,
-  type DocumentSnapshot,
-  type FirestoreError,
   type Query,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
@@ -26,7 +24,6 @@ import {
 import { captureError } from './sentry';
 import { onCacheEnding } from './firestoreInit';
 import { heldFor, type Held } from './heldAnswer';
-import { followLive } from './documents';
 
 // ---- Listener-error visibility -------------------------------------------
 // A server-rejected listen (a missing index, a rules denial) otherwise dies as
@@ -311,33 +308,25 @@ export function useLiveQuery<T>(
     const q = make();
     if (!q) return;
     const key = subscriptionKey(label, context);
-    const refused = (e: FirestoreError) => {
-      setValue(empty);
-      if (e.code === 'permission-denied' && expectDenialRef.current?.()) {
-        // Marked, like a denial after sign-out: the e2e counts unmarked
-        // listener warnings and must not be blinded, nor fail on this one.
-        console.warn(`${label} listener`, e.code, '(provisional scope — expected)');
-        return;
-      }
-      reportListenerError(key, label, e, context, extra);
-    };
-    const unsubscribe = followLive(
-      (metadata, onSnap: (snap: QuerySnapshot) => void) =>
-        onSnapshot(
-          q,
-          { includeMetadataChanges: metadata },
-          (snap) => {
-            if (!confirmed || !snap.metadata.fromCache) onSnap(snap);
-          },
-          refused,
-        ),
+    const unsubscribe = onSnapshot(
+      q,
       // Confirmed needs the metadata change too: the server's snapshot of
       // unchanged data arrives as nothing else.
-      includeMetadataChanges || confirmed,
-      map,
-      (value) => {
-        setValue(value);
+      { includeMetadataChanges: includeMetadataChanges || confirmed },
+      (snap) => {
+        if (confirmed && snap.metadata.fromCache) return;
+        setValue(map(snap));
         forgetListener(key);
+      },
+      (e) => {
+        setValue(empty);
+        if (e.code === 'permission-denied' && expectDenialRef.current?.()) {
+          // Marked, like a denial after sign-out: the e2e counts unmarked
+          // listener warnings and must not be blinded, nor fail on this one.
+          console.warn(`${label} listener`, e.code, '(provisional scope — expected)');
+          return;
+        }
+        reportListenerError(key, label, e, context, extra);
       },
     );
     return () => {
@@ -420,33 +409,25 @@ export function useLiveDocState<T>(
     const ref = make();
     if (!ref) return;
     const key = subscriptionKey(label, context);
-    const refused = (e: FirestoreError) => {
-      // A denial is an answer too: the caller may not read it, and telling
-      // them it is unavailable beats a spinner that never stops.
-      setState({ value: empty, resolved: true });
-      if (denialIsAnswer && e.code === 'permission-denied') {
-        // Marked, like a denial after sign-out: the e2e counts unmarked
-        // listener warnings and must not be blinded, nor fail on this one.
-        console.warn(`${label} listener`, e.code, '(withheld by the rules — expected)');
-        return;
-      }
-      reportListenerError(key, label, e, context);
-    };
-    const unsubscribe = followLive(
-      (metadata, onSnap: (snap: DocumentSnapshot) => void) =>
-        onSnapshot(
-          ref,
-          { includeMetadataChanges: metadata },
-          (snap) => {
-            if (!confirmed || !snap.metadata.fromCache) onSnap(snap);
-          },
-          refused,
-        ),
-      confirmed,
-      (snap) => (snap.exists() ? map(snap) : empty),
-      (value) => {
-        setState({ value, resolved: true });
+    const unsubscribe = onSnapshot(
+      ref,
+      { includeMetadataChanges: confirmed },
+      (snap) => {
+        if (confirmed && snap.metadata.fromCache) return;
+        setState({ value: snap.exists() ? map(snap) : empty, resolved: true });
         forgetListener(key);
+      },
+      (e) => {
+        // A denial is an answer too: the caller may not read it, and telling
+        // them it is unavailable beats a spinner that never stops.
+        setState({ value: empty, resolved: true });
+        if (denialIsAnswer && e.code === 'permission-denied') {
+          // Marked, like a denial after sign-out: the e2e counts unmarked
+          // listener warnings and must not be blinded, nor fail on this one.
+          console.warn(`${label} listener`, e.code, '(withheld by the rules — expected)');
+          return;
+        }
+        reportListenerError(key, label, e, context);
       },
     );
     return () => {

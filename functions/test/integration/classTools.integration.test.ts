@@ -254,17 +254,6 @@ describe('deleting a class', () => {
     expect(Object.values(left?.names ?? {}).join(' ')).toContain('Hikam');
   });
 
-  // A large class loses its record first and its sessions in parts after; a
-  // register taken in between held the rest of the deletion up for good.
-  it('takes no register for a class whose record is already gone', async () => {
-    const { id } = await session();
-    await db().collection(COLLECTIONS.courses).doc(courseId).delete();
-    await expect(submitAttendance.run(await as(ADMIN, 'admin', { sessionId: id, attendance: { [AMINAH]: 'present' } }))).rejects.toThrow(
-      /has been deleted/,
-    );
-    expect(await get(COLLECTIONS.sessions, id)).toMatchObject({ attendanceSubmittedAt: null });
-  });
-
   it.each([
     ['a session with attendance', async () => {
       const { id } = await session();
@@ -332,15 +321,12 @@ describe('a class too large for one transaction', () => {
     expect((await db().collection(COLLECTIONS.cleanupTasks).get()).size).toBe(0);
   });
 
-  it('deletes through chunked cleanup and takes the class off every student', async () => {
+  it('will not delete one too big for one transaction, and changes nothing', async () => {
     const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Big' });
     await addRoster(id, 'Big', 105);
-    await deleteCourse.run(await as(ADMIN, 'admin', { courseId: id }));
-    expect(await get(COLLECTIONS.courses, id)).toBeUndefined();
-    expect((await db().collection(COLLECTIONS.enrollments).where('courseId', '==', id).get()).size).toBe(0);
-    const students = await db().collection(COLLECTIONS.students).get();
-    for (const doc of students.docs) expect((doc.data() as StudentDoc).classes[id]).toBeUndefined();
-    expect((await db().collection(COLLECTIONS.cleanupTasks).get()).size).toBe(0);
+    await expect(deleteCourse.run(await as(ADMIN, 'admin', { courseId: id }))).rejects.toThrow(/Remove its students first/);
+    expect(await get(COLLECTIONS.courses, id)).toBeDefined();
+    expect((await db().collection(COLLECTIONS.enrollments).where('courseId', '==', id).get()).size).toBe(105);
   });
 });
 
@@ -442,9 +428,8 @@ describe('a handout', () => {
       await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: 'toolshandout00000002', held: [] }),
     );
     await updateHandout.run(await as(ADMIN, 'admin', { handoutId: mine, title: 'Week 1', body: 'Theirs', ifUnchanged: { title: 'Week 1', body: 'One' } }));
-    await expect(
-      createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: mine, held: [] })),
-    ).rejects.toThrow(/changed/i);
+    // The replay is answered as done, and writes nothing over the edit.
+    expect((await createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: mine, held: [] }))).id).toBe(mine);
     expect((await get<HandoutDoc>(COLLECTIONS.handouts, mine))?.body).toBe('Theirs');
 
     const { id: archived } = await createHandout.run(
@@ -561,9 +546,6 @@ describe('an assignment save replayed after a lost answer', () => {
     expect((await createCoursework.run(req)).id).toBe(id);
     expect((await createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, id, held: [] }))).id).toBe(id);
     expect(await entries('createCoursework')).toHaveLength(1);
-    await expect(
-      createCoursework.run(await as(TEACHER, 'manager', { courseId, ...draftFields, title: 'Changed', id, held: [] })),
-    ).rejects.toThrow(/already/i);
   });
 
   it('a manager delete refused by work started at that moment destroys no open submission', async () => {
@@ -639,34 +621,6 @@ describe('cleanup tasks for class writes', () => {
     expect((await task.get()).exists).toBe(false);
   });
 
-  it('finishes a chunked class delete left for the sweep', async () => {
-    const { id } = await createCourseRecord(ADMIN, { cohortId, name: 'Gone' });
-    const late = 'tools-left-behind';
-    await db().collection(COLLECTIONS.students).doc(late).set({
-      displayName: late,
-      email: `${late}@example.com`,
-      role: 'student',
-      status: 'active',
-      createdAt: 1,
-      createdBy: ADMIN,
-      classes: { [id]: 'Gone' },
-    });
-    await db().collection(COLLECTIONS.enrollments).doc(enrollmentId(late, id)).set({
-      studentUid: late,
-      courseId: id,
-      cohortId,
-      active: true,
-      stretches: [{ from: 1, to: null }],
-      enrolledBy: ADMIN,
-    });
-    await db().collection(COLLECTIONS.courses).doc(id).delete();
-    const task = db().collection(COLLECTIONS.cleanupTasks).doc();
-    await task.set({ deleteCourse: { courseId: id } });
-    await sweepCleanupTasks();
-    expect((await get(COLLECTIONS.enrollments, enrollmentId(late, id)))).toBeUndefined();
-    expect((await get<StudentDoc>(COLLECTIONS.students, late))?.classes[id]).toBeUndefined();
-    expect((await task.get()).exists).toBe(false);
-  });
 });
 
 describe('a first sign-in', () => {

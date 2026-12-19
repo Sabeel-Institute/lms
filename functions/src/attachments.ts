@@ -802,21 +802,6 @@ export function reservedFormOf(d: Record<string, unknown>): ReservedForm | undef
 }
 
 /**
- * Whether an item already at the id a form reserved is that form's own save,
- * whose answer was lost, being sent again: the same person's, and the form
- * shows every file it has. Such a save is finished, not refused, or the form
- * could be neither saved nor left.
- */
-export function isSameForm(
-  item: Pick<HandoutDoc | CourseworkDoc, 'createdBy' | 'files' | 'courseId'>,
-  form: ReservedForm | undefined,
-  callerUid: string,
-  courseId: string,
-): boolean {
-  return item.createdBy === callerUid && item.courseId === courseId && !!form && Object.keys(item.files).every((id) => form.held.includes(id));
-}
-
-/**
  * The files a new item's form showed, to join it in the transaction that
  * saves it: only the caller's own, held for this item and this class. A read,
  * so it comes before the transaction's writes; `taken` is one of those.

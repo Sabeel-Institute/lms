@@ -28,7 +28,7 @@ import { writeItem } from './mediaWrite';
 import { own } from './own';
 import { reportError } from './sentry';
 import { letGo } from './attachments';
-import { finishCourseDelete, syncCourseNameToStudents } from './courses';
+import { syncCourseNameToStudents } from './courses';
 import { reconcileStudentCoursework } from './coursework';
 
 // ---------------------------------------------------------------- create --
@@ -521,15 +521,12 @@ export async function sweepCleanupTasks(): Promise<number> {
   for (const doc of tasks.docs) {
     const task = doc.data() as {
       recordingId?: unknown;
-      deleteCourse?: { courseId?: unknown };
       syncCourseName?: { courseId?: unknown };
       reconcileCoursework?: { courseId?: unknown; studentUid?: unknown };
     };
     try {
       if (typeof task.recordingId === 'string' && task.recordingId) {
         await clearRecordingDependents(task.recordingId);
-      } else if (typeof task.deleteCourse?.courseId === 'string') {
-        await finishCourseDelete(task.deleteCourse.courseId);
       } else if (typeof task.syncCourseName?.courseId === 'string') {
         await syncCourseNameToStudents(task.syncCourseName.courseId);
       } else if (

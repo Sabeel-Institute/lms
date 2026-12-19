@@ -9,7 +9,7 @@ import {
   type HandoutDoc,
 } from '@sabeel/shared';
 import { auditedCall } from './audited';
-import { adoptHeldFiles, isSameForm, letGo, reservedFormOf, type ReservedForm } from './attachments';
+import { adoptHeldFiles, letGo, reservedFormOf, type ReservedForm } from './attachments';
 import { requireCourseScope } from './guards';
 import { MEDIA_WRITE_SECRETS } from './mediaStore';
 import { PUSH_SECRETS } from './messaging';
@@ -66,16 +66,11 @@ async function createHandoutRecord(callerUid: string, courseId: string, fields: 
     if (!courseSnap.exists) throw new HttpsError('not-found', 'No such course.');
     const course = courseSnap.data() as CourseDoc;
     if (!course.effectiveActive) throw new HttpsError('failed-precondition', 'This course is archived.');
-    // POSTED ALREADY, BY THIS FORM: the answer to its first Post was lost.
-    // Only the same class and the same words are a replay; anything else is
-    // someone else's handout or an edit since, never overwritten unseen.
+    // POSTED ALREADY, by the person posting: the answer to their first Post
+    // was lost, and it is done. Anyone else's is refused.
     if (existing.exists) {
       const posted = existing.data() as HandoutDoc;
-      if (!isSameForm(posted, form, callerUid, courseId)) throw new HttpsError('already-exists', 'That handout is already posted.');
-      if (!fields.body && Object.keys(posted.files).length === 0) throw new HttpsError('invalid-argument', EMPTY);
-      if (posted.title !== fields.title || posted.body !== fields.body) {
-        throw new HttpsError('failed-precondition', 'This handout was changed while your Post was on its way. Open it again to see it.');
-      }
+      if (posted.createdBy !== callerUid || posted.courseId !== courseId) throw new HttpsError('already-exists', 'That handout is already posted.');
       return;
     }
     const held = await adoptHeldFiles(tx, { kind: 'handout', id: handout.id }, form, callerUid, courseId);
