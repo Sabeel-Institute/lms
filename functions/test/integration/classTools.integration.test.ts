@@ -434,7 +434,7 @@ describe('a handout', () => {
     // the person opens it and sees what students see.
     await expect(
       createHandout.run(await as(TEACHER, 'manager', { courseId, title: 'Week 1', body: 'One', id: mine, held: [] })),
-    ).rejects.toThrow(/changed/i);
+    ).rejects.toThrow(/other words/i);
     expect((await get<HandoutDoc>(COLLECTIONS.handouts, mine))?.body).toBe('Theirs');
 
     const { id: archived } = await createHandout.run(

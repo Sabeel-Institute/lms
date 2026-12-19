@@ -26,9 +26,9 @@ import { pickSheet } from '../sheetFile';
 import {
   checkStudentImport,
   importStudentsFor,
-  carryOver,
   importUnfinished,
   planImport,
+  retryResults,
   runImport,
   type ImportPlan,
   type NameChoice,
@@ -144,8 +144,8 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
    * ONE RUN, SHOWN AS IT GOES. Try again sends the whole list again into the
    * courses the run was for (one archived meanwhile is refused again, not
    * dropped): the server makes nobody twice and sends nobody a second email.
-   * Each row it answers keeps what the run before did for it (`carryOver`),
-   * and until it answers the run before stays on screen. A new import, after
+   * The run before stays on screen, and each row this one reaches is read
+   * with what the run before did for it (`retryResults`). A new import, after
    * Change the import, starts from nothing. Course names carry over too, for
    * a course archived since, which has left the form's list.
    */
@@ -156,7 +156,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
         ...progress?.names,
         ...Object.fromEntries(courses.options.filter((c) => courseIds.includes(c.id)).map((c) => [c.id, `${c.name} (${c.cohortName})`])),
       };
-      const before = new Map(retrying ? (results ?? []).map((r) => [r.email, r]) : []);
+      const before = retrying ? (results ?? []) : [];
       if (!retrying) setResults(null);
       let latest: ImportResult[] = [];
       setProgress({ done: 0, of: toSend.length, courseIds, names });
@@ -164,7 +164,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
         toSend,
         courseIds,
         (now) => {
-          latest = now.map((r) => carryOver(before.get(r.email), r));
+          latest = retryResults(before, now);
           setResults(latest);
           setProgress({ done: now.length, of: toSend.length, courseIds, names });
         },

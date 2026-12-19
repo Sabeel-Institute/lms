@@ -73,7 +73,7 @@ async function createHandoutRecord(callerUid: string, courseId: string, fields: 
       const posted = existing.data() as HandoutDoc;
       if (posted.createdBy !== callerUid || posted.courseId !== courseId) throw new HttpsError('already-exists', 'That handout is already posted.');
       if (posted.title !== fields.title || posted.body !== fields.body) {
-        throw new HttpsError('failed-precondition', 'This handout was changed while your Post was on its way. Open it again to see it.');
+        throw new HttpsError('failed-precondition', 'This handout is already posted, with other words. Open it to see what students see.');
       }
       return;
     }
