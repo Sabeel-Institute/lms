@@ -38,7 +38,7 @@ export function CoursePicker({ choice: { options, ids, lost, set } }: { choice: 
           </Pressable>
         );
       })}
-      {lost ? <Text style={styles.cohort}>A course you ticked is no longer running, so it has left the list.</Text> : null}
+      {lost ? <Text style={styles.cohort}>A course you ticked has left the list: it was archived, or you no longer teach it.</Text> : null}
       {joining.length > 0 ? (
         <View style={styles.chips}>
           {joining.map((c) => (

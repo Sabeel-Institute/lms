@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   MAX_IMPORT_ROWS,
   MAX_STUDENT_NAME,
@@ -67,6 +67,12 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
   const { active, run } = useOneAtATime();
   const courses = useCourseChoice(isAdmin, uid);
   const gone = useRef(false);
+  /**
+   * Every address any check of this import found without an account. A run
+   * whose answer was lost made some of them; checked again, by Change the
+   * import, they have accounts, and only this says they are the import's own.
+   */
+  const everFresh = useRef(new Set<string>());
   useEffect(() => {
     gone.current = false;
     return () => {
@@ -119,6 +125,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
       setResults(null);
       setProgress(null);
       setCourseNames({});
+      everFresh.current = new Set();
       courses.set([]);
       setFinished(false);
     });
@@ -156,7 +163,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
    * show a course's document id once the course has left the list, however
    * many runs or Change the import steps the results have passed through.
    */
-  const start = (courseIds: string[], retrying = false) =>
+  const start = (courseIds: string[]) =>
     act('import', async () => {
       if (!toSend) return;
       // Outcomes belong to the rows this import still lists: a row removed or
@@ -171,16 +178,17 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
         if (c) names[id] = `${c.name} (${c.cohortName})`;
       }
       setCourseNames(names);
-      const freshEmails = new Set((plan?.fresh ?? []).map((r) => cleanEmail(r.email)));
+      for (const r of plan?.fresh ?? []) everFresh.current.add(cleanEmail(r.email));
       let latest = before;
-      setProgress({ done: Math.min(before.length, toSend.length), of: toSend.length, courseIds });
+      // This run's progress: Try again sends every row again, and starts at none.
+      setProgress({ done: 0, of: toSend.length, courseIds });
       await runImport(
         toSend,
         courseIds,
         (now) => {
-          latest = mergeResults(before, retrying ? reconcileLostAnswer(now, before, freshEmails, courseIds) : now);
+          latest = mergeResults(before, results === null ? now : reconcileLostAnswer(now, before, everFresh.current, courseIds));
           setResults(latest);
-          setProgress({ done: Math.min(latest.length, toSend.length), of: toSend.length, courseIds });
+          setProgress({ done: now.length, of: toSend.length, courseIds });
         },
         () => gone.current,
       );
@@ -320,7 +328,7 @@ export function ImportStudentsScreen({ isAdmin, uid, onDone }: { isAdmin: boolea
             <Button testID="import-done" label="Done" onPress={onDone} />
           ) : (
             <>
-              <Button testID="import-resume" label="Try again" onPress={() => start(progress.courseIds, true)} />
+              <Button testID="import-resume" label="Try again" onPress={() => start(progress.courseIds)} />
               {/* What the server refused, a course archived meanwhile say, is
                   put right there; trying again would only be refused again. */}
               <Button testID="import-change" label="Change the import" variant="quiet" busy={active === 'check'} onPress={() => check(() => setProgress(null))} />
@@ -612,13 +620,31 @@ function Results({
     <>
       <SectionTitle>
         {running
-          ? `Importing: ${done} of ${of}`
+          ? `Importing ${students(of)}`
           : finished
             ? 'Imported'
             : done === of
               ? 'Stopped with rows to put right'
               : `Stopped at ${done} of ${of}`}
       </SectionTitle>
+      {/* WORKING, AND HOW FAR. Each student is an account, an email and an
+          enrolment, ten at a time, and ten take a while: a summary reading
+          "0 new accounts made" until the first ten were done looked like an
+          import that had done nothing. */}
+      {running ? (
+        <Card>
+          <View testID="import-working" style={styles.working}>
+            <ActivityIndicator color={t.accent.base} />
+            <Text style={[styles.words, styles.grow, styles.flush]}>
+              {`Making accounts, sending their emails and enrolling them: ${done} of ${of} done. Keep this page open until it finishes.`}
+            </Text>
+          </View>
+          <View style={styles.track}>
+            <View style={[styles.bar, { width: `${Math.round((100 * done) / Math.max(of, 1))}%` }]} />
+          </View>
+        </Card>
+      ) : null}
+      {results.length === 0 ? null : (
       <Card>
         <Text testID="import-created" style={styles.words}>{`${created} new ${created === 1 ? 'account' : 'accounts'} made.`}</Text>
         {renamed ? <Text style={styles.words}>{`${renamed} ${renamed === 1 ? 'name' : 'names'} changed.`}</Text> : null}
@@ -639,6 +665,7 @@ function Results({
           <Text key={r.email} style={[styles.words, styles.problem]}>{`${r.email}: ${r.problem}`}</Text>
         ))}
       </Card>
+      )}
     </>
   );
 }
@@ -658,6 +685,10 @@ const styles = StyleSheet.create({
   newName: { paddingVertical: spacing(2) },
   unused: { opacity: 0.5 },
   spaced: { paddingVertical: spacing(2) },
+  working: { flexDirection: 'row', alignItems: 'center', gap: spacing(3) },
+  flush: { marginBottom: 0 },
+  track: { height: 6, borderRadius: 3, backgroundColor: t.border.subtle, marginTop: spacing(3), overflow: 'hidden' },
+  bar: { height: 6, backgroundColor: t.accent.base },
   rename: { paddingTop: spacing(3) },
   course: { flexDirection: 'row', alignItems: 'center', gap: spacing(3), minHeight: 44 },
   tick: {
