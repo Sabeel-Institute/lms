@@ -185,33 +185,15 @@ export function versionCodeOf(version: string): number {
 /**
  * How many courses the staff work queue may span in one query, per role.
  *
- * TWO DIFFERENT CEILINGS, because the two roles pay different prices for the
- * same query. Firestore's `in` operator takes at most 30 values, which is the
- * whole of an ADMIN's constraint — their arm of the sessions and recordings
- * rules reads no documents. A MANAGER's arm resolves `get(courses/{id})` for
- * every course the query names, against a per-request cap on document-access
- * calls, so their ceiling is lower and has nothing to do with `in`.
- *
- * MEASURED ON THE LIVE PROJECT, 2026-10-14, and this is the one number in the
- * app that a green emulator suite cannot establish: a manager's `courseId in`
- * query (sessions, recordings, the audit log alike) is served naming 19
- * courses and refused naming 20 — refused even when only two of the twenty
- * hold any rows. The rules pay one `get()` per id IN THE LIST, not per course
- * in the result set, plus the staff record `isStaff()` reads, against a cap of
- * twenty per request. 10 leaves room under that. A list past the ceiling fails
- * closed for that manager: the landing screen's badge stuck at zero with a
- * denial per session in Sentry, or a student workbook refused outright — which
- * is why a read that must cover more courses sends them in parts of this size
+ * Firestore's `in` operator takes at most 30 values. A manager's ceiling is
+ * lower for a reason the rules no longer have: their read arm resolved
+ * `get(courses/{id})` for every course a query named, and on the live project
+ * (2026-10-14) such a query was served naming 19 courses and refused naming
+ * 20. Every staff read is now `isStaff()`, one document whatever the list,
+ * so 10 is only conservative; raising it to the admin's needs a measurement
+ * against a real project, which the emulator, enforcing no such cap, cannot
+ * give. A read that must cover more courses sends them in parts of this size
  * (`exportStudentWorkbook`).
- *
- * `rules.sessions.test.ts` sends exactly this query at exactly
- * `QUEUE_SCOPE.manager` and asserts it is served with every row returned, then
- * sends it at `QUEUE_SCOPE.admin` and asserts a manager is refused while an
- * admin is not. That pair BRACKETS the emulator's ceiling — which sits higher,
- * because the emulator does not enforce production's document-access limit — and
- * brackets it loosely. Treat it as a regression guard on the rule's shape, never
- * as a licence to raise this number: raising it needs a measurement against a
- * real project.
  */
 export const QUEUE_SCOPE = { admin: 30, manager: 10 } as const;
 

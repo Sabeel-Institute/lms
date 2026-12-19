@@ -136,9 +136,15 @@ Do not silently change any of these.
   to drift. Enforced **at minting**, precisely: a URL issued late on the last day
   works for its full twelve hours and nothing revokes it — inside the threat
   model, and written down at `SIGNED_URL_TTL_MS`.
-- **What every staff member sees of every student is their name, address,
-  classes now, first sign-in and account history**, never their progress
-  outside the reader's own classes. The first four are on `students/{uid}`:
+- **Every staff member reads every course, and everything in it**
+  (Faisal, 2026-12-15): sessions, attendance, recordings, listening, work,
+  grades, handouts, every student's progress. Changing a course is for its
+  own teachers (`managerUids`) and admins (`requireCourseScope`), with one
+  exception: any teacher may ADD a student to any running course
+  (`requireCourseAdd`), never remove one. A screen hides what the reader may
+  not change (`useMayEdit`); Today, reminders and notifications stay about a
+  teacher's own courses. A student's name, address, classes now and first
+  sign-in are on `students/{uid}`:
   `classes` is kept in the same transaction as each enrolment
   (`functions/src/currentClasses.ts`) and by a class's rename, so anything that
   writes an enrolment or a class's name goes through them. The history is
@@ -180,8 +186,9 @@ Do not silently change any of these.
   staff, and **only a student signs in with a password**: the blocking
   `beforeSignIn` (`functions/src/signUpGate.ts`) refuses a password sign-in
   to staff, admins and accounts with no role, and the screen reads it as a
-  wrong password. Password links go only to students. Managers are scoped
-  **class by class**; cohort assignment grants nothing.
+  wrong password. Password links go only to students. Which courses a
+  manager changes is decided **class by class**; cohort assignment grants
+  nothing.
 - **The phone apps never create an account, and must not learn how** (Android
   and iOS alike). Both
   stores require in-app account DELETION only if an app supports account

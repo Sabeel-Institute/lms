@@ -15,7 +15,7 @@ import {
   type StudentDoc,
   type UserStatus,
 } from '@sabeel/shared';
-import { requireAdmin, requireCourseScope, requireStaff } from './guards';
+import { requireAdmin, requireCourseAdd, requireStaff } from './guards';
 import { shutOutAccount } from './shutOut';
 import { sendLinkToUid } from './passwordLinks';
 import { reportError } from './sentry';
@@ -198,7 +198,7 @@ export const createStudent = auditedCall('createStudent', async (req, audit) => 
   // they do not run must fail with nothing written, not leave an orphan Auth
   // user behind.
   const callerUid = requireStaff(req);
-  for (const courseId of input.courseIds) await requireCourseScope(req, courseId);
+  for (const courseId of input.courseIds) await requireCourseAdd(req, courseId);
   const created = await createStudentAccount(callerUid, input, input.courseIds);
   // The set-password email, from the institute's address. A failed send
   // leaves the account as it is: staff resend from the student's page, and

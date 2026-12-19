@@ -185,8 +185,8 @@ describe('attendanceRecords: staff reads', () => {
     );
   });
 
-  it('does NOT let a manager read another course\'s marks', async () => {
-    await assertFails(
+  it('lets a manager read the marks of a class they do not run', async () => {
+    await assertSucceeds(
       getDoc(
         doc(
           mine().firestore(),
@@ -195,7 +195,7 @@ describe('attendanceRecords: staff reads', () => {
         ),
       ),
     );
-    await assertFails(
+    await assertSucceeds(
       getDocs(
         query(
           collection(theirs().firestore(), COLLECTIONS.attendanceRecords),
@@ -205,8 +205,8 @@ describe('attendanceRecords: staff reads', () => {
     );
   });
 
-  it('does NOT let a manager list unconstrained — the per-row course get would blow the cap', async () => {
-    await assertFails(getDocs(collection(mine().firestore(), COLLECTIONS.attendanceRecords)));
+  it('lets a manager list every class’s marks at once', async () => {
+    await assertSucceeds(getDocs(collection(mine().firestore(), COLLECTIONS.attendanceRecords)));
   });
 });
 

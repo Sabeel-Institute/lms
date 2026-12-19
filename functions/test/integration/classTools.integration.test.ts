@@ -20,7 +20,7 @@ import {
 import { createCohortRecord } from '../../src/cohorts';
 import { applyCourseUpdate, createCourseRecord, deleteCourse, editCourse } from '../../src/courses';
 import { createCoursework, createCourseworkRecord, deleteCourseworkRecord, postCourseworkRecord } from '../../src/coursework';
-import { applyEnrollmentActive, createEnrollmentRecord } from '../../src/enrollments';
+import { applyEnrollmentActive, createEnrollment, createEnrollmentRecord } from '../../src/enrollments';
 import { noteFirstSignIn, recordFirstSignIn } from '../../src/firstSignIn';
 import { createHandout, deleteHandout, updateHandout } from '../../src/handouts';
 import { finalizeAttachment, getAttachmentUrl, removeAttachment, startAttachmentUpload } from '../../src/attachments';
@@ -744,14 +744,16 @@ describe('importing students', () => {
     expect(await entries('renameStudent')).toHaveLength(1);
   });
 
-  it('a teacher adds a student to the classes they run, and makes nobody when one is not theirs', async () => {
+  it('a teacher adds a student to any running class, and makes nobody when one is archived and not theirs', async () => {
     const { id: theirs } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    const { id: shut } = await createCourseRecord(ADMIN, { cohortId, name: 'Finished' });
+    await applyCourseUpdate({ courseId: shut, archived: true });
     const add = async (courseIds: string[]) =>
       createStudent.run(await as(TEACHER, 'manager', { displayName: 'Fatima Ahmed', email: FRESH, courseIds }));
-    await expect(add([courseId, theirs])).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(add([courseId, shut])).rejects.toMatchObject({ code: 'permission-denied' });
     expect(await getAuth().getUserByEmail(FRESH).catch(() => null)).toBeNull();
-    await add([courseId]);
-    expect(await classesOf((await getAuth().getUserByEmail(FRESH)).uid)).toEqual({ [courseId]: 'Hikam' });
+    await add([courseId, theirs]);
+    expect(await classesOf((await getAuth().getUserByEmail(FRESH)).uid)).toEqual({ [courseId]: 'Hikam', [theirs]: 'Tafseer' });
   });
 
   it('keeps a name changed by someone else since the question was asked', async () => {
@@ -779,10 +781,28 @@ describe('importing students', () => {
     expect(await classesOf(thereUid)).toEqual({});
   });
 
-  it('makes nobody when one of the classes is not the caller’s', async () => {
+  it('adds nobody to another teacher’s class archived as the student is added', async () => {
+    const { id: theirs } = await createCourseRecord(ADMIN, { cohortId, name: 'Tafseer' });
+    const fdb = db();
+    const original = fdb.runTransaction.bind(fdb);
+    // Archived after the permission is read and before the enrolment is written.
+    vi.spyOn(fdb, 'runTransaction').mockImplementationOnce(async (fn, opts) => {
+      await applyCourseUpdate({ courseId: theirs, archived: true });
+      return original(fn, opts);
+    });
+    await expect(createEnrollment.run(await as(TEACHER, 'manager', { studentUid: AMINAH, courseId: theirs }))).rejects.toThrow(/archived/);
+    vi.restoreAllMocks();
+    expect(await get(COLLECTIONS.enrollments, enrollmentId(AMINAH, theirs))).toBeUndefined();
+  });
+
+  it('imports into another teacher’s running class, and makes nobody when one is archived and not the caller’s', async () => {
     const { id: theirs } = await createCourseRecord(ADMIN, { cohortId, name: 'Not yours' });
-    await expect(run([{ email: FRESH, name: 'Fatima Ahmed', renameFrom: null }], [courseId, theirs])).rejects.toThrow();
+    const { id: shut } = await createCourseRecord(ADMIN, { cohortId, name: 'Finished' });
+    await applyCourseUpdate({ courseId: shut, archived: true });
+    await expect(run([{ email: FRESH, name: 'Fatima Ahmed', renameFrom: null }], [courseId, shut])).rejects.toThrow(/archived/);
     expect(await getAuth().getUserByEmail(FRESH).catch(() => null)).toBeNull();
+    const [r] = await run([{ email: FRESH, name: 'Fatima Ahmed', renameFrom: null }], [courseId, theirs]);
+    expect(r).toMatchObject({ created: true, enrolled: [courseId, theirs] });
   });
 
   it('does not enrol into a class archived after the account is made, and says so on the row', async () => {

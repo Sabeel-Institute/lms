@@ -19,7 +19,7 @@ import {
 } from '@sabeel/shared';
 import { auditedCall, recordAudit } from './audited';
 import { enrol } from './enrollments';
-import { requireCourseScope, requireStaff } from './guards';
+import { requireCourseAdd, requireStaff } from './guards';
 import { sendLinkToUid } from './passwordLinks';
 import { reportedCall } from './reported';
 import { reportError } from './sentry';
@@ -228,8 +228,8 @@ export const importStudents = auditedCall(
   async (req, audit) => {
     const callerUid = requireStaff(req);
     const input = validateImport(req.data);
-    // A manager enrols only into classes they run, here as everywhere.
-    for (const courseId of input.courseIds) await requireCourseScope(req, courseId);
+    // Any teacher adds students to any running class (`requireCourseAdd`).
+    for (const courseId of input.courseIds) await requireCourseAdd(req, courseId);
     const results = await applyImport(req, callerUid, input);
     const tally = (n: number) => n || undefined;
     audit.detail = {

@@ -114,9 +114,8 @@ describe('Phase 5 staff ledger reads', () => {
        *
        * `listeningProgress` and `completions` declare `get` and `list` as
        * separate statements, and every staff assertion in this file was a
-       * `getDocs`. So the staff arm of `allow get` was covered only by the
-       * denial below: deleting `|| (resource != null &&
-       * staffManagesCourse(resource.data.courseId))` from it left this whole
+       * `getDocs`. So the staff arm of `allow get` was covered by nothing:
+       * deleting `|| (resource != null && isStaff())` from it left this whole
        * suite green while the ledger's per-row reads broke.
        */
       it('a manager reads a single row in their own class', async () => {
@@ -155,48 +154,41 @@ describe('Phase 5 staff ledger reads', () => {
         await assertFails(getDoc(doc(student().firestore(), name, `${OUTSIDER}_never`)));
       });
 
-      it('still refuses a manager a row that is not there', async () => {
-        // The null arm must not become a hole: no document means no courseId to
-        // check, so staff get nothing rather than everything.
+      /*
+       * A ROW THAT IS NOT THERE. The three id-bound collections keep their
+       * staff `get` arm to a row that exists; `completionEvents` has no null
+       * arm at all, so staff are told the row is absent.
+       */
+      it.runIf(idBound)('still refuses a manager a row that is not there', async () => {
         await assertFails(getDoc(doc(mgrMine().firestore(), name, `${STUDENT}_never`)));
       });
 
-      it('a manager cannot read another class’s row', async () => {
-        await assertFails(getDoc(doc(mgrTheirs().firestore(), name, `${STUDENT}_${REC}`)));
+      it.runIf(!idBound)('tells a manager a row is not there', async () => {
+        await assertSucceeds(getDoc(doc(mgrMine().firestore(), name, `${STUDENT}_never`)));
       });
 
-      it('a manager cannot list another class', async () => {
-        await assertFails(
+      it('a manager reads a row of a class they do not run', async () => {
+        await assertSucceeds(getDoc(doc(mgrTheirs().firestore(), name, `${STUDENT}_${REC}`)));
+      });
+
+      it('a manager lists a class they do not run', async () => {
+        await assertSucceeds(
           getDocs(query(collection(mgrMine().firestore(), name), where('courseId', '==', CLASS_THEIRS))),
         );
       });
 
-      // ---- The shape the app actually sends -------------------------------
-      //
-      // Everything above asserts the rule's INTENT with `courseId ==`, which is
-      // the shape the rules were written for. That is not the same as the shape
-      // the app sends, and the gap shipped: the recording ledger read
-      // `recordingId ==` alone, and every one of its four listeners was denied
-      // for every manager on every recording while this suite stayed green.
-      //
-      // Firestore evaluates a `list` rule against the QUERY's constraints, not
-      // only against the documents it would return. The staff arm here resolves
-      // get(/courses/$(resource.data.courseId)), so a query that does not pin
-      // courseId leaves that path unresolvable and is refused outright — even
-      // when it matches nothing. Hence the empty-result case below: it is not a
-      // curiosity, it is the case that makes the denial independent of data and
-      // therefore total.
-      it('a manager CANNOT list by recordingId alone — the rule needs courseId', async () => {
-        await assertFails(
-          getDocs(query(collection(mgrMine().firestore(), name), where('recordingId', '==', REC))),
-        );
+      it('a manager lists every class at once', async () => {
+        await assertSucceeds(getDocs(collection(mgrMine().firestore(), name)));
       });
 
-      it('…not even when the query matches nothing', async () => {
-        await assertFails(
-          getDocs(
-            query(collection(mgrMine().firestore(), name), where('recordingId', '==', 'noSuchRecording')),
-          ),
+      // ---- The shape the app actually sends -------------------------------
+      //
+      // The recording ledger reads `recordingId ==` alone. Every staff member
+      // reads every class's rows, so that query is served without the class,
+      // and so is the same query pinned to one class.
+      it('a manager lists one recording by recordingId alone', async () => {
+        await assertSucceeds(
+          getDocs(query(collection(mgrMine().firestore(), name), where('recordingId', '==', REC))),
         );
       });
 

@@ -131,7 +131,6 @@ async function courseData(course: CourseDoc & { id: string }, forStudent?: strin
 function context(
   dir: Pick<WorkbookContext, 'names'>,
   exportedBy: string,
-  scopeNote?: string,
 ): WorkbookContext {
   return {
     ...dir,
@@ -139,7 +138,6 @@ function context(
     today: todayInZone(INSTITUTE_TIMEZONE),
     exportedAt: Date.now(),
     exportedBy: dir.names.get(exportedBy) ?? exportedBy,
-    scopeNote,
   };
 }
 
@@ -151,12 +149,8 @@ export async function exportCourseWorkbook(course: CourseDoc & { id: string }, b
 }
 
 /**
- * The student workbook: every course the file may cover.
- *
- * An admin's covers every course the student is or was in; a manager's the
- * courses they run that the student is or was in, each asked first
- * (`enrolment`), so a course the student never joined costs one query rather
- * than the whole course's reads. The Summary's Scope line says which.
+ * The student workbook: every course the student is or was in, for any
+ * staff member.
  */
 export async function exportStudentWorkbook(
   student: StudentDoc & { uid: string },
@@ -164,22 +158,13 @@ export async function exportStudentWorkbook(
   isAdmin: boolean,
 ): Promise<void> {
   const dir = await directory();
-  let courses: (CourseDoc & { id: string })[];
-  if (isAdmin) {
-    const enrolled = await rows(
-      COLLECTIONS.enrollments,
-      query(collection(db, COLLECTIONS.enrollments), where('studentUid', '==', student.uid)),
-    );
-    const snaps = await Promise.all(enrolled.map((e) => getDoc(doc(db, COLLECTIONS.courses, e.courseId))));
-    courses = snaps.flatMap((s) => (s.exists() ? [{ id: s.id, ...read('courses', s) }] : []));
-  } else {
-    const managed = await rows(
-      COLLECTIONS.courses,
-      query(collection(db, COLLECTIONS.courses), where('managerUids', 'array-contains', byUid)),
-    );
-    const theirs = await Promise.all(managed.map(async (c) => ((await enrolment(student.uid, c.id)).length ? c : null)));
-    courses = theirs.filter((c): c is (typeof managed)[number] => c !== null);
-  }
+  // Every course they are in: every staff member reads every course.
+  const enrolled = await rows(
+    COLLECTIONS.enrollments,
+    query(collection(db, COLLECTIONS.enrollments), where('studentUid', '==', student.uid)),
+  );
+  const snaps = await Promise.all(enrolled.map((e) => getDoc(doc(db, COLLECTIONS.courses, e.courseId))));
+  const courses = snaps.flatMap((s) => (s.exists() ? [{ id: s.id, ...read('courses', s) }] : []));
   const data = (await Promise.all(courses.map((c) => courseData(c, student.uid)))).filter((d) =>
     d.enrollments.some((e) => e.studentUid === student.uid),
   );
@@ -190,11 +175,10 @@ export async function exportStudentWorkbook(
       query(collection(db, COLLECTIONS.auditLog), ...pin, where('targets.studentUid', '==', student.uid), orderBy('at', 'desc'), limit(AUDIT_PAGE)),
     );
   /*
-   * A MANAGER'S READ IS PINNED TO THEIR COURSES, A FEW AT A TIME. Production
-   * serves a manager's `courseId in` list only up to a ceiling (QUEUE_SCOPE),
-   * and a long-serving teacher's student is in more of their courses than
-   * that, archived ones included: one query naming them all was refused, and
-   * the export with it. Each part names at most QUEUE_SCOPE.manager courses.
+   * A MANAGER'S READ IS PINNED TO COURSES, A FEW AT A TIME. Their audit rule
+   * serves a class's entries and a student's account history, not every entry
+   * about a student, so an unpinned query is refused: they ask for the account
+   * history, then the student's courses in parts of QUEUE_SCOPE.manager.
    */
   const accountHistory = () =>
     rows(
@@ -224,7 +208,7 @@ export async function exportStudentWorkbook(
     return d ? `${d.course.name} (${d.cohortName})` : null;
   };
   const history = workbookHistory(audit.rows, courseLabel, student);
-  const ctx = context(dir, byUid, isAdmin ? undefined : 'the courses you manage');
+  const ctx = context(dir, byUid);
   await saveWorkbook(
     workbookFilename(`${student.displayName} — ${ctx.today}`),
     buildXlsx(

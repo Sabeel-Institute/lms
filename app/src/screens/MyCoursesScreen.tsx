@@ -1,14 +1,11 @@
 import { Collapsible, Empty, Grid, Notice, Screen } from '../components/ui';
 import { useListenerFailed } from '../liveQuery';
-import { useMyCoursesState, type CourseRow } from '../structure';
+import { useAllCoursesState, type CourseRow } from '../structure';
 import { CourseCard } from './CoursesScreen';
 
 /**
- * A manager's own courses.
- *
- * This is the query the manager arm of the courses rule exists to serve: it
- * carries `array-contains` on managerUids, which is what Firestore requires
- * before it will run a list whose rule depends on document data.
+ * A teacher's courses: their own first, then every other running course,
+ * which they read but do not change (`useMayEdit`), then the archived ones.
  */
 export function MyCoursesScreen({
   uid,
@@ -19,48 +16,47 @@ export function MyCoursesScreen({
 }) {
   /*
    * THE `State` VARIANT, so "none have arrived" is not rendered as "there are
-   * none". The `?? []` wrapper reads identically on a cold load and on an
-   * unassigned account — and this screen answers the second with "You are not
-   * assigned to any courses yet" and a notice about waiting for an
-   * administrator. Shown to a manager whose access
-   * was granted an hour ago, for the length of every load, that reads as their
-   * access being broken.
+   * none": a teacher whose access was granted an hour ago would otherwise read
+   * "You are not assigned to any courses yet" for the length of every load.
    */
-  const loaded = useMyCoursesState(uid);
+  const loaded = useAllCoursesState(true);
   const courses = loaded ?? [];
-  // A REFUSAL IS NOT A LOAD. `useLiveQuery` resets to `empty` on a listener
-  // error as well as before the first snapshot, so without this a denial would
-  // sit on "Checking your courses…" for ever — the trap `today.ts` documents.
-  // `Screen` shows the error banner itself; this only has to stop claiming to
-  // still be looking.
-  const failed = useListenerFailed(['myCourses']);
+  // A REFUSAL IS NOT A LOAD: `useLiveQuery` resets to `empty` on a listener
+  // error as well, and `Screen` shows the error banner itself.
+  const failed = useListenerFailed(['allCourses']);
   const checking = loaded === null && !failed;
-  // Archived courses at the bottom, closed, as on a cohort's page.
-  const current = courses.filter((c) => c.effectiveActive);
+  const mine = courses.filter((c) => c.effectiveActive && c.managerUids.includes(uid));
+  const others = courses.filter((c) => c.effectiveActive && !c.managerUids.includes(uid));
   const past = courses.filter((c) => !c.effectiveActive);
   return (
-    <Screen title="Your courses" width="list">
+    <Screen title="Courses" width="list">
       {checking ? (
         <Empty>Checking your courses…</Empty>
       ) : loaded === null ? (
         <Empty>Your courses could not be read. The message above says why.</Empty>
-      ) : courses.length === 0 ? (
+      ) : mine.length === 0 ? (
         <>
-          <Empty>You are not assigned to any courses yet.</Empty>
+          <Empty>You are not assigned to any running courses.</Empty>
           <Notice tone="info">
-            An administrator assigns courses. Once assigned, you can manage that course&apos;s
-            roster here.
+            An administrator assigns courses. You can open every course below, and add students to any that is running.
           </Notice>
         </>
-      ) : current.length === 0 ? (
-        <Empty>All your courses are archived.</Empty>
       ) : (
         <Grid min={330}>
-          {current.map((c) => (
+          {mine.map((c) => (
             <CourseCard key={c.id} cls={c} onOpen={onOpen} />
           ))}
         </Grid>
       )}
+      {others.length > 0 ? (
+        <Collapsible testID="courses-others" title="Other courses" count={others.length}>
+          <Grid min={330} rows>
+            {others.map((c) => (
+              <CourseCard key={c.id} cls={c} onOpen={onOpen} />
+            ))}
+          </Grid>
+        </Collapsible>
+      ) : null}
       {past.length > 0 ? (
         <Collapsible testID="courses-archived" title="Archived" count={past.length}>
           <Grid min={330} rows>

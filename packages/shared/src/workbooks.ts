@@ -123,8 +123,6 @@ export interface WorkbookContext {
   today: string;
   exportedAt: number;
   exportedBy: string;
-  /** What the file covers, when it is less than everything: "the courses you manage". */
-  scopeNote?: string;
 }
 
 // -------------------------------------------------------------- outcomes --
@@ -471,7 +469,6 @@ export function courseWorkbook(data: CourseData, ctx: WorkbookContext): Workbook
       [text('Work to grade', 'bold'), text(String(allWork.toGrade))],
       [text('Average grade (returned, in points)', 'bold'), text(averageText(allWork.average))],
       [text('Exported', 'bold'), text(`${stampInZone(ctx.timeZone, ctx.exportedAt)} · by ${ctx.exportedBy}`)],
-      ...(ctx.scopeNote ? [[text('Scope', 'bold'), text(ctx.scopeNote)]] : []),
     ],
   };
 
@@ -831,7 +828,6 @@ export function studentWorkbook(input: StudentWorkbookInput, ctx: WorkbookContex
           `${work.expected} assigned · ${work.returned} returned · ${work.toGrade + work.toReturn} with the teacher · ${work.notInYet} not in yet · ${work.pastDue} past due · ${work.missed} missed · average grade ${averageText(work.average)}`,
         ),
       ],
-      [text('Scope', 'bold'), text(ctx.scopeNote ?? 'every course')],
       [text('Exported', 'bold'), text(`${stampInZone(ctx.timeZone, ctx.exportedAt)} · by ${ctx.exportedBy}`)],
     ],
   };

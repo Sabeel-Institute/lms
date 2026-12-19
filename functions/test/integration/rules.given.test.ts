@@ -25,7 +25,7 @@ import { seedStaffRecords, seedStudentRecords } from './staffRecords';
  * open and listen to, and my listening reaches my teacher; it never counts as
  * work I owe, and once it is taken back, or I leave the class, or the
  * recording is withdrawn, it is closed to me". And in a teacher's: "only the
- * server writes these, and only the class's staff and the student read them".
+ * server writes these, and only staff and the student read them".
  *
  * Its date is not the rules' business: the deadline is enforced at the audio
  * (`getPlaybackUrl`), as it is for the excused, so nothing here varies a date.
@@ -198,17 +198,17 @@ describe('givenRecordings: who reads them', () => {
     await assertFails(getDocs(collection(student(), COLLECTIONS.givenRecordings)));
   });
 
-  it("lets the class's staff list the class's, and nobody else's", async () => {
+  it("lets every staff member read every class's, the class's own or not", async () => {
     const byClass = (db: ReturnType<typeof admin>, courseId: string) =>
       getDocs(query(collection(db, COLLECTIONS.givenRecordings), where('courseId', '==', courseId), where('recordingId', '==', GIVEN)));
     await assertSucceeds(byClass(mine(), CLASS));
     await assertSucceeds(byClass(admin(), CLASS));
     await assertSucceeds(getDocs(query(collection(mine(), COLLECTIONS.givenRecordings), where('courseId', '==', CLASS))));
     await assertSucceeds(getDoc(mineRef(mine())));
-    await assertFails(byClass(theirs(), CLASS));
-    await assertFails(getDoc(mineRef(theirs())));
-    // A manager's query must name one class: unconstrained, it spans classes they do not manage.
-    await assertFails(getDocs(collection(mine(), COLLECTIONS.givenRecordings)));
+    await assertSucceeds(byClass(theirs(), CLASS));
+    await assertSucceeds(getDoc(mineRef(theirs())));
+    // Unconstrained, across every class.
+    await assertSucceeds(getDocs(collection(mine(), COLLECTIONS.givenRecordings)));
   });
 
   it('takes no client write from anyone', async () => {

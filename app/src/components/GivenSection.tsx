@@ -22,6 +22,7 @@ import type { SessionRow } from '../sessions';
 import type { RecordingRow } from '../recordings';
 import type { StudentRow } from '../students';
 import { getTheme, spacing } from '../theme';
+import { useMayEdit } from '../courseAccess';
 
 const t = getTheme();
 
@@ -33,6 +34,7 @@ const t = getTheme();
  * below, a tick only selects); each row's pencil opens its own sheet, to move
  * the date or take it back. Every decision is the shared one the server
  * makes (`giveRefusal`), so Save is offered only when it would be taken.
+ * Staff who do not teach the class see who has it, and change nothing.
  */
 export function GivenSection({
   recording,
@@ -55,6 +57,7 @@ export function GivenSection({
   roster: EnrollmentRow[] | null;
   students: StudentRow[] | null;
 }) {
+  const mayEdit = useMayEdit(cls);
   const [adding, setAdding] = useState(false);
   /** The row whose sheet is open, and what it showed when it opened: frozen then. */
   const [editing, setEditing] = useState<{ uid: string; expect: GivenExpectation } | null>(null);
@@ -105,11 +108,11 @@ export function GivenSection({
     <View style={styles.section}>
       <View style={styles.head}>
         <SectionTitle>{`Given to (${rows.length})`}</SectionTitle>
-        {blocked ? null : (
+        {blocked || !mayEdit ? null : (
           <IconButton testID="given-add" icon="add" bare label="Give this recording to a student" onPress={() => setAdding(true)} />
         )}
       </View>
-      {blocked ? <Text style={styles.hint}>{blocked}</Text> : null}
+      {blocked && mayEdit ? <Text style={styles.hint}>{blocked}</Text> : null}
       {rows.length === 0 ? (
         <Empty>Not given to anyone.</Empty>
       ) : (
@@ -130,7 +133,7 @@ export function GivenSection({
                   recordingStatus: recording.status,
                   today,
                 })}
-                onEdit={() => setEditing({ uid: g.studentUid, expect: { givenAt: g.givenAt, openUntil: g.openUntil } })}
+                onEdit={mayEdit ? () => setEditing({ uid: g.studentUid, expect: { givenAt: g.givenAt, openUntil: g.openUntil } }) : null}
               />
             );
           })}
@@ -178,14 +181,16 @@ export function GivenSection({
   );
 }
 
-function GivenRowCard({ name, status, onEdit }: { name: string; status: string; onEdit: () => void }) {
+function GivenRowCard({ name, status, onEdit }: { name: string; status: string; onEdit: (() => void) | null }) {
   return (
     <View testID={`given-row-${name}`} style={[styles.row, useGridCell()]}>
       <View style={styles.rowText}>
         <Text style={styles.name}>{name}</Text>
         <Text style={styles.sub}>{status}</Text>
       </View>
-      <IconButton testID={`given-edit-${name}`} icon="edit" bare label={`Change the date or take it back from ${name}`} onPress={onEdit} />
+      {onEdit ? (
+        <IconButton testID={`given-edit-${name}`} icon="edit" bare label={`Change the date or take it back from ${name}`} onPress={onEdit} />
+      ) : null}
     </View>
   );
 }

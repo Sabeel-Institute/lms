@@ -5,11 +5,12 @@ import { Attachments } from '../components/Attachments';
 import { Card, Empty, IconButton, Screen } from '../components/ui';
 import type { HandoutRow } from '../handouts';
 import type { CourseRow } from '../structure';
+import { useMayEdit } from '../courseAccess';
 import { spacing } from '../theme';
 
 /**
  * One handout, to read: the same page for the class's students and its
- * teachers, who have a pencil on it. An archived class's are closed to its
+ * teachers, the class's own with a pencil on it. An archived class's are closed to its
  * students; the server withholds them too.
  */
 export function HandoutScreen({
@@ -24,6 +25,7 @@ export function HandoutScreen({
   /** Staff only. */
   onEdit?: () => void;
 }) {
+  const mayEdit = useMayEdit(cls);
   const subtitle = `Posted ${unbreakableDate(todayInZone(INSTITUTE_TIMEZONE, handout.createdAt))}`;
   if (!onEdit && !cls.effectiveActive) {
     return (
@@ -45,7 +47,7 @@ export function HandoutScreen({
       parent={{ label: cls.name, testID: 'up-to-course-from-handout', onPress: onOpenCourse }}
       width="read"
       actions={
-        onEdit && cls.effectiveActive ? <IconButton testID="handout-edit" icon="edit" label="Edit this handout" bare onPress={onEdit} /> : undefined
+        onEdit && mayEdit && cls.effectiveActive ? <IconButton testID="handout-edit" icon="edit" label="Edit this handout" bare onPress={onEdit} /> : undefined
       }
     >
       <Card>

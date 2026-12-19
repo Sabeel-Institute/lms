@@ -20,6 +20,8 @@ const NO_SESSIONS: SessionRow[] = [];
 import { getTheme, spacing } from '../theme';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
+import { useMayEdit } from '../courseAccess';
+import type { CourseRow } from '../structure';
 
 const t = getTheme();
 
@@ -124,16 +126,16 @@ function AddSession({ courseId }: { courseId: string }) {
  * the recording; whoever was excused is then granted it automatically.
  */
 export function SessionsScreen({
-  courseId,
-  courseName,
+  cls,
   onOpenCourse,
   onOpenSession,
 }: {
-  courseId: string;
-  courseName: string;
+  cls: CourseRow;
   onOpenCourse: () => void;
   onOpenSession: (session: SessionRow) => void;
 }) {
+  const courseId = cls.id;
+  const mayEdit = useMayEdit(cls);
   const sessionsState = useCourseSessionsState(courseId);
   const sessions = sessionsState ?? NO_SESSIONS;
 
@@ -142,17 +144,23 @@ export function SessionsScreen({
       /* No title: the header above already says "Sessions", and the parent link
          carries the course. A pushed screen repeating its own header is a line
          of chrome that tells the reader nothing. */
-      parent={{ label: courseName, testID: 'up-to-course-from-sessions', onPress: onOpenCourse }}
+      parent={{ label: cls.name, testID: 'up-to-course-from-sessions', onPress: onOpenCourse }}
       width="list"
       actions={
-        <AddAction testID="sessions-add" label="Add a session" title="Add a session">
-          <AddSession courseId={courseId} />
-        </AddAction>
+        mayEdit ? (
+          <AddAction testID="sessions-add" label="Add a session" title="Add a session">
+            <AddSession courseId={courseId} />
+          </AddAction>
+        ) : undefined
       }
     >
       {sessions.length === 0 ? (
         <Empty>
-          {sessionsState === null ? 'Checking the sessions…' : 'No sessions yet. Add one for each class meeting.'}
+          {sessionsState === null
+            ? 'Checking the sessions…'
+            : mayEdit
+              ? 'No sessions yet. Add one for each class meeting.'
+              : 'No sessions yet.'}
         </Empty>
       ) : (
         <Grid min={330} rows>

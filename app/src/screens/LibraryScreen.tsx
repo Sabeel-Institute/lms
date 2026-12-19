@@ -14,19 +14,17 @@ import {
   Grid,
   IconButton,
   Screen,
-  SectionTitle,
   StatusChip,
   statusWord,
   useGridCell,
 } from '../components/ui';
 import { Select } from '../components/Select';
-import { useAllRecordingsState, useCourseRecordingsState, type RecordingRow } from '../recordings';
+import { useAllRecordingsState, type RecordingRow } from '../recordings';
 import { useListenerFailed } from '../liveQuery';
 import {
   useAllCoursesState,
   useCohortName,
   useCohorts,
-  useMyCoursesState,
   type CourseRow,
 } from '../structure';
 import {
@@ -62,54 +60,27 @@ const STATUSES: { value: StatusFilter; label: string }[] = (
 });
 
 /**
- * The cross-cohort recording library with status counts (deferred from Phase 3).
- * Admin sees a flat list of everything; a manager sees a section per course they
- * run (the rules forbid an unconstrained recordings list to a manager).
+ * The cross-cohort recording library with status counts: every recording of
+ * every course, for every staff member, narrowed by cohort, course and status.
  */
 export function LibraryScreen({
-  uid,
-  isAdmin,
   onPlay,
   onOpenProgress,
 }: {
-  uid: string;
-  isAdmin: boolean;
   onPlay: (recording: RecordingRow, cls: CourseRow) => void;
   onOpenProgress: (recording: RecordingRow, cls: CourseRow) => void;
 }) {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [scope, setScope] = useState<LibraryScope>(WHOLE_LIBRARY);
-  // The `State` variant: before the first snapshot "you are not assigned to any
-  // courses" is not the answer, it is the absence of one — and it reads to a
-  // manager as their access having been revoked.
-  const myCoursesLoaded = useMyCoursesState(isAdmin ? null : uid);
-  const myCourses = myCoursesLoaded ?? NO_COURSES;
-  // A refusal is not a load — see `MyCoursesScreen`.
-  const myCoursesFailed = useListenerFailed(['myCourses']);
-  // Real course rows so the admin's flat list can show which course each
-  // recording is in, and the ledger it opens shows the course NAME — not the
-  // raw id (which is what a placeholder `{ name: courseId }` row leaked into
-  // the ledger subtitle). Held here rather than in `AdminLibrary` because the
-  // course dropdown is built from the same rows.
-  const allCourses = useAllCoursesState(isAdmin);
+  // Real course rows so the flat list can show which course each recording
+  // is in, and the ledger it opens shows the course NAME, not the raw id.
+  // Every staff member reads every course's recordings (`firestore.rules`).
+  const allCourses = useAllCoursesState(true);
   // A course name alone is ambiguous across cohorts; this library spans them.
   const cohortNameOf = useCohortName();
   const cohorts = useCohorts(true);
 
-  /*
-   * THE SAME TWO DROPDOWNS FOR BOTH ROLES, built from the courses each can see.
-   * A manager's cohort list is therefore the cohorts their own courses are in,
-   * and nothing else — every other cohort would filter to an empty page.
-   */
-  const courses = isAdmin ? (allCourses ?? NO_COURSES) : myCourses;
-  // A manager's sections, narrowed. The dropdowns only ever offer courses they
-  // run, so this is normally non-empty — but a course can be taken off them
-  // while it is chosen, and then the page has to say so itself, because there
-  // is no section left to say it.
-  const mySections = useMemo(
-    () => myCourses.filter((cls) => inScope({ cohortId: cls.cohortId, courseId: cls.id }, scope)),
-    [myCourses, scope],
-  );
+  const courses = allCourses ?? NO_COURSES;
   const cohortChoices = useMemo(() => cohortOptions(cohorts, courses), [cohorts, courses]);
   const courseChoices = useMemo(
     () => courseOptions(courses, scope.cohortId, cohortNameOf),
@@ -163,37 +134,14 @@ export function LibraryScreen({
         </View>
       </View>
 
-      {isAdmin ? (
-        <AdminLibrary
-          status={status}
-          scope={scope}
-          courses={allCourses}
-          cohortNameOf={cohortNameOf}
-          onPlay={onPlay}
-          onOpenProgress={onOpenProgress}
-        />
-      ) : myCoursesLoaded === null ? (
-        <Empty>
-          {myCoursesFailed
-            ? 'Your courses could not be read. The message above says why.'
-            : 'Checking your courses…'}
-        </Empty>
-      ) : myCourses.length === 0 ? (
-        <Empty>You are not assigned to any courses.</Empty>
-      ) : mySections.length === 0 ? (
-        <Empty>No recordings match these filters.</Empty>
-      ) : (
-        mySections.map((cls) => (
-          <CourseSection
-            key={cls.id}
-            cls={cls}
-            cohortName={cohortNameOf(cls.cohortId)}
-            status={status}
-            onPlay={onPlay}
-            onOpenProgress={onOpenProgress}
-          />
-        ))
-      )}
+      <AdminLibrary
+        status={status}
+        scope={scope}
+        courses={allCourses}
+        cohortNameOf={cohortNameOf}
+        onPlay={onPlay}
+        onOpenProgress={onOpenProgress}
+      />
     </Screen>
   );
 }
@@ -260,46 +208,6 @@ function AdminLibrary({
               />
             );
           })}
-        </Grid>
-      )}
-    </>
-  );
-}
-
-function CourseSection({
-  cls,
-  cohortName,
-  status,
-  onPlay,
-  onOpenProgress,
-}: {
-  cls: CourseRow;
-  cohortName: string;
-  status: StatusFilter;
-  onPlay: (r: RecordingRow, c: CourseRow) => void;
-  onOpenProgress: (r: RecordingRow, c: CourseRow) => void;
-}) {
-  const recordingsState = useCourseRecordingsState(cls.id);
-  const recordings = recordingsState ?? NO_RECORDINGS;
-  const filtered = status === 'all' ? recordings : recordings.filter((r) => r.status === status);
-  return (
-    <>
-      <SectionTitle>{cohortName ? `${cls.name} · ${cohortName}` : cls.name}</SectionTitle>
-      {recordingsState === null ? null : <Counts recordings={recordings} />}
-      {recordingsState === null ? (
-        <Empty>Loading…</Empty>
-      ) : filtered.length === 0 ? (
-        <Empty>No recordings match these filters.</Empty>
-      ) : (
-        <Grid min={330} rows>
-          {filtered.map((r) => (
-            <RecordingLine
-              key={r.id}
-              r={r}
-              onPlay={() => onPlay(r, cls)}
-              onOpenProgress={() => onOpenProgress(r, cls)}
-            />
-          ))}
         </Grid>
       )}
     </>

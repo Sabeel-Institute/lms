@@ -8,6 +8,7 @@ import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
 import { editCourse, type CourseRow } from '../structure';
 import { getTheme, spacing } from '../theme';
+import { useMayEdit } from '../courseAccess';
 
 const t = getTheme();
 
@@ -35,8 +36,12 @@ export function JoinClassButton({ cls }: { cls: CourseRow }) {
   );
 }
 
-/** The same button for the people who run the class, with the link's pencil and copy beside it; with none set, the way to add one. */
+/**
+ * The same button for staff, with the link's copy beside it; for the people
+ * who run the class, its pencil too, and with none set, the way to add one.
+ */
 export function JoinClassSettings({ cls }: { cls: CourseRow }) {
+  const mayEdit = useMayEdit(cls);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +49,7 @@ export function JoinClassSettings({ cls }: { cls: CourseRow }) {
   const { active, run } = useOneAtATime();
   if (!cls.effectiveActive) return null;
   const url = cls.joinUrl ?? '';
+  if (!url && !mayEdit) return null;
   const trimmed = draft.trim();
   const problem = trimmed ? joinLinkProblem(trimmed) : null;
   const edit = () => {
@@ -80,12 +86,14 @@ export function JoinClassSettings({ cls }: { cls: CourseRow }) {
                 try {
                   setCopied(await copyText(url));
                 } catch {
-                  setCopied('That did not work. Open the pencil to select the link.');
+                  setCopied(mayEdit ? 'That did not work. Open the pencil to select the link.' : 'That did not work.');
                 }
               })
             }
           />
-          <IconButton testID="join-link-edit" icon="edit" label="Edit the join link" bare onPress={edit} />
+          {mayEdit ? (
+            <IconButton testID="join-link-edit" icon="edit" label="Edit the join link" bare onPress={edit} />
+          ) : null}
         </View>
       ) : (
         <Button testID="join-link-add" label="Add a Join class link" variant="quiet" hug onPress={edit} />

@@ -38,6 +38,7 @@ import { inFilter, rowLine, staffRows, type WorkFilter } from '../courseworkRows
 import { useWorkFilter } from '../courseworkFilter';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
+import { useMayEdit } from '../courseAccess';
 import { getTheme, spacing } from '../theme';
 
 const t = getTheme();
@@ -63,6 +64,9 @@ export function CourseworkDetailScreen({
   /** Open one student's work; with no student, the first still to grade. */
   onGrade: (studentUid: string, order: string[]) => void;
 }) {
+  // Staff who do not teach the course read every student's work and grade;
+  // editing, grading and returning are its own staff's.
+  const mayEdit = useMayEdit(cls);
   // This assignment's work and grades only, not the course's every one: a
   // term's worth was read and re-sorted to show one assignment's page.
   const subsAll = useAssignmentSubmissionsState(cls.id, cw.id);
@@ -129,18 +133,22 @@ export function CourseworkDetailScreen({
         .filter(Boolean)
         .join(' · ')}
       width="list"
-      actions={<IconButton testID="coursework-edit" icon="edit" bare label="Edit assignment" onPress={onEdit} />}
+      actions={
+        mayEdit ? <IconButton testID="coursework-edit" icon="edit" bare label="Edit assignment" onPress={onEdit} /> : undefined
+      }
     >
       {/* No status chip: a draft says so in the notice below, and "posted" on
           every posted assignment said nothing. */}
-      {toGrade.length > 0 ? (
+      {mayEdit && toGrade.length > 0 ? (
         <View style={styles.head}>
           <Button testID="coursework-grade" label="Grade" hug onPress={() => onGrade(toGrade[0], toGrade)} />
         </View>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {cw.status === 'draft' ? (
-        <Notice tone="info">Not posted. No student can see it until you post it from Edit.</Notice>
+        <Notice tone="info">
+          {mayEdit ? 'Not posted. No student can see it until you post it from Edit.' : 'Not posted. No student can see it yet.'}
+        </Notice>
       ) : null}
 
       <View style={styles.tabs}>
@@ -212,7 +220,7 @@ export function CourseworkDetailScreen({
               ))}
             </RowList>
           ) : null}
-          {toReturn.length > 0 ? (
+          {mayEdit && toReturn.length > 0 ? (
             <View style={styles.returnAll}>
               {/*
                 ASKED ONCE MORE. A return cannot be taken back — each student

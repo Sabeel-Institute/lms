@@ -45,6 +45,7 @@ import { getTheme, spacing } from '../theme';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
 import { exportCourseWorkbook } from '../workbookData';
+import { useMayEdit } from '../courseAccess';
 
 const t = getTheme();
 const NO_ROSTER: EnrollmentRow[] = [];
@@ -86,6 +87,10 @@ export function CourseDetailScreen({
   // The `State` variants: `null` until each listener answers, so the roster's
   // and the picker's empty sentences are answers, not placeholders.
   const rosterState = useRosterState(cls.id);
+  // A teacher who does not teach this course reads all of it and may add a
+  // student to it while it runs; everything else here is its own staff's.
+  const mayEdit = useMayEdit(cls);
+  const mayAdd = mayEdit || cls.effectiveActive;
   const roster = rosterState ?? NO_ROSTER;
   const studentsState = useStudentsState(true);
   const students = studentsState ?? NO_STUDENTS;
@@ -267,14 +272,23 @@ export function CourseDetailScreen({
       status={cls.effectiveActive ? 'active' : 'inactive'}
       width="list"
       actions={
-        <RenameAction
-          name={cls.name}
-          label="Rename course"
-          testID="course-rename"
-          onSave={(name) => editCourse({ courseId: cls.id, name })}
-        />
+        mayEdit ? (
+          <RenameAction
+            name={cls.name}
+            label="Rename course"
+            testID="course-rename"
+            onSave={(name) => editCourse({ courseId: cls.id, name })}
+          />
+        ) : undefined
       }
     >
+      {mayEdit ? null : (
+        <Text testID="course-view-only" style={styles.viewOnly}>
+          {cls.effectiveActive
+            ? "View only: you don't teach this course. You can add students to it."
+            : "View only: you don't teach this course."}
+        </Text>
+      )}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {!cls.effectiveActive ? (
         <Notice tone="info">
@@ -345,12 +359,14 @@ export function CourseDetailScreen({
 
       <SectionTitle
         action={
-          <IconButton
-            testID="roster-add"
-            icon="person-add"
-            label="Add a student to this course"
-            onPress={() => setPickerOpen(true)}
-          />
+          mayAdd ? (
+            <IconButton
+              testID="roster-add"
+              icon="person-add"
+              label="Add a student to this course"
+              onPress={() => setPickerOpen(true)}
+            />
+          ) : undefined
         }
       >
         Roster{rosterState === null ? '' : ` (${enrolled.length})`}
@@ -420,21 +436,23 @@ export function CourseDetailScreen({
                   onPress={() => onOpenStudent(r.studentUid)}
                   actionsPinned
                   actions={
-                    /* A GREY ×, no tile. Removing someone from a course keeps
-                       their listening history and can be undone — the
-                       confirmation says so in as many words — and the
-                       destructive register is this app's mark for permanent
-                       deletion. A tinted control on every row made the loudest
-                       thing on the page the one action nobody came here to
-                       take. The CONFIRM is still danger-red, which is where the
-                       weight belongs. */
-                    <IconButton
-                      testID={`roster-remove-${s?.email ?? r.studentUid}`}
-                      icon="close"
-                      bare
-                      label={`Remove ${who} from this course`}
-                      onPress={() => setConfirmRemove(r.id)}
-                    />
+                    mayEdit ? (
+                      /* A GREY ×, no tile. Removing someone from a course keeps
+                         their listening history and can be undone — the
+                         confirmation says so in as many words — and the
+                         destructive register is this app's mark for permanent
+                         deletion. A tinted control on every row made the loudest
+                         thing on the page the one action nobody came here to
+                         take. The CONFIRM is still danger-red, which is where the
+                         weight belongs. */
+                      <IconButton
+                        testID={`roster-remove-${s?.email ?? r.studentUid}`}
+                        icon="close"
+                        bare
+                        label={`Remove ${who} from this course`}
+                        onPress={() => setConfirmRemove(r.id)}
+                      />
+                    ) : undefined
                   }
                 />
               );
@@ -498,8 +516,8 @@ export function CourseDetailScreen({
           <Card>
             <Text style={styles.managerLede}>
               Ticked staff manage this course: they get its attendance reminders, and its work to
-              grade on Today. A manager can open only the courses they manage; admins can open
-              every course.
+              grade on Today, and they and admins change it. Every teacher can read every course and
+              add students to it.
             </Text>
             {managerChoices.map((s) => {
               const on = cls.managerUids.includes(s.uid);
@@ -631,6 +649,7 @@ function ConfirmRow({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '600', color: t.text.primary },
   hint: { fontSize: 13, color: t.text.secondary },
+  viewOnly: { fontSize: 13, color: t.text.secondary, marginBottom: spacing(3) },
   settingsHint: { fontSize: 13, color: t.text.secondary, marginTop: spacing(2) },
   managerLede: { fontSize: 13, color: t.text.secondary, marginBottom: spacing(2), lineHeight: 19 },
   pickRowBusy: { opacity: 0.6 },

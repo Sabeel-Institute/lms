@@ -31,7 +31,7 @@ import {
 } from '@sabeel/shared';
 import { auditedCall } from './audited';
 import { reportedCall } from './reported';
-import { requireCourseScope, requireMember, requireStudent } from './guards';
+import { requireCourseScope, requireMember, requireStaff, requireStudent } from './guards';
 import { reportError } from './sentry';
 import { MEDIA_READ_SECRETS, MEDIA_WRITE_SECRETS, deleteObject, head, signGet, signPut } from './mediaStore';
 import { UnreadableMedia, judgeProbe, objectTokenizer, probeObject } from './mediaProbe';
@@ -737,8 +737,9 @@ export const getAttachmentUrl = reportedCall(async (req) => {
   if (item.kind === 'handout') {
     const handout = snap.data() as HandoutDoc | undefined;
     if (!handout) throw new HttpsError('not-found', 'No such handout.');
+    // Every teacher reads every class's files (`firestore.rules`, /courses).
     if (isStudentCaller(req)) await assertReadsHandouts(requireStudent(req), handout.courseId);
-    else await requireCourseScope(req, handout.courseId);
+    else requireStaff(req);
     file = own(handout.files, fileId);
     return linkTo(file);
   }
@@ -751,7 +752,7 @@ export const getAttachmentUrl = reportedCall(async (req) => {
     else if (studentUid === uid) file = findWorkFile(sub, (await draftRef(uid, cwId).get()).data() as DraftDoc | undefined, fileId);
     else throw new HttpsError('permission-denied', 'That is not your work.');
   } else {
-    await requireCourseScope(req, cw.courseId);
+    requireStaff(req);
     if (studentUid === null) file = own(cw.files, fileId);
     else file = findWorkFile((await subRef(studentUid, cwId).get()).data() as SubmissionDoc | undefined, undefined, fileId);
   }

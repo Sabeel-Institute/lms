@@ -168,8 +168,8 @@ describe('getPlaybackUrl', () => {
     expect(await denialOf(await req(MANAGER, 'manager'))).toBeNull();
   });
 
-  it('refuses a manager who does not run the class', async () => {
-    expect(await denialOf(await req('manager-elsewhere', 'manager'))).toMatch(/not assigned to that class/i);
+  it('plays for a teacher who does not teach the class: every teacher reads every class', async () => {
+    expect(await denialOf(await req('manager-elsewhere', 'manager'))).toBeNull();
   });
 
   it('refuses an unauthenticated call', async () => {

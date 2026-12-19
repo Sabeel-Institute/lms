@@ -77,6 +77,7 @@ import { GradeScreen } from "./src/screens/GradeScreen";
 import { useCourseworkState, useSubmissionState } from "./src/coursework";
 import { PlayerScreen } from "./src/screens/PlayerScreen";
 import { MyCoursesScreen } from "./src/screens/MyCoursesScreen";
+import { EditGate, StaffAccess } from "./src/courseAccess";
 import { TokensScreen } from "./src/screens/TokensScreen";
 import { CrashScreen } from "./src/screens/CrashScreen";
 import { USE_EMULATORS } from "./src/env";
@@ -304,6 +305,7 @@ export default function App() {
       const isStudent = role === "student";
       content = (
         <Shell role={role} uid={user.uid} email={email} isAdmin={isAdmin}>
+          <StaffAccess uid={isStudent ? "" : user.uid} isAdmin={isAdmin}>
           <Navigator linking={isStudent ? STUDENT_LINKING : STAFF_LINKING}>
             <Stack.Navigator
               screenOptions={{
@@ -520,7 +522,7 @@ export default function App() {
                     name="Library"
                     options={screenOptions("Library", "Library")}
                   >
-                    {() => <Library uid={user.uid} isAdmin={isAdmin} />}
+                    {() => <Library />}
                   </Stack.Screen>
                   <Stack.Screen
                     name="ZoomImport"
@@ -606,6 +608,7 @@ export default function App() {
               </Stack.Screen>
             </Stack.Navigator>
           </Navigator>
+          </StaffAccess>
         </Shell>
       );
     }
@@ -1111,8 +1114,7 @@ function Sessions() {
   return (
     <SessionsScreen
       key={courseId}
-      courseId={courseId}
-      courseName={cls.value.name}
+      cls={cls.value}
       onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
       onOpenSession={(session) =>
         navigation.navigate("SessionDetail", {
@@ -1195,26 +1197,28 @@ function CourseworkEdit({ isAdmin }: { isAdmin: boolean }) {
   if (!cls.value) return resolve(cls, "course");
   if (courseworkId && !cw.value) return resolve(cw, "assignment");
   return (
-    <CourseworkEditScreen
-      key={courseworkId ?? "new"}
-      cls={cls.value}
-      existing={cw.value}
-      isAdmin={isAdmin}
-      onSaved={(id) =>
-        // A new one becomes the assignment it now is; an edit goes back to it —
-        // or, opened from a link or a reload with nothing under it, to its page.
-        courseworkId && navigation.canGoBack()
-          ? navigation.goBack()
-          : navigation.dispatch(
-              StackActions.replace("CourseworkDetail", {
-                courseId,
-                courseworkId: id,
-              }),
-            )
-      }
-      onDeleted={() => up(navigation, "Coursework", { courseId })}
-      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
-    />
+    <EditGate cls={cls.value}>
+      <CourseworkEditScreen
+        key={courseworkId ?? "new"}
+        cls={cls.value}
+        existing={cw.value}
+        isAdmin={isAdmin}
+        onSaved={(id) =>
+          // A new one becomes the assignment it now is; an edit goes back to it —
+          // or, opened from a link or a reload with nothing under it, to its page.
+          courseworkId && navigation.canGoBack()
+            ? navigation.goBack()
+            : navigation.dispatch(
+                StackActions.replace("CourseworkDetail", {
+                  courseId,
+                  courseworkId: id,
+                }),
+              )
+        }
+        onDeleted={() => up(navigation, "Coursework", { courseId })}
+        onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      />
+    </EditGate>
   );
 }
 
@@ -1270,20 +1274,22 @@ function HandoutEdit() {
   if (!cls.value) return resolve(cls, "course");
   if (handoutId && !handout.value) return resolve(handout, "handout");
   return (
-    <HandoutEditScreen
-      key={handoutId ?? "new"}
-      cls={cls.value}
-      existing={handout.value}
-      onSaved={(id) =>
-        handoutId && navigation.canGoBack()
-          ? navigation.goBack()
-          : navigation.dispatch(
-              StackActions.replace("HandoutDetail", { courseId, handoutId: id }),
-            )
-      }
-      onDeleted={() => up(navigation, "Handouts", { courseId })}
-      onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
-    />
+    <EditGate cls={cls.value}>
+      <HandoutEditScreen
+        key={handoutId ?? "new"}
+        cls={cls.value}
+        existing={handout.value}
+        onSaved={(id) =>
+          handoutId && navigation.canGoBack()
+            ? navigation.goBack()
+            : navigation.dispatch(
+                StackActions.replace("HandoutDetail", { courseId, handoutId: id }),
+              )
+        }
+        onDeleted={() => up(navigation, "Handouts", { courseId })}
+        onOpenCourse={() => up(navigation, "CourseDetail", { courseId })}
+      />
+    </EditGate>
   );
 }
 
@@ -1614,32 +1620,32 @@ function ZoomImport() {
   const course = cls.value;
   if (gate || !sessionDoc || !course) return gate;
   return (
-    <ZoomImportScreen
-      key={sessionId}
-      session={sessionDoc}
-      cls={course}
-      // After importing into this session, return to it (the draft is now there).
-      onImported={() =>
-        navigation.navigate("SessionDetail", {
-          sessionId,
-          courseId: sessionDoc.courseId,
-        })
-      }
-      // A recording the institute already holds. No due date: staff have none of
-      // their own, and this one belongs to somebody else's session anyway.
-      onOpenImported={(recordingId) =>
-        navigation.navigate("Player", { recordingId, dueDate: null })
-      }
-    />
+    <EditGate cls={course}>
+      <ZoomImportScreen
+        key={sessionId}
+        session={sessionDoc}
+        cls={course}
+        // After importing into this session, return to it (the draft is now there).
+        onImported={() =>
+          navigation.navigate("SessionDetail", {
+            sessionId,
+            courseId: sessionDoc.courseId,
+          })
+        }
+        // A recording the institute already holds. No due date: staff have none of
+        // their own, and this one belongs to somebody else's session anyway.
+        onOpenImported={(recordingId) =>
+          navigation.navigate("Player", { recordingId, dueDate: null })
+        }
+      />
+    </EditGate>
   );
 }
 
-function Library({ uid, isAdmin }: { uid: string; isAdmin: boolean }) {
+function Library() {
   const navigation = useNavigation<Nav>();
   return (
     <LibraryScreen
-      uid={uid}
-      isAdmin={isAdmin}
       // The ledger route takes the recording id alone and resolves the session
       // itself, so the library no longer has to fetch one just to navigate.
       onOpenProgress={(recording) =>

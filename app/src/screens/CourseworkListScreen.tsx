@@ -11,6 +11,7 @@ import {
 import { Empty, Grid, IconButton, Screen, SectionTitle, useGridCell } from '../components/ui';
 import { useCourseCourseworkState, useCourseTalliesState, type CourseworkRow } from '../coursework';
 import { useRosterState, type CourseRow } from '../structure';
+import { useMayEdit } from '../courseAccess';
 import { gradingText } from './courseworkWords';
 import { getTheme, spacing } from '../theme';
 
@@ -50,6 +51,7 @@ export function CourseworkListScreen({
   onNew: () => void;
   onOpen: (cw: CourseworkRow) => void;
 }) {
+  const mayEdit = useMayEdit(cls);
   const state = useCourseCourseworkState(cls.id);
   const roster = useRosterState(cls.id);
   const figures = useCourseworkFigures(cls);
@@ -66,15 +68,18 @@ export function CourseworkListScreen({
       subtitle={enrolled === undefined ? undefined : `${enrolled} ${enrolled === 1 ? 'student' : 'students'}`}
       parent={{ label: cls.name, testID: 'up-to-course-from-coursework', onPress: onOpenCourse }}
       width="list"
-      // A plus, as every list adds; only while the course is running.
+      // A plus, as every list adds; only while the course is running, and only
+      // for its own staff.
       actions={
-        cls.effectiveActive ? <IconButton testID="coursework-new" icon="add" label="New assignment" onPress={onNew} /> : undefined
+        mayEdit && cls.effectiveActive ? <IconButton testID="coursework-new" icon="add" label="New assignment" onPress={onNew} /> : undefined
       }
     >
       {state === null ? (
         <Empty>Checking this course’s assignments…</Empty>
       ) : all.length === 0 ? (
-        <Empty>No assignments yet. A new one goes to everyone in the class when you post it.</Empty>
+        <Empty>
+          {mayEdit ? 'No assignments yet. A new one goes to everyone in the class when you post it.' : 'No assignments yet.'}
+        </Empty>
       ) : (
         <>
           {drafts.length > 0 ? (

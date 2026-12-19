@@ -53,7 +53,8 @@ function stateText(item: MediaItem): string {
  * parity. Every action is offered only where the server would allow it, so a
  * control here never exists just to fail: `canRemove` carries who may remove
  * what, and hiding is offered on every ready file because it is reversible
- * and changes no file.
+ * and changes no file. With no `onEdit` the list is view only: the files play
+ * and nothing moves, hides or goes.
  */
 export function MediaList({
   recording: r,
@@ -69,7 +70,8 @@ export function MediaList({
   /** Whether this file may be removed, as the server decides it. */
   canRemove: (item: MediaItem) => boolean;
   onPlay: (itemId: string) => void;
-  onEdit: (edit: MediaEdit) => void;
+  /** Null for staff who may not change the recording. */
+  onEdit: ((edit: MediaEdit) => void) | null;
   onRemove: (itemId: string) => void;
 }) {
   const parts = mediaParts(Object.values(r.media));
@@ -93,7 +95,7 @@ export function MediaList({
                   .filter(Boolean)
                   .join(' · ')}
               </Text>
-              {index > 0 ? (
+              {onEdit && index > 0 ? (
                 <IconButton
                   testID={`media-up-${part}`}
                   icon="arrow-upward"
@@ -103,7 +105,7 @@ export function MediaList({
                   onPress={() => onEdit({ op: 'moveUp', part })}
                 />
               ) : null}
-              {index < parts.length - 1 ? (
+              {onEdit && index < parts.length - 1 ? (
                 <IconButton
                   testID={`media-down-${part}`}
                   icon="arrow-downward"
@@ -131,12 +133,16 @@ export function MediaList({
       {versions.length > 1 ? (
         <View style={styles.part}>
           <Text style={styles.partTitle}>Students start on</Text>
-          <Chips<MediaVersion>
-            value={r.defaultVersion}
-            testIdPrefix="media-default"
-            options={versions.map((v) => ({ value: v, label: VERSION_LABELS[v] }))}
-            onChange={(version) => onEdit({ op: 'defaultVersion', version })}
-          />
+          {onEdit ? (
+            <Chips<MediaVersion>
+              value={r.defaultVersion}
+              testIdPrefix="media-default"
+              options={versions.map((v) => ({ value: v, label: VERSION_LABELS[v] }))}
+              onChange={(version) => onEdit({ op: 'defaultVersion', version })}
+            />
+          ) : (
+            <Text style={styles.name}>{VERSION_LABELS[r.defaultVersion]}</Text>
+          )}
         </View>
       ) : null}
     </View>
@@ -156,7 +162,7 @@ function FileRow({
   disabled: boolean;
   removable: boolean;
   onPlay: () => void;
-  onEdit: (edit: MediaEdit) => void;
+  onEdit: ((edit: MediaEdit) => void) | null;
   onRemove: () => void;
 }) {
   const label = itemLabel(item);
@@ -190,7 +196,7 @@ function FileRow({
       ) : (
         <View style={styles.face}>{face}</View>
       )}
-      {ready ? (
+      {ready && onEdit ? (
         <IconButton
           testID={`media-${item.hidden ? 'show' : 'hide'}-${item.id}`}
           icon={item.hidden ? 'visibility' : 'visibility-off'}

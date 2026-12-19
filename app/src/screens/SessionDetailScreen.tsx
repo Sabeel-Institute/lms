@@ -59,6 +59,7 @@ import { useWide } from '../useWidth';
 import { getTheme, spacing } from '../theme';
 import { errorText } from '../errors';
 import { attendancePayload, registerMark } from '../attendanceRegister';
+import { useMayEdit } from '../courseAccess';
 
 const t = getTheme();
 const NO_ROSTER: EnrollmentRow[] = [];
@@ -102,6 +103,10 @@ export function SessionDetailScreen({
   const recordingState = useRecordingState(session?.recordingId ?? null);
   const recording = recordingState.value;
   const [editing, setEditing] = useState(false);
+  // Staff who do not teach the course read the session and play its
+  // recording; the register, the recording's state and its files are its
+  // own staff's to change.
+  const mayEdit = useMayEdit(cls);
 
   // Deleting a session leaves you standing on it, and a URL can point at one
   // that is already gone — so say which of the two this is rather than showing
@@ -129,7 +134,7 @@ export function SessionDetailScreen({
       // fits the reading column with room for the longest name in the institute.
       width="read"
       actions={
-        editing ? undefined : (
+        editing || !mayEdit ? undefined : (
           <IconButton testID="session-edit" icon="edit" bare label="Edit session" onPress={() => setEditing(true)} />
         )
       }
@@ -143,11 +148,12 @@ export function SessionDetailScreen({
           <Text style={styles.notes}>{session.notes}</Text>
         </Card>
       ) : null}
-      <AttendanceSection session={session} recording={recordingState} cls={cls} />
+      <AttendanceSection session={session} recording={recordingState} cls={cls} mayEdit={mayEdit} />
       <RecordingSection
         session={session}
         recording={recording}
         cls={cls}
+        mayEdit={mayEdit}
         checking={!recording && session.recordingId !== null && !recordingState.resolved}
         isAdmin={isAdmin}
         onOpenLedger={onOpenLedger}
@@ -290,10 +296,13 @@ function AttendanceSection({
   session,
   recording: recordingState,
   cls,
+  mayEdit,
 }: {
   session: SessionRow;
   recording: { value: RecordingRow | null; resolved: boolean };
   cls: CourseRow;
+  /** False: the submitted register is shown, and nothing marks or clears it. */
+  mayEdit: boolean;
 }) {
   const recording = recordingState.value;
   const wide = useWide();
@@ -398,6 +407,17 @@ function AttendanceSection({
   };
   const title = recording?.title ?? 'the recording';
   const taken = Object.keys(session.attendance).length;
+  const submitted = session.attendanceSubmittedAt !== null;
+  const nameRow = (uid: string) => (
+    <View style={[styles.rosterName, wide ? styles.rosterNameWide : null]}>
+      <Text style={styles.rosterNameText}>{nameByUid.get(uid) ?? uid}</Text>
+      {statusOf(uid) === null ? (
+        <Text style={styles.rosterHint} testID={`att-${nameByUid.get(uid) ?? uid}-unmarked`}>
+          Joined after this session — not marked
+        </Text>
+      ) : null}
+    </View>
+  );
 
   return (
     <>
@@ -411,7 +431,11 @@ function AttendanceSection({
         <Text style={styles.meta}>
           {!listed
             ? 'Checking the roster…'
-            : activeUids.length === 0
+            : !mayEdit
+              ? submitted
+                ? 'Submitted. The students excused must play the recording.'
+                : 'Attendance has not been taken yet.'
+              : activeUids.length === 0
               ? 'Enrol students in this course first — attendance is taken from its roster.'
               : session.attendanceSubmittedAt
               ? 'Submitted. The students you excused must play the recording. To let anyone else play it, give it to them from its Progress page.'
@@ -419,6 +443,23 @@ function AttendanceSection({
         </Text>
         {!listed ? null : activeUids.length === 0 ? (
           <Empty>No students enrolled in this course yet.</Empty>
+        ) : !mayEdit ? (
+          // The register as it was submitted, a word per student.
+          submitted ? (
+            activeUids.map((uid) => {
+              const mark = statusOf(uid);
+              return (
+                <View key={uid} style={[styles.rosterRow, wide ? styles.rosterRowWide : null]}>
+                  {nameRow(uid)}
+                  {mark ? (
+                    <Text testID={`att-${nameByUid.get(uid) ?? uid}-mark`} style={styles.meta}>
+                      {STATUS_LABEL[mark]}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })
+          ) : null
         ) : (
           <>
             {/*
@@ -460,14 +501,7 @@ function AttendanceSection({
                   wide ? styles.rosterRowWide : null,
                 ]}
               >
-                <View style={[styles.rosterName, wide ? styles.rosterNameWide : null]}>
-                  <Text style={styles.rosterNameText}>{nameByUid.get(uid) ?? uid}</Text>
-                  {statusOf(uid) === null ? (
-                    <Text style={styles.rosterHint} testID={`att-${nameByUid.get(uid) ?? uid}-unmarked`}>
-                      Joined after this session — not marked
-                    </Text>
-                  ) : null}
-                </View>
+                {nameRow(uid)}
                 <View style={[styles.segment, wide ? styles.segmentWide : null]}>
                   {STATUSES.map((s) => {
                     const on = statusOf(uid) === s;
@@ -509,6 +543,7 @@ function AttendanceSection({
             there is a recording: the marks then decide who may play it. */}
         <ConfirmDanger
           enabled={
+            mayEdit &&
             session.attendanceSubmittedAt !== null &&
             !session.recordingId &&
             confirm === null &&
@@ -547,6 +582,7 @@ function RecordingSection({
   session,
   recording,
   cls,
+  mayEdit,
   checking,
   isAdmin,
   onOpenLedger,
@@ -556,6 +592,8 @@ function RecordingSection({
   session: SessionRow;
   recording: RecordingRow | null;
   cls: CourseRow;
+  /** False: the recording plays and nothing changes it. */
+  mayEdit: boolean;
   /** The session has a recording, and it has not answered yet. */
   checking: boolean;
   isAdmin: boolean;
@@ -625,18 +663,22 @@ function RecordingSection({
                 This class was not recorded, so no recording is expected. Its attendance is
                 still needed.
               </Text>
-              <Button
-                testID="session-recorded-after-all"
-                label="It was recorded after all"
-                variant="secondary"
-                busy={busy === 'notRecorded'}
-                onPress={() =>
-                  run('notRecorded', () =>
-                    updateSession({ sessionId: session.id, notRecorded: false }),
-                  )
-                }
-              />
+              {mayEdit ? (
+                <Button
+                  testID="session-recorded-after-all"
+                  label="It was recorded after all"
+                  variant="secondary"
+                  busy={busy === 'notRecorded'}
+                  onPress={() =>
+                    run('notRecorded', () =>
+                      updateSession({ sessionId: session.id, notRecorded: false }),
+                    )
+                  }
+                />
+              ) : null}
             </>
+          ) : !mayEdit ? (
+            <Text style={styles.meta}>No recording yet.</Text>
           ) : (
             <>
               <Text style={styles.meta}>No recording yet.</Text>
@@ -690,6 +732,7 @@ function RecordingSection({
             recording={recording}
             session={session}
             cls={cls}
+            mayEdit={mayEdit}
             isAdmin={isAdmin}
             busy={busy}
             uploading={uploading}
@@ -711,6 +754,7 @@ function RecordingCard({
   recording: r,
   session,
   cls,
+  mayEdit,
   isAdmin,
   busy,
   uploading,
@@ -725,6 +769,7 @@ function RecordingCard({
   recording: RecordingRow;
   session: SessionRow;
   cls: CourseRow;
+  mayEdit: boolean;
   isAdmin: boolean;
   busy: string | null;
   uploading: boolean;
@@ -753,7 +798,9 @@ function RecordingCard({
    * session's Listen by date forward first.
    */
   const deadlinePassed = isOverdue(session.dueDate, todayInZone(INSTITUTE_TIMEZONE));
-  const moves = allowedTransitions(r.status).filter((to) => to !== 'needsAttention');
+  // None for staff who may not change it: no Publish, no ⋮, no notes on why
+  // publishing waits.
+  const moves = mayEdit ? allowedTransitions(r.status).filter((to) => to !== 'needsAttention') : [];
   const items = Object.values(r.media);
   const playable = startingItem(r.media, r.defaultVersion);
   const arriving = items.some((i) => i.status === 'uploading' || i.status === 'copying');
@@ -768,7 +815,7 @@ function RecordingCard({
   const canRemoveReady = r.status !== 'published' && (isAdmin || !hasLedger(r));
   // A file students never saw — still arriving, or failed — can go in any
   // state: that is cancelling an upload or clearing a failed import.
-  const canRemove = (item: MediaItem) => item.status !== 'ready' || canRemoveReady;
+  const canRemove = (item: MediaItem) => mayEdit && (item.status !== 'ready' || canRemoveReady);
   // Removing a file DELETES it from the media bucket — it is gone, and a Zoom
   // import has to be re-imported while an upload needs the original again.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -793,7 +840,7 @@ function RecordingCard({
   const totalBytes = items.reduce((n, i) => n + (i.sizeBytes ?? 0), 0);
   // Never for a live recording — the server refuses it too (unpublish or
   // archive first), so offering it would only produce an error.
-  const canDelete = r.status !== 'published' && (isAdmin || canDiscard);
+  const canDelete = mayEdit && r.status !== 'published' && (isAdmin || canDiscard);
   // The moves that take it out of students' hands, or back to work on: the
   // ⋮'s. Publish stays a button, the one move that is the point of the card.
   const otherMoves = moves.filter((to) => to !== 'published');
@@ -915,7 +962,9 @@ function RecordingCard({
 
       {needsMedia ? (
         <Notice tone="info">
-          {failedZoom
+          {!mayEdit
+            ? 'Nothing on this recording can be played yet.'
+            : failedZoom
             ? 'Nothing on this recording can be played yet. Retry the Zoom import, or remove the failed file and upload the class instead.'
             : 'Nothing on this recording can be played yet. Upload the file, or import it from Zoom.'}
         </Notice>
@@ -926,7 +975,7 @@ function RecordingCard({
       {/* A PLAYABLE FILE BESIDE A FAILED ONE still needs attention, and there
           is no Publish here to explain it: an upload made beside a failed
           import left the card with no word of what was in the way. */}
-      {r.status === 'needsAttention' && playable && blockers.includes('failed') ? (
+      {mayEdit && r.status === 'needsAttention' && playable && blockers.includes('failed') ? (
         <Notice tone="info">Retry or remove the failed file to publish.</Notice>
       ) : null}
 
@@ -993,13 +1042,15 @@ function RecordingCard({
             arrived. */}
         <SectionTitle
           action={
-            <IconButton
-              testID="recording-add"
-              icon="add"
-              label="Add files to this recording"
-              disabled={choosing || uploading}
-              onPress={() => setAdding(true)}
-            />
+            mayEdit ? (
+              <IconButton
+                testID="recording-add"
+                icon="add"
+                label="Add files to this recording"
+                disabled={choosing || uploading}
+                onPress={() => setAdding(true)}
+              />
+            ) : undefined
           }
         >
           Files
@@ -1023,11 +1074,11 @@ function RecordingCard({
           disabled={uploading || busy !== null}
           canRemove={canRemove}
           onPlay={(itemId) => onPlay(r, session, itemId)}
-          onEdit={(edit) => onRun(`edit-${r.id}`, () => editRecordingMedia({ recordingId: r.id, ...edit }))}
+          onEdit={mayEdit ? (edit) => onRun(`edit-${r.id}`, () => editRecordingMedia({ recordingId: r.id, ...edit })) : null}
           onRemove={setConfirmRemove}
         />
         {uploadPanel}
-        {failedZoom ? (
+        {failedZoom && mayEdit ? (
           <Button
             testID="recording-retry-import"
             label="Retry import"

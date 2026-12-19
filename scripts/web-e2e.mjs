@@ -2508,10 +2508,10 @@ await tap(mgr, 'students-add');
 await mgr.getByTestId('enrol-in-Hikam Foundations').waitFor({ timeout: 20000 });
 await tap(mgr, 'enrol-in-Hikam Foundations');
 await patchField('courses', importHikam, 'effectiveActive', false, 'booleanValue');
-await sawText(mgr, 'A course you ticked has left the list: it was archived, or you no longer teach it.');
+await sawText(mgr, 'A course you ticked has left the list: it was archived.');
 check(
   'a course archived under an open add form says it has left the list, even when it was the only one',
-  await showsText(mgr, 'A course you ticked has left the list: it was archived, or you no longer teach it.'),
+  await showsText(mgr, 'A course you ticked has left the list: it was archived.'),
 );
 await patchField('courses', importHikam, 'effectiveActive', true, 'booleanValue');
 await mgr.getByText('Cancel', { exact: true }).filter({ visible: true }).first().click();
@@ -3715,22 +3715,20 @@ await until(
   (status) => status === 'active',
 );
 
-// The MANAGER's view of the same page is a DIFFERENT query shape, and the one
-// that can fail closed: they may not query a student's enrollments across
-// courses, so the screen walks the courses they manage and asks about one course
-// at a time. A denial here is an empty section, not an error — so assert the
-// course actually appears.
+// The MANAGER's view of the same page reads every course the student is in,
+// as an admin's does. A denial here is an empty section, not an error — so
+// assert the course actually appears.
 await goHome(mgr, 0);
 await tap(mgr, 'tab-people');
 await tap(mgr, 'student-open-fatima@example.com');
 const mgrStudent = await until(
   async () => (await bodyText(mgr)).toLowerCase(),
-  (text) => text.includes('fatima ahmed') && text.includes('courses you manage') && text.includes('hikam foundations'),
+  (text) => text.includes('fatima ahmed') && text.includes('hikam foundations'),
 );
 check('a manager can open a student page', mgrStudent.includes('fatima ahmed'));
 check(
-  'it is scoped to the courses they manage, and says so',
-  mgrStudent.includes('courses you manage') && mgrStudent.includes('hikam foundations'),
+  'it lists the courses the student is in',
+  mgrStudent.includes('hikam foundations'),
 );
 await shot(mgr, '20c-student-page-manager');
 // COUNTED WITH THE MENU OPEN: closed, both are unmounted, and "no disable
@@ -3747,16 +3745,8 @@ check(
 );
 await closeSheet(mgr);
 
-// A student in NONE of the manager's courses. Each row owns its own enrollment
-// read and renders nothing when it does not match, so without an explicit empty
-// state the heading stood over a blank space. Needs a student with no enrolment
-// at all — one merely REMOVED from a course keeps an inactive enrolment row.
-//
-// This is also the ONLY place the app asks about an enrollment that does not
-// exist, and the outcome check below is not enough on its own: a refused read
-// and a genuine "not enrolled" both leave the row unrendered, so the empty state
-// appeared either way while every non-matching course fired a permission denial
-// into the banner and into Sentry. Assert the absence of the banner too.
+// A student in no course at all: the page says so, and a refused read would
+// leave the same empty section, so assert the absence of the banner too.
 await goHome(admin, 0);
 await tap(admin, 'tab-people');
 await tap(admin, 'students-add');
@@ -3771,11 +3761,11 @@ await tap(mgr, 'student-open-zayd@example.com');
 await mgr.waitForTimeout(3500);
 const mgrNoMatch = (await bodyText(mgr)).toLowerCase();
 check(
-  'a student in none of their courses says so, rather than showing a bare heading',
-  mgrNoMatch.includes('is not in any of the courses you manage'),
+  'a student in no course says so, rather than showing a bare heading',
+  mgrNoMatch.includes('not enrolled in any course yet'),
 );
 check(
-  'and answers it without a permission denial — an absent enrollment is asked as a query, never a get',
+  'and answers it without a permission denial',
   !mgrNoMatch.includes('live data error'),
 );
 // Nor may they send this student a password link: not in a course of theirs,
@@ -4833,12 +4823,9 @@ check(
 );
 check('…without a single refused read', !mgrHistory.includes('Live data error'));
 
-// The manager's student workbook is the one export whose reads are NOT the
-// admin's: a course list by managerUids, the student's enrolment asked course
-// by course, and audit rows pinned to those courses. A refusal anywhere means
-// no file. The manager also runs Arabic I here, which Fatima is not in: an
-// enrolment fetched there by id is a document that does not exist, which the
-// rules refuse, and that is how the export failed for nearly every manager.
+// The manager's student workbook reads what an admin's does but for the audit
+// rows, which are pinned to the student's courses. A refusal anywhere means no
+// file. The manager also runs Arabic I here, which Fatima is not in.
 const arabicDoc = (await readCollection('courses')).find((d) => d.fields.name.stringValue === 'Arabic I');
 const arabicId = arabicDoc.name.split('/').pop();
 const arabicManagers = arabicDoc.fields.managerUids?.arrayValue?.values ?? [];
@@ -4852,15 +4839,34 @@ const mgrBook = await readDownload(mgr, 'student-export-workbook').catch((e) => 
 await patchField('courses', arabicId, 'managerUids', { values: arabicManagers }, 'arrayValue');
 const mgrSummary = tabOf(mgrBook, 'Summary');
 check(
-  'a manager can export the student, and the file says which courses it covers',
-  !!mgrSummary && mgrSummary.rows.some((r) => r[0] === 'Scope' && r[1] === 'the courses you manage'),
-  mgrSummary ? mgrSummary.rows.map((r) => r.join(': ')).join(' | ') : mgrBook.name,
+  'a manager can export the student',
+  !!mgrSummary,
+  mgrBook.name,
 );
 check(
-  '…with a Courses row for the course they manage and no other',
+  '…with a Courses row for each course the student is in, and no other',
   tabOf(mgrBook, 'Courses')?.rows.slice(2).map((r) => r[0]).join(',') === 'Hikam Foundations',
   tabOf(mgrBook, 'Courses')?.rows.slice(2).map((r) => r[0]).join(','),
 );
+
+// A course the manager does not teach: they read all of it, change none of
+// it, and may add a student to it while it runs.
+await goHome(mgr, 0);
+await tap(mgr, 'tab-courses');
+await tap(mgr, 'courses-others');
+await tap(mgr, 'course-open-Arabic I');
+await mgr.getByTestId('course-view-only').waitFor({ timeout: 20000 }).catch(() => {});
+check('a course a manager does not teach opens, and says it is view only',
+  await shows(mgr, 'course-view-only'));
+check('…with a way to add a student and none to rename it or take one off',
+  (await shows(mgr, 'roster-add')) &&
+    (await mgr.getByTestId('course-rename').count()) === 0 &&
+    (await mgr.locator('[data-testid^="roster-remove-"]').count()) === 0);
+await mgr.getByText('Checking the roster…').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => {});
+await shot(mgr, '40-view-only-course');
+await tap(mgr, 'nav-sessions');
+await mgr.waitForTimeout(1500);
+check('…and its sessions open with no way to add one', (await mgr.getByTestId('sessions-add').count()) === 0 && !(await bodyText(mgr)).includes('Live data error'));
 
 // ----------------------------------------------------------- disabled staff --
 console.log('\nDisabled staff');

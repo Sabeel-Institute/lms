@@ -28,7 +28,7 @@ The product should be designed for Android, web, and future iOS support. Initial
 | Role | Description |
 |---|---|
 | **Admin** | Full platform access across all cohorts, classes, students, recordings, staff, settings, audit history, Zoom source configuration, and destructive actions. |
-| **Manager** | Operational staff member assigned class by class. Can manage students, recordings, attendance, assignments and grades, reports, and audit history within assigned classes, rename a class and set its join link. Sees every student's name, address, current classes and account history, and no one's progress outside their own classes. Cannot manage staff/admin settings, archive a class or set who manages it. |
+| **Manager** | Operational staff member assigned class by class. Can manage students, recordings, attendance, assignments and grades, reports, and audit history within assigned classes, rename a class and set its join link. Reads every class and everything in it, every student's progress included, and adds students to any running class; changes only the classes assigned to them. Cannot manage staff/admin settings, archive a class or set who manages it. |
 | **Student** | Adult learner enrolled in one or more classes. Can play the recordings open to them, download them inside the app, mark them complete, hand in assignments, see the grades returned to them, read the class's handouts and join its online meeting. |
 
 ### Authentication and access
@@ -38,10 +38,10 @@ The product should be designed for Android, web, and future iOS support. Initial
 - An Admin must approve staff users and assign Admin or Manager role.
 - The first Admin account is seeded during setup or deployment.
 - Admins have full platform visibility.
-- Managers must be assigned class by class. Cohort-level assignment does not grant access to every class in that cohort.
+- Managers read every class; they change only the classes assigned to them, class by class. Cohort-level assignment does not let them change every class in that cohort.
 - Students sign in with email and password.
 - Staff quick-create student accounts with full name, email, and enrolled cohort/class — **on the web only**. The affordance is absent from the native builds, so an app-store reviewer never meets an account-creation flow; everything else about a student account (roles, enrolment, disabling, resending the set-password link) works on every surface.
-- **Staff import students from a spreadsheet** (Faisal, 2026-12-15), on the web only: an `.xlsx` or `.csv` file that needs a full name and an email and may hold any other column. The app guesses the two columns and shows every row to check and correct; the email is the key, so an address there twice is kept once and two students may share a name. Before anything is created it looks up every address: for an account already there under another name, staff keep that name, take the sheet's, or type one, singly or for all. The sheet never says the class; staff tick one, several or none in a list of running courses, each with its cohort, the same list as for adding one student, and everyone is enrolled in them as their account is made. A manager imports into the classes they manage.
+- **Staff import students from a spreadsheet** (Faisal, 2026-12-15), on the web only: an `.xlsx` or `.csv` file that needs a full name and an email and may hold any other column. The app guesses the two columns and shows every row to check and correct; the email is the key, so an address there twice is kept once and two students may share a name. Before anything is created it looks up every address: for an account already there under another name, staff keep that name, take the sheet's, or type one, singly or for all. The sheet never says the class; staff tick one, several or none in a list of running courses, each with its cohort, the same list as for adding one student, and everyone is enrolled in them as their account is made. Any teacher imports into any running class.
 - After staff create a student account, the student receives an email to set their own password. Every password email (set-password, staff's resend, More → Change password, the sign-in screen's "Email me a password link") comes from `apps-noreply@oursabeel.com` with the institute's wording, never Firebase's sender. Staff may resend only for a student they may manage: an admin, whoever made the account, or a manager of a course the student is in now. The sign-in screen answers every address with one sentence and sends a link only to an active student's, at most 3 an hour per address (with More) and 60 an hour in all.
 - Only a student signs in with a password. Staff, admins and accounts with no role are refused at the auth layer, and the screen reads it as a wrong password.
 - Disabling a student prevents login while preserving all history, enrollments, and reports.
@@ -465,7 +465,7 @@ has (the manual's section 2.13 lists the tabs and defines every term):
   assignments with grades, and the definitions.
 - **The student workbook**, from a student's page: that student across every
   course the reader may see, their sessions, recordings, assignments and
-  history. A manager's covers the courses they manage, and says so.
+  history.
 
 A workbook is the record as it stands when the button is pressed, not a copy of
 the filters on screen. Its figures come from the same counts the screens use, so
