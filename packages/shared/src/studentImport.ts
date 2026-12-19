@@ -73,12 +73,16 @@ export function toImportSheet(grid: readonly (readonly string[])[]): ImportSheet
   }
   const top = table >= 0 ? table : grid.findIndex((r) => filled(r) > 0);
   if (top < 0) return { headers: [], rows: [] };
-  const headless = grid[top].some((c) => isEmailAddress(cleanEmail(c)));
-  const width = Math.max(...grid.slice(top).map((r) => r.length));
+  // An address, or one mistyped (no space, an @), is never a heading: the
+  // list has none, and starts at its first filled row, so a first student with
+  // a blank or mistyped address is a row to put right rather than lost.
+  const headless = grid[top].some((c) => isEmailAddress(cleanEmail(c)) || /^[^\s@]*@[^\s]*$/.test(clean(c)));
+  const start = headless ? grid.findIndex((r) => filled(r) > 0) : top;
+  const width = Math.max(...grid.slice(headless ? start : top).map((r) => r.length));
   const headers = Array.from({ length: width }, (_, i) => (headless ? '' : clean(grid[top][i] ?? '')) || `Column ${letter(i)}`);
   const rows = grid
     .map((cells, i) => ({ line: i + 1, cells: Array.from({ length: width }, (_, c) => clean(cells[c] ?? '')) }))
-    .slice(headless ? top : top + 1)
+    .slice(headless ? start : top + 1)
     .filter((r) => r.cells.some(Boolean));
   return { headers, rows };
 }
@@ -223,6 +227,10 @@ function looksLikeEmailHeading(h: string): boolean {
   return words.includes('email') || words.includes('emails') || words.includes('emailaddress') || (words.includes('e') && words.includes('mail'));
 }
 
+/** A name that is a thing's, not a person's: a course, a venue, a product. */
+const THING =
+  /\b(item|items|lineitem|product|products|course|courses|class|classes|program|programme|event|ticket|venue|coupon|category|school|company|business|organi[sz]ation|plan|level|group|team|city|town|country|state|province|address|street|title|subject)\b/;
+
 interface Guess {
   i: number;
   tier: number;
@@ -252,13 +260,27 @@ export function guessColumns(sheet: ImportSheet): ImportColumns {
     return { tier, i: at.length === 1 || agree ? at[0].i : null };
   };
 
-  const emailCandidates = sheet.headers.flatMap((h, i) => {
+  /*
+   * SOMEBODY ELSE'S ONLY WHEN NOBODY ELSE COULD BE THE STUDENT. At an adult
+   * institute the person who paid is usually the student, so a payer's
+   * column alone is a fair guess. Not beside a column that may hold the
+   * student under a heading this does not know ("Pupil", "Learner", "Child 1
+   * name"), nor with a student's own address column filled in for a few rows:
+   * a parent's or a payer's details then stood in for every student, each
+   * row looking right.
+   */
+  const addressCandidates = sheet.headers.flatMap((h, i) => {
     const addresses = shareAll(i, (v) => isEmailAddress(cleanEmail(v)));
     if (addresses < 0.3) return [];
     const tier = whose(headingWords(h));
     return tier < 0 ? [] : [{ i, tier }];
   });
-  const email = top(emailCandidates)?.i ?? null;
+  const ownEmail = top(addressCandidates.filter((c) => c.tier >= 1));
+  const sparseOwn = sheet.headers.some(
+    (h, i) => whose(headingWords(h)) === 2 && looksLikeEmailHeading(h) && shareAll(i, (v) => isEmailAddress(cleanEmail(v))) < 0.3,
+  );
+  const roleEmail = ownEmail || sparseOwn ? null : top(addressCandidates.filter((c) => c.tier === 0));
+  const email = ownEmail?.i ?? roleEmail?.i ?? null;
 
   const wordy = (i: number) =>
     i !== email && share(i, (v) => /\p{L}{2}/u.test(v) && !v.includes('@') && v.length <= MAX_STUDENT_NAME) >= 0.5;
@@ -267,6 +289,20 @@ export function guessColumns(sheet: ImportSheet): ImportColumns {
     return { i, words, tier: whose(words) };
   });
   const nameColumns = headings.filter((h) => h.tier >= 0 && wordy(h.i));
+  const looks = (i: number) => share(i, (v) => /^\p{L}[\p{L}'’.-]*( \p{L}[\p{L}'’.-]*)+$/u.test(v));
+  /**
+   * A column that may hold the student under a heading not read as a name:
+   * names in its cells, and a heading that is not a thing's, a role's, or
+   * missing from a sheet that has headings.
+   */
+  const unread = (i: number) => {
+    const h = sheet.headers[i];
+    const words = headingWords(h);
+    if (whose(words) <= 0 || looksLikeNameHeading(h) || THING.test(words.join(' '))) return false;
+    if (/^Column [A-Z]+$/.test(h) && !sheet.headers.every((x) => /^Column [A-Z]+$/.test(x))) return false;
+    return i !== email && wordy(i) && looks(i) >= 0.6;
+  };
+  const someoneUnread = sheet.headers.some((_, i) => unread(i));
 
   const wholeCandidates: Guess[] = nameColumns.filter((h) => asksWhole(h.words)).map(({ i, tier }) => ({ i, tier }));
   const firstCandidates: Guess[] = nameColumns.filter((h) => asksFirst(h.words)).map(({ i, tier }) => ({ i, tier }));
@@ -276,7 +312,6 @@ export function guessColumns(sheet: ImportSheet): ImportColumns {
   // address — a headless sheet with a course column must not make the course
   // the student's name.
   if (wholeCandidates.length === 0 && firstCandidates.length === 0 && lastCandidates.length === 0) {
-    const looks = (i: number) => share(i, (v) => /^\p{L}[\p{L}'’.-]*( \p{L}[\p{L}'’.-]*)+$/u.test(v));
     const wordyColumns = headings.filter((h) => wordy(h.i));
     const inferred = wordyColumns.filter(
       (h) => /^Column [A-Z]+$/.test(inWords(sheet.headers[h.i])) && looks(h.i) >= 0.6,
@@ -294,16 +329,41 @@ export function guessColumns(sheet: ImportSheet): ImportColumns {
       (r) => cleanName(r.cells[wholeIndex] ?? '') === cleanName(`${r.cells[cols[0]] ?? ''} ${r.cells[cols[1]] ?? ''}`),
     );
 
+  // A surname column of any heading ("Surname", "Second name", "Surname (if
+  // different)"): with one in the sheet, a name column alone may be the
+  // first name only.
+  const surnameHeading = sheet.headers.some((h) => {
+    const w = headingWords(h);
+    return w.some((x) => LAST_WORDS.includes(x)) || (w.includes('second') && w.includes('name'));
+  });
+  const endsWith = (wholeIndex: number, lastIndex: number) =>
+    sheet.rows.filter((r) => {
+      const surname = cleanName(r.cells[lastIndex] ?? '').toLowerCase();
+      return surname !== '' && cleanName(r.cells[wholeIndex] ?? '').toLowerCase().endsWith(surname);
+    }).length >= sheet.rows.filter((r) => clean(r.cells[lastIndex] ?? '')).length / 2;
+
   let name: NameColumn | null;
-  if (whole && pair) {
+  // Every reading is somebody else's, and a column may be the student's under
+  // another heading: staff choose.
+  const theirsOnly = [whole, first, last].every((g) => g === null || g.tier === 0);
+  if (theirsOnly && someoneUnread) name = null;
+  // "Name" beside "Surname" and no first-name column: the name column holds
+  // the first name, unless its cells already end with the surname.
+  else if (whole?.i != null && !first && last?.i != null) name = endsWith(whole.i, last.i) ? whole.i : [whole.i, last.i];
+  else if (whole && pair) {
     if (whole.tier > pair.tier) name = whole.i;
     else if (pair.tier > whole.tier) name = pair.cols;
     // Two readings at the same rank: one name if they hold the same one, otherwise staff pick.
     else name = whole.i !== null && pairAgrees(whole.i, pair.cols) ? whole.i : null;
   } else if (pair) name = pair.cols;
   else if (whole) name = whole.i;
-  else name = first?.i ?? null;
-  return { name, email };
+  // A first name alone, only where nothing in the sheet asks for a surname.
+  else name = surnameHeading ? null : (first?.i ?? null);
+  // A role's address with a student's name read from their own column, or
+  // beside a column that may be the student: not theirs.
+  const nameTier = name === null ? null : Math.min(...(typeof name === 'number' ? [name] : name).map((i) => whose(headings[i].words)));
+  const keepRoleEmail = roleEmail !== null && nameTier !== 2 && !someoneUnread;
+  return { name, email: ownEmail?.i ?? (keepRoleEmail ? (roleEmail?.i ?? null) : null) };
 }
 
 /** One row of the preview, as it stands: read from the sheet, then edited. */

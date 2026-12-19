@@ -404,3 +404,77 @@ describe('capitals', () => {
     expect(isShouted('آمنة خان')).toBe(false);
   });
 });
+
+/*
+ * NEVER A WRONG ONE IN SILENCE. A column left unguessed costs a tap; a wrong
+ * one gives every student a relative's name or a payer's address with each
+ * row looking right. Each of these was read wrongly once.
+ */
+describe('somebody else’s details never stand in for the student’s', () => {
+  const E = 'a@example.com';
+  it.each([
+    ['a father beside a bare Student column', ['Student', "Father's Name", 'Email'], ['Aminah Khan', 'Imran Khan', E]],
+    ['a mother beside a bare Student column', ['Student', "Mother's name", 'Email'], ['Aminah Khan', 'Sara Khan', E]],
+    ['an emergency contact beside a Learner', ['Learner', 'Email', 'Emergency contact name'], ['Aminah Khan', E, 'Yusuf Ali']],
+    ['a parent beside a numbered child', ['Child 1 name', 'Parent name', 'Email'], ['Aminah Khan', 'Imran Khan', E]],
+  ])('%s', (_what, headers, cells) => {
+    const [[, name]] = read([headers, cells]);
+    expect(name).not.toBe(cells[1] === E ? cells[2] : cells[1]);
+    expect(['', 'Aminah Khan']).toContain(name);
+  });
+
+  it('takes no guardian’s address for a pupil', () => {
+    const sheet = toImportSheet([['Pupil', 'Guardian Name', 'Guardian Email'], ['Aminah Khan', 'Imran Khan', 'imran@example.com']]);
+    expect(guessColumns(sheet)).toEqual({ name: null, email: null });
+  });
+
+  it('takes no payer’s address where the student’s own is filled in for a few', () => {
+    const sheet = toImportSheet([
+      ['Student Name', 'Student Email', 'Payer Name', 'Payer Email'],
+      ['Ali Z', 'ali@example.com', 'Zaid Z', 'zz@example.com'],
+      ['Bilal Y', '', 'Yusuf Y', 'yy@example.com'],
+      ['Omar X', '', 'Imran X', 'xx@example.com'],
+      ['Sami W', '', 'Hamza W', 'ww@example.com'],
+    ]);
+    expect(guessColumns(sheet).email).toBeNull();
+  });
+
+  it('takes no parent’s address for a student named in their own columns', () => {
+    const sheet = toImportSheet([['Student First Name', 'Student Last Name', 'Parent/Guardian Email'], ['Aminah', 'Khan', 'imran@example.com']]);
+    expect(guessColumns(sheet)).toEqual({ name: [0, 1], email: null });
+  });
+});
+
+describe('a first name is never taken for the whole', () => {
+  it.each([
+    [['Name', 'Surname', 'Email']],
+    [['Name', 'Last name', 'Email']],
+    [['Name', 'Family Name', 'Email']],
+  ])('%j reads the two together', (headers) => {
+    expect(read([headers, ['Aminah', 'Khan', 'a@example.com']])).toEqual([[2, 'Aminah Khan', 'a@example.com']]);
+  });
+
+  it('keeps a whole name that already ends with the surname beside it', () => {
+    expect(read([['Name', 'Surname', 'Email'], ['Aminah Khan', 'Khan', 'a@example.com']])).toEqual([[2, 'Aminah Khan', 'a@example.com']]);
+  });
+
+  it.each([[['First Name', 'Second Name', 'Email']], [['Forename', 'Surname (if different)', 'Email']]])('%j is left to staff', (headers) => {
+    expect(guessColumns(toImportSheet([headers, ['Aminah', 'Khan', 'a@example.com']])).name).toBeNull();
+  });
+});
+
+describe('a list with no headings keeps its first student', () => {
+  it('with no address, as a row to put right', () => {
+    expect(read([['Aminah Khan', ''], ['Bilal Ali', 'b@example.com']])).toEqual([
+      [1, 'Aminah Khan', ''],
+      [2, 'Bilal Ali', 'b@example.com'],
+    ]);
+  });
+  it('with an address mistyped', () => {
+    expect(read([['Aminah Khan', 'aminah@gmail'], ['Bilal Ali', 'b@example.com']])).toEqual([
+      [1, 'Aminah Khan', 'aminah@gmail'],
+      [2, 'Bilal Ali', 'b@example.com'],
+    ]);
+  });
+});
+
