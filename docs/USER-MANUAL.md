@@ -67,7 +67,9 @@ you do, shown on a phone and on a computer. A student sees the students'
 films. Staff see every film: their own under **Teaching**, the students' under
 **For students**, for helping a student through what they see, and the
 administrators' under **Running the institute**. A film opens on the version
-for the screen you are using, and the other is one tap away.
+for the screen you are using, and the other is one tap away. **Importing
+students** is on the website only, with only the computer version, because
+accounts are created on the website rather than in the phone apps.
 
 On the website, Help starts with the **App Store** and **Google Play**
 badges, each opening the app's page in its store. The iPhone app is found
@@ -1031,7 +1033,8 @@ changing roles, disabling an account and enrolling someone all work everywhere.
 
 To add many at once, tap the **table** icon beside the **+**, on the website, and
 choose an Excel (`.xlsx`) or `.csv` file. The sheet needs two things, each
-student's **name** and **email**; other columns are ignored.
+student's **name** and **email**; other columns are ignored. On the website,
+**More → Help** has a film of this under **Teaching → Importing students**.
 
 1. **Check the columns.** The app starts with the first column whose heading
    says "name" and the first that says "email". Choose the right ones above

@@ -18,7 +18,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { config } from '@sabeel-institute/ci-tools/lib/config.mjs';
 import { emulatorProject, ports } from '@sabeel-institute/ci-tools/lib/ports.mjs';
-import { HELP_VARIANTS, HELP_VIDEOS, helpFilmFile } from '@sabeel/shared';
+import { HELP_VARIANTS, HELP_VIDEOS, helpFilmFile, helpVariantsFor } from '@sabeel/shared';
 import { backButton } from '../lib/seed-world.mjs';
 import { TUTORIALS } from './tutorials.mjs';
 
@@ -84,6 +84,11 @@ const homeOf = (as) => (as === 'student' ? 'tab-todo' : as ? 'tab-today' : 'sign
 export default {
   catalogue: HELP_VIDEOS,
   variants: HELP_VARIANTS,
+  variantsFor(id) {
+    const film = HELP_VIDEOS.find((v) => v.id === id);
+    if (!film) throw new Error(`no help film called ${id}`);
+    return helpVariantsFor(film);
+  },
   fileName: helpFilmFile,
   films: TUTORIALS,
   // The browser's own answer, as on a new phone: the app offers to turn
@@ -144,6 +149,7 @@ export default {
         visible(page.locator(`[data-testid="${id}"]:not([aria-disabled="true"])`)).waitFor({ timeout }),
       type: (id, text) => base.type(byId(id), text),
       typeFirst: (prefix, text) => base.type(byPrefix(prefix), text),
+      replace: (id, text) => base.replace(byId(id), text),
       // Adds to what a field already holds: the caret goes after it, and a
       // space keeps the two apart.
       append: async (id, text) => {

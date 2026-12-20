@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HELP_FILMS_PREFIX, HELP_VIDEOS, helpVideoKey, helpVideosFor } from '../src';
+import { HELP_FILMS_PREFIX, HELP_VARIANTS, HELP_VIDEOS, helpVariantsFor, helpVideoKey, helpVideosFor } from '../src';
 
 describe('the help films', () => {
   it('are named once each', () => {
@@ -22,6 +22,27 @@ describe('the help films', () => {
     }
     // Every audience is represented, or "every film" would prove nothing.
     expect(new Set(HELP_VIDEOS.map((v) => v.audience))).toEqual(new Set(['student', 'staff', 'admin']));
+  });
+
+  it('shows a website-only film on the website, and never lists it in the native apps', () => {
+    const film = HELP_VIDEOS.find((v) => v.id === 'staff-import-students');
+    expect(film).toMatchObject({ audience: 'staff', websiteOnly: true });
+    for (const role of ['student', 'manager', 'admin'] as const) {
+      const web = helpVideosFor(role, 'web');
+      const native = helpVideosFor(role, 'native');
+      expect(web.some((v) => v.id === 'staff-import-students')).toBe(role !== 'student');
+      expect(native.some((v) => v.websiteOnly)).toBe(false);
+      expect(native.map((v) => v.id)).not.toContain('staff-import-students');
+    }
+  });
+
+  it('gives a website-only film only its computer cut', () => {
+    const film = HELP_VIDEOS.find((v) => v.id === 'staff-import-students');
+    expect(film).toBeDefined();
+    expect(helpVariantsFor(film!)).toEqual(['computer']);
+    const normal = HELP_VIDEOS.find((v) => !v.websiteOnly);
+    expect(normal).toBeDefined();
+    expect(helpVariantsFor(normal!)).toEqual(HELP_VARIANTS);
   });
 
   it('are kept under help/ in the bucket, one file per cut and kind', () => {

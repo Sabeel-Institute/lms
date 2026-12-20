@@ -53,7 +53,7 @@ emulator — not your diff.
 | `npx sabeel-ci films tts --wav <dir>` | Renders the narration on this machine's CPU with Qwen3-TTS, a built-in voice, as `ci-tools.json`'s `films.instruct` says; resumable, and renders a line again when its words change. Runs alone |
 | `npx sabeel-ci films asr --wav <dir>` | Transcribes the rendered narration (Whisper) and flags a line that does not say what its script says. Runs alone |
 | `npx sabeel-ci films record --wav <dir> --out <dir> [--only …] [--variant …]` | Records the help films against the guide world: MP4 + WebVTT per film and cut. Needs the emulators and the dev server on the `web` port |
-| `npx sabeel-ci films publish --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: the films asked for (every one without `--only`) and their captions, both cuts, or nothing |
+| `npx sabeel-ci films publish --from <dir> [--only …]` | **Into the REAL media bucket**, under `help/`, through wrangler: the films asked for (every one without `--only`) and their captions, every cut each film has, or nothing |
 | `npx sabeel-ci send-test-push <fcm-token> [path=<app path>]`, or `--apple <development\|production> <iphone-token> [path=<app path>]` | **Against the REAL services.** One real push to one device, built by the functions' own `testPush.ts`, `fcm.ts` and `apns.ts`; writes nothing. The device check for "a push is shown, and a tap opens `path`", with the app open and then closed — no emulator delivers a push. An iPhone's token goes to the Apple service it came from: `development` for a debug build (an Apple-silicon simulator receives these), `production` for TestFlight; the key is `APNS_KEY_FILE` or `~/.apns/AuthKey_<id>.p8`. The token is in the `devices` collection of whichever Firestore the device registered with |
 
 The last two are **pre-release checks, not part of the loop**: both authenticate
@@ -879,15 +879,22 @@ Confirmed absent on 2026-07-21 against a production export.
 ## The help films
 
 More → Help plays short narrated films of the app at work, one per thing a
-student, a teacher or an administrator does, each made twice: at a phone's
-390 px (touches drawn as ripples) and at a computer's 1440 px (the pointer
-drawn as a dot that travels to what it clicks). The list is `HELP_VIDEOS` in
-`@sabeel/shared`; `scripts/tutorials/tutorials.mjs` scripts each one: who it
-signs in as, where it opens, and for every step the line said and what is
-done while it is said. ci-tools narrates, records, encodes and publishes
-them (its README, "Help films", has how, and which steps run alone on this
-machine); `scripts/tutorials/films.mjs` holds what is the LMS's own, and
-ci-tools refuses to film while it and the list disagree.
+student, a teacher or an administrator does. Most are made twice: at a
+phone's 390 px (touches drawn as ripples) and at a computer's 1440 px (the
+pointer drawn as a dot that travels to what it clicks). A film marked
+`websiteOnly` in `HELP_VIDEOS` — **Importing students**, since accounts are
+created on the website only — has just its computer cut: Help lists it on the
+website at every width and never in the phone apps, choosing by platform
+(`Platform.OS === 'web'`), not by screen size, and `getHelpVideoUrl` refuses
+its phone cut. The list is `HELP_VIDEOS` in `@sabeel/shared`;
+`scripts/tutorials/tutorials.mjs` scripts each one: who it signs in as, where
+it opens, and for every step the line said and what is done while it is said.
+ci-tools narrates, records, encodes and publishes them (its README, "Help
+films", has how, and which steps run alone on this machine);
+`scripts/tutorials/films.mjs` holds what is the LMS's own, naming each film's
+cuts through `variantsFor`, and ci-tools refuses to film while it and the list
+disagree, a step is kept to a cut its film does not have, or a film has no
+cuts.
 
 ```sh
 S=/tmp/help-films                                   # anywhere outside the repo
