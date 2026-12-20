@@ -3,6 +3,8 @@ import {
   HELP_VARIANTS,
   HELP_VIDEOS,
   SIGNED_URL_TTL_MS,
+  helpVariantsFor,
+  helpVideoFor,
   helpVideoKey,
   helpVideosFor,
   type HelpVariant,
@@ -43,6 +45,10 @@ export const getHelpVideoUrl = reportedCall(async (req) => {
   if (!HELP_VARIANTS.includes(variant)) throw new HttpsError('invalid-argument', 'variant must be phone or computer.');
   const denial = helpVideoDenial(claims, id);
   if (denial) throw new HttpsError('permission-denied', denial);
+  const film = helpVideoFor(id);
+  if (!film || !helpVariantsFor(film).includes(variant)) {
+    throw new HttpsError('invalid-argument', `This film has no ${variant} cut.`);
+  }
   const [video, captions] = await Promise.all([
     signGet(helpVideoKey(id, variant, 'video'), SIGNED_URL_TTL_MS),
     signGet(helpVideoKey(id, variant, 'captions'), SIGNED_URL_TTL_MS),

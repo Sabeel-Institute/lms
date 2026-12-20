@@ -1712,6 +1712,10 @@ async function tourStaff(page, tag) {
   await visit('more', () => tap(byId(page, 'tab-more')), 'more-privacy');
   // Help: the list, and a film open — its player exists in no other state.
   await visit('help', () => more('more-help'), 'help-film-staff-today');
+  check(
+    `${tag} Help lists the website-only importing film`,
+    await byId(page, 'help-film-staff-import-students').isVisible().catch(() => false),
+  );
   await visit('help-film', async () => {
     await more('more-help');
     await tap(byId(page, 'help-film-staff-today'));

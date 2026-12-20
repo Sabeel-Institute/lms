@@ -18,6 +18,8 @@ beforeAll(async () => {
     ['student-to-do', 'phone'],
     ['staff-today', 'computer'],
     ['admin-audit', 'phone'],
+    ['staff-import-students', 'computer'],
+    ['staff-import-students', 'phone'],
   ] as const) {
     await putObject(helpVideoKey(id, variant, 'video'), FILM);
   }
@@ -63,6 +65,13 @@ describe('getHelpVideoUrl', () => {
     expect(await denialOf(await req('admin', { id: 'staff-today', variant: 'computer' }))).toBeNull();
     expect(await denialOf(await req('admin', { id: 'student-to-do', variant: 'phone' }))).toBeNull();
     expect(await denialOf(await req('admin', { id: 'admin-audit', variant: 'phone' }))).toBeNull();
+  });
+
+  it('signs a website-only film on the computer for staff, never its phone cut', async () => {
+    expect(await denialOf(await req('manager', { id: 'staff-import-students', variant: 'computer' }))).toBeNull();
+    expect(await denialOf(await req('admin', { id: 'staff-import-students', variant: 'computer' }))).toBeNull();
+    expect(await denialOf(await req('admin', { id: 'staff-import-students', variant: 'phone' }))).toMatch(/no phone cut/);
+    expect(await denialOf(await req('student', { id: 'staff-import-students', variant: 'computer' }))).toMatch(/not open to you/);
   });
 
   it('signs nothing for a film that is not in the list, or a cut that does not exist', async () => {

@@ -1,6 +1,15 @@
 import { Fragment, useEffect, useState } from 'react';
-import { StyleSheet, Text, View, type LayoutRectangle } from 'react-native';
-import { HELP_VIDEOS, helpVideosFor, type HelpAudience, type HelpVariant, type HelpVideo } from '@sabeel/shared';
+import { Platform, StyleSheet, Text, View, type LayoutRectangle } from 'react-native';
+import {
+  HELP_VARIANTS,
+  helpVariantsFor,
+  helpVideoFor,
+  helpVideosFor,
+  type HelpAudience,
+  type HelpPlatform,
+  type HelpVariant,
+  type HelpVideo,
+} from '@sabeel/shared';
 import { Empty, NavRow, Notice, RowList, Screen, SectionTitle, Segmented } from '../components/ui';
 import { HelpFilm } from '../components/HelpFilm';
 import { StoreLinks } from '../components/StoreLinks';
@@ -27,9 +36,13 @@ const STAFF_SECTIONS: { audience: HelpAudience; title: string }[] = [
  * other. Staff see every film, the students' included, so a teacher can walk
  * a student through what the student sees. On the web it opens with the
  * stores' badges (`StoreLinks`), the one place that links to the phone apps.
+ * A website-only film is listed on the web at every width and never in the
+ * phone apps; it has only its computer cut.
  */
+const helpPlatform = (): HelpPlatform => (Platform.OS === 'web' ? 'web' : 'native');
+
 export function HelpScreen({ role, onOpen }: { role: 'student' | 'manager' | 'admin'; onOpen: (id: string) => void }) {
-  const films = helpVideosFor(role);
+  const films = helpVideosFor(role, helpPlatform());
   const rows = (list: HelpVideo[]) => (
     <RowList>
       {list.map((f) => (
@@ -41,7 +54,7 @@ export function HelpScreen({ role, onOpen }: { role: 'student' | 'manager' | 'ad
     // No title of its own: the header says "Help".
     <Screen width="read">
       <StoreLinks />
-      <Text style={styles.lede}>Short films of the app at work, each on a phone and on a computer.</Text>
+      <Text style={styles.lede}>Short films of the app at work, made on a phone or a computer.</Text>
       {role === 'student'
         ? rows(films)
         : STAFF_SECTIONS.map(({ audience, title }) => (
@@ -73,9 +86,11 @@ function fit(room: LayoutRectangle, aspect: number): { width: number; height: nu
  * other is a tap away: a teacher at a computer may want to see the phone.
  */
 export function HelpFilmScreen({ id }: { id: string }) {
-  const film = HELP_VIDEOS.find((v) => v.id === id);
+  const film = helpVideoFor(id, helpPlatform());
+  const cuts = film ? helpVariantsFor(film) : HELP_VARIANTS;
   const wide = useWide();
-  const [variant, setVariant] = useState<HelpVariant>(wide ? 'computer' : 'phone');
+  const preferred: HelpVariant = wide ? 'computer' : 'phone';
+  const [variant, setVariant] = useState<HelpVariant>(cuts.includes(preferred) ? preferred : (cuts[0] ?? 'computer'));
   const [links, setLinks] = useState<Awaited<ReturnType<typeof helpFilmLinks>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unplayable, setUnplayable] = useState(false);
@@ -85,6 +100,7 @@ export function HelpFilmScreen({ id }: { id: string }) {
     setLinks(null);
     setError(null);
     setUnplayable(false);
+    if (!film) return () => { live = false; };
     helpFilmLinks(id, variant).then(
       (l) => live && setLinks(l),
       (e) => live && setError(errorText(e)),
@@ -92,7 +108,7 @@ export function HelpFilmScreen({ id }: { id: string }) {
     return () => {
       live = false;
     };
-  }, [id, variant]);
+  }, [id, variant, film]);
   if (!film) {
     return (
       <Screen>
@@ -102,17 +118,16 @@ export function HelpFilmScreen({ id }: { id: string }) {
   }
   return (
     <Screen title={film.title} subtitle={film.summary} width="read" fill>
-      <View style={styles.cuts}>
-        <Segmented
-          value={variant}
-          testIdPrefix="help-cut"
-          options={[
-            { value: 'phone', label: 'On a phone' },
-            { value: 'computer', label: 'On a computer' },
-          ]}
-          onChange={setVariant}
-        />
-      </View>
+      {cuts.length > 1 ? (
+        <View style={styles.cuts}>
+          <Segmented
+            value={variant}
+            testIdPrefix="help-cut"
+            options={cuts.map((v) => ({ value: v, label: v === 'phone' ? 'On a phone' : 'On a computer' }))}
+            onChange={setVariant}
+          />
+        </View>
+      ) : null}
       <View style={styles.room} onLayout={(e) => setRoom(e.nativeEvent.layout)}>
         {error ? (
           <Notice tone="error">{error}</Notice>

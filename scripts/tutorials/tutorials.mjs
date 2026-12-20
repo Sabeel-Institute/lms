@@ -14,8 +14,19 @@
  * The narration is written for adults, in the app's own words: required,
  * listen by, missed, hand in — never anything childish or punitive.
  */
+import { readFileSync } from 'node:fs';
 import { FIRST_ADMIN_EMAIL } from '@sabeel/shared';
 import { AUDIO_FIXTURE } from '../lib/media-fixtures.mjs';
+
+/**
+ * A class list to import: extra columns, one repeated address, one incomplete,
+ * and an existing student (Yusuf Ali, in the guide world) spelled Yousuf.
+ */
+const IMPORT_SHEET = {
+  name: 'import-students.csv',
+  mimeType: 'text/csv',
+  buffer: readFileSync(new URL('./import-students.csv', import.meta.url)),
+};
 
 /** A small PDF to attach: a worksheet, as a teacher or a student would. */
 const WORKSHEET = {
@@ -234,6 +245,103 @@ export const TUTORIALS = [
       { say: 'The cross at the end of a row takes a student off the course, after asking. Their history is kept.', do: async (t) => { await t.tapFirst('roster-remove-'); await t.wait(1200); await t.tapText('Cancel'); } },
       { say: 'People lists every student. Open one for their courses and their history.', do: async (t) => { await t.tap('tab-people'); await t.tap('student-open-fatima.ahmed@example.com'); } },
       { say: 'The menu beside their name sends a new password link, or exports their record.', do: (t) => t.tap('student-actions') },
+    ],
+  },
+  {
+    id: 'staff-import-students',
+    as: 'admin',
+    open: async (t) => {
+      await t.tap('tab-people');
+      await t.waitFor('students-import');
+    },
+    steps: [
+      {
+        say: 'In People, the table icon beside the plus imports students from a spreadsheet.',
+        do: async (t) => {
+          await t.highlight('students-import');
+          await t.tap('students-import');
+          await t.waitTitle('Import students');
+        },
+      },
+      {
+        say: 'Choose the spreadsheet. Extra columns are fine; it needs a name and an email for each student.',
+        do: async (t) => {
+          await t.chooseFiles('import-choose', [IMPORT_SHEET]);
+          await t.waitFor('import-row-2');
+        },
+      },
+      {
+        say: 'The app guesses the columns. It reads the first heading with email, the billing address here.',
+        do: async (t) => {
+          await t.scrollTo('import-email-column');
+          await t.highlight('import-email-column');
+        },
+      },
+      {
+        say: 'Choose Student email instead, so each row reads the student’s own address.',
+        do: async (t) => {
+          await t.select('import-email-column', 'Student email');
+          await t.scrollTo('import-row-2');
+        },
+      },
+      {
+        say: 'One address is here twice. The second row is marked and left out, so they are added once.',
+        do: (t) => t.highlight('import-problem-7'),
+      },
+      {
+        say: 'One address is incomplete. Correct it here, and the warning goes.',
+        do: async (t) => {
+          await t.replace('import-email-8', 'bilal.karim@example.com');
+          await t.wait(600);
+        },
+      },
+      {
+        say: 'Tap Continue to check these addresses against existing accounts.',
+        do: async (t) => {
+          await t.scrollTo('import-check');
+          await t.tap('import-check');
+        },
+      },
+      {
+        say: 'Nothing is made yet. The next step says who already has an account, and under which name.',
+        do: async (t) => {
+          await t.waitFor('import-rename-yusuf.ali@example.com');
+          await t.scrollTo('import-rename-yusuf.ali@example.com');
+        },
+      },
+      {
+        say: 'Yusuf’s address already has an account, as Yusuf Ali. This sheet spells it Yousuf.',
+        do: (t) => t.highlight('import-rename-yusuf.ali@example.com'),
+      },
+      {
+        say: 'Keep the account’s name, change it to the file’s, or type another. Tap Change it to.',
+        do: async (t) => {
+          await t.tap('import-update-yusuf.ali@example.com');
+          await t.wait(500);
+        },
+      },
+      {
+        say: 'Now choose who joins. Tick both classes. Anyone already in one stays in it.',
+        do: async (t) => {
+          await t.tap('enrol-in-Hikam Foundations');
+          await t.tap('enrol-in-Arabic I');
+        },
+      },
+      {
+        say: 'Import 7 students starts it. It makes accounts, sends their emails and enrols them, a few at a time; keep this page open while it runs.',
+        do: async (t) => {
+          await t.scrollTo('import-start');
+          await t.tap('import-start');
+          await t.waitFor('import-working');
+        },
+      },
+      {
+        say: 'When it finishes, the summary says how many accounts were made, whose name changed, and how many joined each class.',
+        do: async (t) => {
+          await t.waitFor('import-created', 90000);
+          await t.scrollTo('import-created');
+        },
+      },
     ],
   },
   {

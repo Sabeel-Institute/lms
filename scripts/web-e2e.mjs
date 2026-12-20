@@ -4582,6 +4582,14 @@ await putLocalObject(
   Buffer.from('WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.000\nA stand-in film.\n'),
   'text/vtt',
 );
+// The website-only film has a computer cut alone. Only that stand-in is here:
+// a phone cut asked for would have nothing to play.
+await putLocalObject(helpVideoKey('staff-import-students', 'computer', 'video'), readFileSync(VIDEO_FIXTURE), 'video/mp4');
+await putLocalObject(
+  helpVideoKey('staff-import-students', 'computer', 'captions'),
+  Buffer.from('WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.000\nA stand-in film.\n'),
+  'text/vtt',
+);
 const filmsFor = (...audiences) =>
   audiences.flatMap((a) => HELP_VIDEOS.filter((v) => v.audience === a).map((v) => `help-film-${v.id}`));
 /** The film rows a page shows, top to bottom. */
@@ -4692,6 +4700,13 @@ for (const [who, page] of [['a manager', mgr], ['an admin', admin]]) {
   );
 }
 await shot(mgr, '26c-help-staff');
+// The website-only film is listed at this phone width, and opens on its
+// computer cut alone: no phone cut is offered or asked for.
+await tap(admin, 'help-film-staff-import-students');
+check(
+  'a website-only film opens on its computer cut at a phone width, with no phone cut to choose',
+  (await filmPlays(admin)) && !(await shows(admin, 'help-cut-phone')),
+);
 // The server half of the promise: a student's film is signed for a teacher.
 await tap(mgr, 'help-film-student-to-do');
 await tap(mgr, 'help-cut-phone');
