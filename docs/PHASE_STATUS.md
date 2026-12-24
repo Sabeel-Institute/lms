@@ -45,6 +45,13 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-24 — Web: "I agree" goes on at once
+
+- **"I agree" on the institute's rules always goes on to the app.** Once, the
+  agreement was recorded and the page stayed until it was reloaded.
+
+The website now; the phone apps with the next app release.
+
 ### 2026-12-24 — Backend: an assistant's sign-in, shared with Kanban
 
 - **A teacher's account switched off and on again finds its assistant still
@@ -2231,6 +2238,16 @@ the day everyone moves.
 
 ## Verification log
 
+- 2026-12-24 — **The assistant's sign-in from app-kit** (#172, `d467c11`,
+  functions only) and **the rules page** (#173, `25cabc9`, web only). A
+  connection made with the version before was used and renewed after the
+  switch, on the emulators, here and in Kanban; Kanban's live connections
+  were seen to work after its own deploy. The first functions deploy left
+  `onMorning` "not associated with a service" as Google limited its rate;
+  the second put it right, all 65 callables answering throughout. The lost
+  update behind #171 was not reproduced: 107 page loads with a change made
+  0 to 4.5 s after, and 18 runs of the walkthrough's opening. The fix does not
+  depend on it.
 - 2026-12-24 — **The MCP server, functions and web only** (#168, `35cc0fc`).
   The three TTL policies on `expireAt`, then all 81 functions, then hosting.
   `smoke:prod` passed on the live site (66 callables, `v1.6.0 · 35cc0fc`); an
