@@ -288,6 +288,27 @@ name: Student signs in, listens, and changes the password
     file: ci-tools/back-until.yaml
     env:
       FROM: "Join class"
+# A STUDENT IS NEVER SHOWN HOW TO CONNECT AN AI ASSISTANT, which they cannot.
+# The control is the last film of their list: past it, Help has nothing more.
+- runFlow:
+    file: ci-tools/tap-until.yaml
+    env:
+      TARGET: "More"
+      EXPECT: "Change password[\\s\\S]*"
+      SECONDS: 30
+- tapOn:
+    id: "more-help"
+- scrollUntilVisible:
+    element:
+      id: "help-film-student-notifications"
+    timeout: 60000
+- assertNotVisible:
+    id: "help-assistant"
+- takeScreenshot: 03e-help
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "[\\s\\S]*Turning them on for this device[\\s\\S]*"
 - runFlow:
     file: ci-tools/tap-until.yaml
     env:

@@ -19,9 +19,11 @@ import {
   QUEUE_SCOPE,
   buildXlsx,
   courseWorkbook,
+  mergeNewestFirst,
   studentWorkbook,
   todayInZone,
   workbookFilename,
+  workbookHistory,
   type CourseData,
   type CourseDoc,
   type StudentDoc,
@@ -31,7 +33,6 @@ import {
 } from '@sabeel/shared';
 import { db } from './firebase';
 import { saveWorkbook } from './exportWorkbook';
-import { mergeNewestFirst, workbookHistory } from './studentHistory';
 import { read, readIfExists } from './documents';
 
 /**

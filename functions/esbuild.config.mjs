@@ -8,10 +8,9 @@
 // external — those are installed from the registry by the buildpack as usual.
 //
 // Inlined FROM SOURCE, not from the package's compiled `lib/`: the shared
-// package also holds app-only code (the .xlsx writer) with its own npm
-// dependency, and only ESM input can be tree-shaken. Bundling the CommonJS
-// `lib/` kept a `require("fflate")` the functions never call, Cloud Build did
-// not install it, and every container failed its start-up probe (v0.7.0's
+// package also holds app-only code, and only ESM input can be tree-shaken.
+// Bundling the CommonJS `lib/` once kept a `require` of a package Cloud Build
+// did not install, and every container failed its start-up probe (v0.7.0's
 // first deploy). `bundleExternals.test.ts` holds the bundle's bare requires
 // to the dependencies this package.json declares.
 import { build } from 'esbuild';

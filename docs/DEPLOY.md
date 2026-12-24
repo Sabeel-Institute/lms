@@ -594,7 +594,7 @@ out, so a missing chunk is a 404 rather than the page served as JavaScript. The
 a deploy from this machine always ships a fresh bundle; Deploy Web publishes
 the Web workflow's build instead.
 
-`authDomain` in `firebase-config.ts` must be the **hosting** domain
+`authDomain` in `packages/shared/src/firebaseWeb.ts` must be the **hosting** domain
 (`<project>.web.app`), not `firebaseapp.com` — hosting serves `/__/auth/*`
 itself, keeping the sign-in redirect same-origin. Without it, sign-in from a
 chat-app in-app webview dies with `auth/missing-initial-state`, because those

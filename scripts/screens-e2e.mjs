@@ -1184,7 +1184,7 @@ const READ_ONLY_SCREENS = new Set([
   'notifications-none',
 ]);
 
-const STAFF_SCREENS = 72;
+const STAFF_SCREENS = 73;
 
 /**
  * A RECORDING GIVEN TO STUDENTS, as staff meet it: Progress with Given to
@@ -1720,6 +1720,10 @@ async function tourStaff(page, tag) {
     await more('more-help');
     await tap(byId(page, 'help-film-staff-today'));
   }, 'help-film');
+  await visit('assistant', async () => {
+    await more('more-help');
+    await tap(byId(page, 'help-assistant'));
+  }, 'mcp-url');
   // Report a problem: the field and Send, the same screen for both populations.
   await visit('report', () => more('more-report'), 'report-text');
   await visit('audit', () => more('more-audit'), 'audit-list');

@@ -4,17 +4,15 @@ import {
   COLLECTIONS,
   INSTITUTE_TIMEZONE,
   QUEUE_SCOPE,
+  queueScope,
   todayInZone,
+  todayQueueOrFailed,
   type CourseworkDoc,
   type RecordingDoc,
   type SessionDoc,
   type CourseworkTallyDoc,
+  type TodayQueue,
 } from '@sabeel/shared';
-// The queue's vocabulary, re-exported so a screen has one import for the hook
-// and the shapes it returns. `buildTodayQueue` itself is not: its callers are
-// this file and its own test, and both name the module it lives in.
-export { KIND_ORDER, type TodayItem, type TodayKind, type TodayQueue } from './todayQueue';
-import { queueScope, todayQueueOrFailed, type TodayQueue } from './todayQueue';
 import { captureError } from './sentry';
 import { db } from './firebase';
 import { useListenerFailed, useLiveQuery } from './liveQuery';

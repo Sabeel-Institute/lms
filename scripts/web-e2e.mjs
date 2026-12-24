@@ -51,6 +51,7 @@ import {
   addDays,
   buildXlsx,
   helpVideoKey,
+  MCP_URL,
   pushPaths,
   readXlsx,
   todayInZone,
@@ -934,7 +935,13 @@ check(
     (await admin.getByTestId('att-Fatima Ahmed-excused').filter({ visible: true }).first().getAttribute('aria-checked')) === 'true',
 );
 await tap(admin, 'att-submit');
-await admin.waitForTimeout(2000);
+// Until the register is IN, not for a time: the reload below would cut off a
+// submit still on its way, which on a busy machine takes longer than any wait.
+await until(
+  async () => (await readCollection('sessions')).find((d) => d.fields.title?.stringValue === 'Session 1')?.fields.attendanceSubmittedAt,
+  (at) => at?.integerValue !== undefined,
+  30000,
+);
 check(
   'submitting attendance before a recording exists grants nobody',
   (await activeAssignments()).length === 0,
@@ -945,6 +952,7 @@ check(
 // lingers over work already done is worse than no badge, which is why this is
 // two listeners rather than a read on arrival.
 await goHome(admin);
+await admin.getByTestId('tab-today-badge').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
 await admin.waitForTimeout(2500);
 // A POSITIVE CONTROL WITH THE NEGATIVE. `count() === 0` alone passes if the bar
 // failed to render, if the session signed out, or if the queue's listeners were
@@ -4700,6 +4708,23 @@ for (const [who, page] of [['a manager', mgr], ['an admin', admin]]) {
   );
 }
 await shot(mgr, '26c-help-staff');
+await tap(mgr, 'help-assistant');
+check(
+  'a teacher finds the address their AI assistant connects to',
+  (await mgr.getByTestId('mcp-url').filter({ visible: true }).first().innerText({ timeout: 10000 }).catch(() => '')) === MCP_URL,
+);
+await shot(mgr, '26d-assistant');
+await mgr.goBack();
+// Students cannot connect one: their Help has no word of it, and its address opens their own home.
+await goHome(student, 0);
+await more(student, 'more-help');
+await student.getByTestId('help-film-student-to-do').waitFor({ timeout: 20000 });
+check('a student’s Help offers no assistant', (await student.getByTestId('help-assistant').count()) === 0);
+await student.goto(`${WEB}assistant`, { waitUntil: 'domcontentloaded' });
+check(
+  'and the page’s own address opens a student’s To do instead',
+  (await onToDo(student).then(() => true, () => false)) && (await student.getByTestId('mcp-url').count()) === 0,
+);
 // The website-only film is listed at this phone width, and opens on its
 // computer cut alone: no phone cut is offered or asked for.
 await tap(admin, 'help-film-staff-import-students');

@@ -1,9 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../icons';
-import { INSTITUTE_TIMEZONE, todayInZone } from '@sabeel/shared';
+import { INSTITUTE_TIMEZONE, KIND_ORDER, todayInZone, type TodayItem, type TodayKind, type TodayQueue } from '@sabeel/shared';
 import { Empty, Grid, Notice, Screen, useGridCell } from '../components/ui';
 import { PushNudge } from '../components/PushNudge';
-import { KIND_ORDER, type TodayItem, type TodayKind, type TodayQueue } from '../today';
 import { getTheme, spacing } from '../theme';
 
 const t = getTheme();

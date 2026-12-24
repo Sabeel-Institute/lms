@@ -67,13 +67,35 @@ name: Staff work through the day
       SECONDS: 30
 - takeScreenshot: 03-more
 
+# HOW TO CONNECT AN AI ASSISTANT, for staff alone (student.yaml holds the
+# other half). Help closes the More sheet, so Back lands on People.
+- tapOn:
+    id: "more-help"
+- scrollUntilVisible:
+    element:
+      id: "help-assistant"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "help-assistant"
+- extendedWaitUntil:
+    visible:
+      id: "mcp-url"
+    timeout: 30000
+- takeScreenshot: 03b-assistant
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "https://oursabeel-lms\\.web\\.app/mcp"
+- runFlow:
+    file: ci-tools/back-until.yaml
+    env:
+      FROM: "[\\s\\S]*Ask Claude or ChatGPT about your courses[\\s\\S]*"
+
 # THE GIVE LIST'S DATE: the one date field that sits in a sheet rather than
 # on a screen. On Android the system's date dialog has to open above the sheet
 # and hand its date back; on iOS the field opens its own sheet with the
 # calendar (DateField.ios.tsx), above the give list, and Done hands it back.
-# More is a sheet over the screen it came from: closed by its ×, or the tab
-# bar under it takes no tap.
-- tapOn: "Close"
 - runFlow:
     file: ci-tools/tap-until.yaml
     env:

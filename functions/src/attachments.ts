@@ -58,7 +58,7 @@ import { own } from './own';
 const db = () => getFirestore();
 const UPLOAD_URL_TTL_MS = 30 * 60 * 1000;
 /** Read links last an hour: long enough to read a worksheet, short enough not to travel. */
-const READ_URL_TTL_MS = 60 * 60 * 1000;
+export const READ_URL_TTL_MS = 60 * 60 * 1000;
 const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
 /** How long a file held for an item not saved yet waits for its form. */
 const HELD_FOR_MS = 30 * 24 * 60 * 60 * 1000;

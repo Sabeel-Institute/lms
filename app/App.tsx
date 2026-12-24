@@ -29,6 +29,7 @@ import {
   APP_SHORT_NAME,
   hasAcceptedRules,
   type Role,
+  type TodayQueue,
 } from "@sabeel/shared";
 import { useMinVersion } from "./src/minVersion";
 import { isReady, useSession } from "./src/session";
@@ -58,6 +59,7 @@ import { StudentLedgerScreen } from "./src/screens/StudentLedgerScreen";
 import { LibraryScreen } from "./src/screens/LibraryScreen";
 import { ZoomImportScreen } from "./src/screens/ZoomImportScreen";
 import { AuditScreen, MyAuditScreen } from "./src/screens/AuditScreen";
+import { AssistantScreen } from "./src/screens/AssistantScreen";
 import { HelpFilmScreen, HelpScreen } from "./src/screens/HelpScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { StudentAttendanceScreen } from "./src/screens/StudentAttendanceScreen";
@@ -98,7 +100,7 @@ import { useRecordingState } from "./src/recordings";
 import { useStudent } from "./src/students";
 import { useCourse, useCourseState } from "./src/structure";
 import { closePlayback, usePlayback } from "./src/playback";
-import { useStaffQueue, type TodayQueue } from "./src/today";
+import { useStaffQueue } from "./src/today";
 import {
   Empty,
   Screen,
@@ -573,6 +575,11 @@ export default function App() {
                     name="Tokens"
                     component={TokensScreen}
                     options={screenOptions("Tokens", "Design tokens")}
+                  />
+                  <Stack.Screen
+                    name="Assistant"
+                    component={AssistantScreen}
+                    options={screenOptions("Assistant", "Help")}
                   />
                   {USE_EMULATORS ? (
                     <Stack.Screen
@@ -1685,6 +1692,7 @@ function Help({ role }: { role: Role }) {
         role === "student" ? "student" : role === "admin" ? "admin" : "manager"
       }
       onOpen={(id) => navigation.navigate("HelpFilm", { id })}
+      onAssistant={() => navigation.navigate("Assistant")}
     />
   );
 }

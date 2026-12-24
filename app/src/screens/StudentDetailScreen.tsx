@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { AUDIT_PAGE, INSTITUTE_TIMEZONE, stampInZone } from '@sabeel/shared';
+import { AUDIT_PAGE, INSTITUTE_TIMEZONE, stampInZone, studentHistory } from '@sabeel/shared';
 import {
   Card,
   ConfirmDanger,
@@ -19,7 +19,6 @@ import { resendPasswordSetup, setStudentAccess, useStudentState, type StudentRow
 import { deleteAccount } from '../accounts';
 import { useDecidedStaff } from '../staff';
 import { useStudentAudit } from '../ledger';
-import { studentHistory } from '../studentHistory';
 import { errorText } from '../errors';
 import { useOneAtATime } from '../oneAtATime';
 import { exportStudentWorkbook } from '../workbookData';

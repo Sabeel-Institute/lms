@@ -741,7 +741,8 @@ which is how CI runs it.
   the app is behind Home for 15 s, Classes, and Change password reporting
   "Reset link sent".
 - **`maestro/staff.yaml`**: the dev sign-in row, Today, a session's
-  register, Courses, People and More.
+  register, Courses, People, More, and Help's page on connecting an AI
+  assistant, which the student's flow holds a student is never shown.
 - **A debug build's warning toast takes taps.** "Open debugger to view
   warnings" sits over the tab bar whenever the app logs a warning, so the
   runner starts Metro with `EXPO_PUBLIC_E2E=1` and `app/index.ts` then tells

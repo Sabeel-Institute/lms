@@ -149,6 +149,16 @@ Do not silently change any of these.
   (`functions/src/currentClasses.ts`) and by a class's rename, so anything that
   writes an enrolment or a class's name goes through them. The history is
   `ACCOUNT_ACTIONS` in `@sabeel/shared`, the list the audit rule restates.
+- **An AI assistant reads as the staff member who connected it, and changes
+  nothing.** The MCP server (`functions/src/mcp*.ts`, `docs/MCP.md`) is for
+  managers and admins, checked against the live records on every call. It reads
+  only what `firestore.rules` lets a teacher list (`MCP_READS`, held by
+  `rules.mcp.test.ts`), never a student's draft; it answers with the shared
+  functions the screens use; and any assistant may connect, the sign-in page
+  naming it by its web address and never by the name it gave. A field reaches
+  assistants when it is added to `mcpAnswers.ts`, not before. Help tells staff
+  how to connect one, on the website and in the phone apps (Faisal,
+  2026-12-24); students are never shown it and cannot connect.
 - **A handout is open while the student is enrolled and the class runs**, text
   and files alike, and a class's join link is written to no history: it can hold
   a passcode.

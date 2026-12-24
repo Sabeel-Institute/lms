@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { PRIVACY_URL } from '@sabeel/shared';
+import { MCP_URL, PRIVACY_URL } from '@sabeel/shared';
 
 /**
  * The two pages a store reviewer reads, and the two ways they break silently.
@@ -69,6 +69,23 @@ const hosting = JSON.parse(readFileSync(resolve(ROOT, 'firebase.json'), 'utf8'))
 
 /** The pages Apple and Play require, and the app or the listing points at. */
 const STORE_PAGES = ['/privacy', '/support'];
+
+describe('the AI assistants’ addresses', () => {
+  /** What an assistant calls, by the paths the server answers and the protocol fixes. */
+  it.each(['/mcp', '/mcp/**', '/oauth/**', '/.well-known/oauth-protected-resource/**', '/.well-known/oauth-authorization-server'])(
+    '%s reaches the server, not the app shell',
+    (source) => {
+      const at = hosting.rewrites.findIndex((r) => r.source === source);
+      expect(hosting.rewrites[at]).toMatchObject({ function: { functionId: 'mcp' } });
+      expect(at).toBeLessThan(hosting.rewrites.findIndex((r) => r.destination === '/index.html'));
+    },
+  );
+
+  it('are the ones the setup file and the Help page give', () => {
+    expect(new URL(MCP_URL).pathname).toBe('/mcp');
+    expect(readFileSync(resolve(ROOT, 'app', 'public', 'llms.txt'), 'utf8')).toContain(MCP_URL);
+  });
+});
 
 describe('the static pages the stores need', () => {
   it('rewrites each one ahead of the SPA catch-all', () => {

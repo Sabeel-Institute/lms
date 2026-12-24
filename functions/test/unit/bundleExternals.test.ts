@@ -9,17 +9,17 @@ import { resolve } from 'node:path';
  *
  * `firebase deploy` ships `functions/` alone and runs `npm install` on THIS
  * package.json; `@sabeel/shared` is inlined by esbuild because it is not on
- * npm. The shared package also carries app-only code with its own dependency
- * (the .xlsx writer on `fflate`), and the first v0.7.0 deploy shipped a
- * `require("fflate")` the functions never call — every container failed its
+ * npm. The shared package has a dependency of its own (the .xlsx writer on
+ * `fflate`), and the first v0.7.0 deploy shipped a `require("fflate")` this
+ * package.json did not declare — every container failed its
  * start-up probe with "Cannot find module 'fflate'", and Cloud Run kept the
  * old revisions serving. Nothing local could see it: the emulator resolves
  * the hoisted workspace node_modules, where the module exists.
  *
  * So: build the real bundle with the real config, and hold every bare
  * `require()` in it to a dependency this package declares. A missing one is
- * either a dependency to add here, or — as with `fflate` — a module that
- * should not be in the bundle at all (see `esbuild.config.mjs`).
+ * either a dependency to add here, or a module that should not be in the
+ * bundle at all (see `esbuild.config.mjs`).
  */
 const FUNCTIONS = resolve(import.meta.dirname, '../..');
 const pkg = JSON.parse(readFileSync(resolve(FUNCTIONS, 'package.json'), 'utf8')) as {
@@ -58,7 +58,14 @@ describe('the deployed functions bundle', () => {
     expect(bundle).toMatch(/packages\/shared\/src\/collections\.ts/);
   });
 
-  it('leaves the app-only workbook writer out', () => {
-    expect(bundle).not.toMatch(/fflate|packages\/shared\/src\/xlsx\.ts/);
+  /** One function of the bundle speaks MCP; no other cold start waits for its libraries. */
+  it('loads the MCP server’s libraries only when it is called', () => {
+    const loaded = execFileSync(
+      process.execPath,
+      ['-e', "require('./lib/index.js'); process.stdout.write(Object.keys(require.cache).filter((k) => /\\/(@modelcontextprotocol|zod|unpdf)\\//.test(k)).join())"],
+      { cwd: FUNCTIONS, encoding: 'utf8' },
+    );
+    expect(loaded).toBe('');
+    expect(bundle).toMatch(/import\("@modelcontextprotocol\/sdk\/server\/mcp\.js"\)/);
   });
 });

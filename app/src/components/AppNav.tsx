@@ -179,6 +179,7 @@ export function AppNav({
         active === 'Tokens' ||
         active === 'Help' ||
         active === 'HelpFilm' ||
+        active === 'Assistant' ||
         active === 'Report'
       }
       onPress={onOpenMore}

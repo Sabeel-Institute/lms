@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntryDoc } from '@sabeel/shared';
-import { describeStudentEvent, mergeNewestFirst, studentHistory, workbookHistory } from './studentHistory';
+import { describeStudentEvent, mergeNewestFirst, studentHistory, workbookHistory, type AuditEntryDoc } from '../src';
 
 /**
  * What a person reads on a student's page, from what the server wrote.

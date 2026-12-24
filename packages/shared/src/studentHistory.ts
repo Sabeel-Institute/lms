@@ -1,4 +1,6 @@
-import type { AuditEntryDoc, StudentDoc, StudentHistoryRow } from '@sabeel/shared';
+import type { AuditEntryDoc } from './audit';
+import type { StudentDoc } from './types';
+import type { StudentHistoryRow } from './workbooks';
 
 const FIRST_SIGN_IN = 'First signed in';
 const LINK_SENT = 'Set-password link sent';
