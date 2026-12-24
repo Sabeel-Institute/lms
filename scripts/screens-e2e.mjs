@@ -1184,7 +1184,7 @@ const READ_ONLY_SCREENS = new Set([
   'notifications-none',
 ]);
 
-const STAFF_SCREENS = 72;
+const STAFF_SCREENS = 73;
 
 /**
  * A RECORDING GIVEN TO STUDENTS, as staff meet it: Progress with Given to

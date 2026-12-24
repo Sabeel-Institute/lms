@@ -85,7 +85,7 @@ export function AssistantScreen() {
         </View>
       </Card>
       {copied ? <Text style={styles.hint}>{copied}</Text> : null}
-      <Text style={styles.hint}>Any other assistant on your own computer that takes an MCP server uses the same address.</Text>
+      <Text style={styles.hint}>Any other assistant that takes an MCP server uses the same address.</Text>
 
       {STEPS.map(({ name, steps }) => (
         <View key={name}>

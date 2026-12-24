@@ -935,7 +935,13 @@ check(
     (await admin.getByTestId('att-Fatima Ahmed-excused').filter({ visible: true }).first().getAttribute('aria-checked')) === 'true',
 );
 await tap(admin, 'att-submit');
-await admin.waitForTimeout(2000);
+// Until the register is IN, not for a time: the reload below would cut off a
+// submit still on its way, which on a busy machine takes longer than any wait.
+await until(
+  async () => (await readCollection('sessions')).find((d) => d.fields.title?.stringValue === 'Session 1')?.fields.attendanceSubmittedAt,
+  (at) => at?.integerValue !== undefined,
+  30000,
+);
 check(
   'submitting attendance before a recording exists grants nobody',
   (await activeAssignments()).length === 0,
@@ -946,6 +952,7 @@ check(
 // lingers over work already done is worse than no badge, which is why this is
 // two listeners rather than a read on arrival.
 await goHome(admin);
+await admin.getByTestId('tab-today-badge').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
 await admin.waitForTimeout(2500);
 // A POSITIVE CONTROL WITH THE NEGATIVE. `count() === 0` alone passes if the bar
 // failed to render, if the session signed out, or if the queue's listeners were
