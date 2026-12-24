@@ -76,19 +76,16 @@ export function ProvisioningScreen() {
  * none of the places a person posts, and no URL to one — exists until the
  * account has agreed. It comes after them: an account still waiting for
  * approval has nothing to agree to yet. The server records the agreement on
- * the account's own record (`acceptRules`), and the profile listener lifts
- * this screen when it lands, on every device the account uses.
+ * the account's own record (`acceptRules`), and its answer lifts this screen
+ * (`onAgreed`). The record lifts it on the account's other devices.
  *
  * The words are the institute's (decided 2026-10-16, `docs/STORE-RELEASE.md`
  * decision 4). They state no minimum age, on purpose: an age above the one
  * Apple calculates would force the rating up.
  */
-export function RulesScreen() {
+export function RulesScreen({ onAgreed }: { onAgreed: () => void }) {
   const { active, run } = useOneAtATime();
   const [error, setError] = useState<string | null>(null);
-  // Held busy after the server has the agreement, until the listener swaps
-  // this screen out: an "I agree" that comes back to life reads as refused.
-  const [agreed, setAgreed] = useState(false);
   return (
     <Screen title="Before you continue">
       <Card>
@@ -104,13 +101,13 @@ export function RulesScreen() {
         <Button
           testID="rules-agree"
           label="I agree"
-          busy={active === 'agree' || agreed}
+          busy={active === 'agree'}
           onPress={() =>
             void run('agree', async () => {
               setError(null);
               try {
                 await acceptRules();
-                setAgreed(true);
+                onAgreed();
               } catch (e) {
                 setError(errorText(e));
               }
@@ -121,7 +118,6 @@ export function RulesScreen() {
           testID="rules-sign-out"
           label="Sign out"
           variant="secondary"
-          disabled={agreed}
           onPress={() => void run('signOut', signOut)}
         />
       </Card>

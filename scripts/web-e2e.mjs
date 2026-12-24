@@ -496,6 +496,27 @@ check(
   (await firstOf(admin, 'rules-agree', 'cohorts-add')) === 'rules-agree' && !(await shows(admin, 'tab-more')),
 );
 check('nothing is recorded before "I agree"', (await acceptanceOf('staffUsers', 'email', FIRST_ADMIN_EMAIL)) === null);
+/*
+ * THE SERVER'S ANSWER LIFTS THE GATE, not the profile listener's word of it.
+ * An approval has just changed this account's claims, which can cost the
+ * listener an update: once in CI the agreement was recorded and the rules
+ * stood there for good, "I agree" dead under them. Here the listener has
+ * nothing to say at all: the answer is given to the page and never recorded,
+ * so a page opened afresh meets the rules again.
+ */
+await admin.route('**/acceptRules', (route) =>
+  route.request().method() === 'OPTIONS'
+    ? route.continue()
+    : route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { result: { rulesAcceptedAt: Date.now() } } }),
+);
+await tap(admin, 'rules-agree');
+check(
+  '"I agree" goes on to the app at the server’s answer, though nothing else says so',
+  (await firstOf(admin, 'tab-courses')) === 'tab-courses',
+);
+await admin.unroute('**/acceptRules');
+await admin.reload({ waitUntil: 'domcontentloaded' });
+check('and it is the record that counts: unrecorded, the rules are back', (await firstOf(admin, 'rules-agree', 'tab-courses')) === 'rules-agree');
 await agreeToRules(admin, 'tab-courses');
 const adminAgreed = await acceptanceOf('staffUsers', 'email', FIRST_ADMIN_EMAIL);
 check(

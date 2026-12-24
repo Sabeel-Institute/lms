@@ -243,6 +243,10 @@ const navTheme = {
 
 export default function App() {
   const session = useSession();
+  // The account that has just agreed to the rules here. Its record says so
+  // too, but reaches this device through the profile listener, which can miss
+  // an update while an approval changes the claims under it.
+  const [agreedNow, setAgreedNow] = useState<string | null>(null);
   // The institute's floor for Android builds, read before anything else: a
   // retired build shows the update screen whether or not anyone is signed in.
   const { outdated } = useMinVersion();
@@ -296,10 +300,10 @@ export default function App() {
           <ActivityIndicator size="large" color={t.accent.base} />
         </View>
       );
-    } else if (!hasAcceptedRules(profile.doc)) {
+    } else if (!hasAcceptedRules(profile.doc) && agreedNow !== user.uid) {
       // The institute's rules, before any screen a person can post from — and
       // before the navigator exists at all, so no URL reaches past it.
-      content = <RulesScreen />;
+      content = <RulesScreen onAgreed={() => setAgreedNow(user.uid)} />;
     } else {
       headerless = false;
       const role = claims.role as Role;
