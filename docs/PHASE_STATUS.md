@@ -45,6 +45,18 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-24 — Web: ask an AI assistant about your courses
+
+**For teachers**
+- **Connect an AI assistant** such as Claude or ChatGPT and ask it about your
+  courses: what is due and who hasn't handed in, sessions with no attendance or
+  recording, a student's history, grades and comments, recordings and files. It
+  signs in as you, reads what you can read, and can change nothing.
+  **More → Help → Connecting an AI assistant** has the address and the steps.
+
+The website and the server only; the phone apps get the Help page with the
+next app release, and an assistant works without it.
+
 ### 2026-12-19 — Teachers read every course — v1.6.0
 
 **For teachers**
@@ -2212,6 +2224,16 @@ the day everyone moves.
 
 ## Verification log
 
+- 2026-12-24 — **The MCP server, functions and web only** (#168, `35cc0fc`).
+  The three TTL policies on `expireAt`, then all 81 functions, then hosting.
+  `smoke:prod` passed on the live site (66 callables, `v1.6.0 · 35cc0fc`); an
+  unsigned `POST /mcp` answers 401 with the setup guide and
+  `WWW-Authenticate`; the OAuth metadata and `/llms.txt` are served; a client
+  registers, its sign-in page opens and goes to Google, another return
+  address is refused with 400; no new Sentry issues. Both native flows passed
+  on GitHub's Android and iPhone and on x86Sim, which found the staff flow's
+  last Back doing nothing on iOS. Not run live: a signed-in assistant, which
+  needs a staff Google account.
 - 2026-10-21 — **v0.2.1, dependency and security maintenance** (no
   feature change beyond Change password's one-at-a-time fix, already on the
   web). The backend (functions only, all 67) and the web went out the same

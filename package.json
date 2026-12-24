@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
-    "@sabeel-institute/ci-tools": "github:Sabeel-Institute/ci-tools#9004300e943041c268a6991821904c78b216f840",
+    "@sabeel-institute/ci-tools": "github:Sabeel-Institute/ci-tools#3c2af11bb64eab544ea7062b152ad1db45b3908b",
     "@sabeel/shared": "*",
     "@types/node": "^22.20.5",
     "eslint": "^10.13.0",

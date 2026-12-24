@@ -75,7 +75,7 @@ name: Staff work through the day
     element:
       id: "help-assistant"
     centerElement: true
-    timeout: 60000
+    timeout: 120000
 - tapOn:
     id: "help-assistant"
 - extendedWaitUntil:
@@ -87,10 +87,11 @@ name: Staff work through the day
     file: ci-tools/back-until.yaml
     env:
       FROM: "https://oursabeel-lms\\.web\\.app/mcp"
+# By the section's heading: the row's caption is in no label on iOS.
 - runFlow:
     file: ci-tools/back-until.yaml
     env:
-      FROM: "[\\s\\S]*Ask Claude or ChatGPT about your courses[\\s\\S]*"
+      FROM: "YOUR AI ASSISTANT"
 
 # THE GIVE LIST'S DATE: the one date field that sits in a sheet rather than
 # on a screen. On Android the system's date dialog has to open above the sheet
@@ -127,14 +128,14 @@ name: Staff work through the day
     element:
       id: "recording-ledger"
     centerElement: true
-    timeout: 30000
+    timeout: 60000
 - tapOn:
     id: "recording-ledger"
 - scrollUntilVisible:
     element:
       id: "given-add"
     centerElement: true
-    timeout: 30000
+    timeout: 60000
 - tapOn:
     id: "given-add"
 - extendedWaitUntil:

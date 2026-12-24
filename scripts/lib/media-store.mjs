@@ -20,7 +20,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -124,6 +124,19 @@ async function waitForPort(url, child, ms) {
 }
 
 /**
+ * The stores of runs killed before `stop()`: hundreds of megabytes each, in a
+ * /tmp that is memory with a limit per user on some machines, where they made a
+ * later run fail to write halfway through. Only one store can hold these
+ * ports, so with nothing answering on them, every other one is left over.
+ */
+async function removeLeftStores(endpoint) {
+  if (await fetch(endpoint).then(() => true, () => false)) return;
+  for (const name of readdirSync(tmpdir())) {
+    if (/^sabeel-lms-media-[A-Za-z0-9]{6}$/.test(name)) rmSync(join(tmpdir(), name), { recursive: true, force: true });
+  }
+}
+
+/**
  * Start SeaweedFS with the bucket created and CORS set. Resolves to `stop()`.
  *
  * Three identities: an admin used only here to create the bucket, and the read
@@ -135,6 +148,7 @@ export async function startMediaStore({ log = process.stderr } = {}) {
     throw new Error(`SeaweedFS not found at ${WEED_BIN}. Install it (docs/DEV-TOOLING.md) or set WEED_BIN.`);
   }
   const cfg = localMediaConfig();
+  await removeLeftStores(cfg.endpoint);
   const dir = mkdtempSync(join(tmpdir(), 'sabeel-lms-media-'));
   mkdirSync(join(dir, 'data'));
   const admin = { accessKeyId: 'local-media-admin', secretAccessKey: 'local-media-admin-secret-0000' };

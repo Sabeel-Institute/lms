@@ -773,11 +773,12 @@ and a documentation-only one run neither. To try one flow on one phone:
 gh workflow run native.yml --ref <branch> -f platform=ios -f flows=maestro/student.yaml
 ```
 
-**On the iOS simulator**: `npx sabeel-ci native-e2e --ios` (macOS) builds the
+**On the iOS simulator**: `npx sabeel-ci native-e2e --ios` builds the
 debug app for the simulator with `sabeel-ci native-build ios` (a prebuild
 scoped to iOS, the committed `Podfile.lock`, `xcodebuild` for
 `iphonesimulator`), boots the iPhone simulator it built for, installs the app
-and runs the same flows. Each flow
+and runs the same flows. That is a Mac; on this machine `iphone-linux flows`
+runs them on the x86Sim phone ("The iPhone app on Linux" below). Each flow
 takes the installed app's id as `${APP_ID}`, since the Android and iOS builds
 differ. Two iOS differences shape the flows: a pressable card's texts are one
 accessibility label on iOS, and Maestro matches a label whole, so texts inside
@@ -841,6 +842,17 @@ x86sim --phone sabeel launch com.sabeelinstitute.lms
 npx sabeel-ci iphone-linux tap "as faisal.shah (first admin)"
 ```
 
+**The flows before a push**, for a change that touches the phone apps, with
+nothing else running on the emulators' ports or Metro's:
+
+```sh
+npx sabeel-ci iphone-linux flows                    # both, 12 to 16 minutes
+npx sabeel-ci iphone-linux flows maestro/staff.yaml # one
+```
+
+- `npx sabeel-ci iphone-linux sound` while a recording plays says whether it
+  can be heard, which the player's clock does not.
+
 - The app reaches the emulators at `127.0.0.1` (`EMULATOR_HOST` in
   `app/src/env.ts`), so nothing needs forwarding.
 - Staff sign in through the dev row (`as … (first admin)`, `as manager`); a
@@ -852,8 +864,10 @@ npx sabeel-ci iphone-linux tap "as faisal.shah (first admin)"
   "body":{"path":"courses/<course id>/sessions/<session id>"}}`, sent with
   the app in the background (`x86sim --phone sabeel press home`) after the app
   was allowed notifications, then the banner tapped at (201, 92) in points.
-- Re-seeding (`scripts/dev.sh ios` again) empties Auth, so the phone's saved
-  session names an account that is gone: sign in again.
+- Re-seeding (`scripts/dev.sh ios` again) empties Auth, so it also puts the
+  app back as first installed (`iphone-linux as-new`): sign in again. A seed
+  run by hand leaves the app signed in as an account that is gone, on a
+  spinner.
 
 ## Verifying the dev sign-in row is not shippable
 
