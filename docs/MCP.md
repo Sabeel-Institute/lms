@@ -44,7 +44,10 @@ sequenceDiagram
 
 - **Staff only, and only while they are.** Every call reads the Auth record
   and the `staffUsers` record. Disabling somebody ends their assistant's access
-  with the next call. A student is refused.
+  with the next call, and ends it for good: a sign-in from before the
+  account's sessions were ended stays ended when it is switched on again. To
+  cut off a lost laptop, disable the account and enable it. A student is
+  refused.
 - **What a teacher sees in the app, no more.** The Admin SDK is not held by
   `firestore.rules`, so `MCP_READS` lists the collections the tools may read
   and `rules.mcp.test.ts` holds it to exactly the ones the rules let a teacher

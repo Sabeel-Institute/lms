@@ -16,7 +16,12 @@ import { at } from './mcpAnswers';
 /** What one tool answer may carry of the files themselves; past it, a file is its link. */
 const MAX_READ_BYTES = 10 * 2 ** 20;
 const MAX_IMAGE_BYTES = 3 * 2 ** 20;
-const MAX_TEXT_CHARS = 60_000;
+/**
+ * How many characters of files, students' answers or a spreadsheet one answer
+ * says in all. More is refused or cut short by the assistants themselves, and
+ * then nobody is told what is missing.
+ */
+export const MAX_SAID_CHARS = 80_000;
 /** A Word or PowerPoint file's text parts, unzipped: far past any real one, short of a zip bomb. */
 const MAX_UNZIPPED_BYTES = 30 * 2 ** 20;
 
@@ -39,7 +44,9 @@ export function officeText(bytes: Uint8Array): string {
       strFromU8(parts[name])
         .split(/<\/(?:w|a):p>/)
         .map((p) =>
-          [...p.matchAll(/<(?:w|a):t(?:\s[^>]*)?>([^<]*)<|<(w:tab|w:br|a:br)\b/g)].map((m) => (m[2] ? ' ' : m[1])).join(''),
+          // `[^<>]`, never `[^>]`: a file of nothing but `<w:t ` would
+          // otherwise be read to its end once for each of them.
+          [...p.matchAll(/<(?:w|a):t(?:\s[^<>]*)?>([^<]*)<|<(w:tab|w:br|a:br)\b/g)].map((m) => (m[2] ? ' ' : m[1])).join(''),
         )
         .join('\n')
         .trim(),
@@ -72,19 +79,31 @@ async function contentOf(file: AttachmentFile, url: string): Promise<Content | s
     return 'The file could not be read: it may be damaged or locked. Give the person the link.';
   }
   if (!text) return 'There is no text in this file: it is probably a scan or a photo. Give the person the link.';
-  return { type: 'text', text: text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}\n[The rest is cut: ${text.length} characters in all.]` : text };
+  return { type: 'text', text };
 }
 
 /** Each file's link and, asked for, what it says, until the answer has carried all it may. */
 export async function filesAnswer(files: { of: string; file: AttachmentFile }[], read: boolean): Promise<Content[]> {
+  const FULL = 'Left out: this answer is full. Ask for this file on its own.';
   const out: Content[] = [];
   let left = MAX_READ_BYTES;
+  let said = 0;
   for (const { of, file } of files) {
     const link = await signGet(file.storageKey, READ_URL_TTL_MS, file.name);
     let content: Content | string | undefined;
     if (read) {
-      content = file.sizeBytes <= left ? await contentOf(file, link.url) : 'Left out: this answer is full. Ask for this file on its own.';
+      content = file.sizeBytes <= left && said < MAX_SAID_CHARS ? await contentOf(file, link.url) : FULL;
       if (typeof content === 'object') left -= file.sizeBytes;
+      if (typeof content === 'object' && content.type === 'text') {
+        const { text } = content;
+        // One too long to say even alone is cut, and says so; one that no longer fits waits its turn.
+        if (said + text.length <= MAX_SAID_CHARS) said += text.length;
+        else if (said > 0) content = FULL;
+        else {
+          content = { type: 'text', text: `${text.slice(0, MAX_SAID_CHARS)}\n[The rest is cut: ${text.length} characters in all. The link has the whole file.]` };
+          said = MAX_SAID_CHARS;
+        }
+      }
     }
     const head = { of, file_id: file.id, name: file.name, type: file.contentType, link: link.url, link_works_until: at(link.expiresAt) };
     out.push({ type: 'text', text: JSON.stringify(typeof content === 'string' ? { ...head, not_read: content } : head) });

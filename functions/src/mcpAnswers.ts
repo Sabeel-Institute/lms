@@ -225,6 +225,19 @@ export function sessionAnswer(d: CourseData, s: WorkbookSession, stats: StatsOf,
 
 // -------------------------------------------------------------- assignments
 
+/** Where one student's work stands, for a list of who owes what: `workTally`'s own answer. */
+export function owes(
+  cw: WorkbookCoursework,
+  sub: CourseData['submissions'][number],
+  grade: CourseData['grades'][number] | undefined,
+  today: string,
+): 'can still hand in' | 'missed' | 'no' | null {
+  const tally = workTally(cw.grading, sub, grade, today, true, INSTITUTE_TIMEZONE);
+  if (!tally || tally.state === 'notRequired') return null;
+  if (tally.state === 'toDo' || tally.state === 'pastDue') return 'can still hand in';
+  return tally.state === 'missed' ? 'missed' : 'no';
+}
+
 export const WORK_STATES = ['to_do', 'past_due', 'missed', 'to_grade', 'graded_not_returned', 'returned', 'not_required', 'closed'] as const;
 export type WorkStateName = (typeof WORK_STATES)[number];
 const STATE_NAME: Record<StaffWorkState, WorkStateName> = {

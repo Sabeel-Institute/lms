@@ -68,6 +68,11 @@ describe('what an office file says', () => {
     const slide = (t: string) => `<a:p><a:r><a:t>${t}</a:t></a:r></a:p>`;
     expect(office({ 'ppt/slides/slide10.xml': slide('ten'), 'ppt/slides/slide2.xml': slide('two') })).toBe('two\n\nten');
   });
+  it('a file made to be slow to read is read at once', () => {
+    const started = Date.now();
+    office({ 'word/document.xml': '<w:t '.repeat(200_000) });
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
   it('unpacks nothing past its limit, so a zip bomb is an empty file', () => {
     expect(office({ 'word/document.xml': `<w:p><w:t>${'a'.repeat(31 * 2 ** 20)}</w:t></w:p>` })).toBe('');
   });

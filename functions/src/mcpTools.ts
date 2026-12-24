@@ -19,21 +19,23 @@ import {
   INSTITUTE_TIMEZONE,
   addDays,
   buildTodayQueue,
-  closesOn,
   daysUntilDue,
   describeAuditEntry,
   effectiveCompletion,
   isCalendarDate,
   isOverdue,
   itemLabel,
+  hasOwnDates,
+  closesOn,
+  nothingInState,
   staffLinks,
   submissionId,
-  workState,
   workbookHistory,
   zoomRecordingDate,
   zoomRecordingHours,
   type AttachmentFile,
   type CourseData,
+  type WorkbookSpec,
   type ZoomMeetingRow,
 } from '@sabeel/shared';
 import type { Reader } from './mcpAccess';
@@ -46,6 +48,7 @@ import {
   courseRef,
   fileList,
   givenAnswer,
+  owes,
   rosterAnswer,
   runningState,
   sessionAnswer,
@@ -55,7 +58,7 @@ import {
   workAnswer,
   workOf,
 } from './mcpAnswers';
-import { filesAnswer, recordingLinks, type Content } from './mcpFiles';
+import { MAX_SAID_CHARS, filesAnswer, recordingLinks, type Content } from './mcpFiles';
 import { Records, type Row } from './mcpRecords';
 import { sheetCsv, workbookLink, workbookOf } from './mcpWorkbooks';
 import { reportError } from './sentry';
@@ -161,6 +164,18 @@ function studentLine(s: Row<'students'>, last: Map<string, number>) {
   };
 }
 
+/** A workbook's tabs as text, until the answer has said all it may; one too long alone is cut at a row, and says so. */
+function tabsAsText(sheets: WorkbookSpec['sheets']): Content[] {
+  let said = 0;
+  return sheets.map((s) => {
+    let csv = sheetCsv(s.rows);
+    if (said > 0 && said + csv.length > MAX_SAID_CHARS) csv = '[Left out: this answer is full. Ask for this tab on its own.]';
+    else if (csv.length > MAX_SAID_CHARS) csv = `${csv.slice(0, csv.lastIndexOf('\n', MAX_SAID_CHARS))}\n[The rest is cut. The download has the whole tab.]`;
+    said += csv.length;
+    return { type: 'text', text: `## ${s.name}\n${csv}` };
+  });
+}
+
 /** One Zoom meeting as the picker shows it, and the sessions that day it could belong to. */
 function zoomAnswer(m: ZoomMeetingRow, sessions: Row<'sessions'>[], courses: Course[]) {
   const date = zoomRecordingDate(m);
@@ -210,7 +225,12 @@ export function instructions(reader: Reader, today: string): string {
 // -------------------------------------------------------------------- tools
 
 export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, base: string): void {
-  const names = z.union([z.string(), z.array(z.string()).max(30)]).transform((v) => (Array.isArray(v) ? v : [v]));
+  // Several names or one. An empty list is what leaving it out is: some
+  // assistants fill in every field, and "none of them" is never the question.
+  const names = z.union([z.string(), z.array(z.string()).max(30)]).transform((v) => {
+    const said = (Array.isArray(v) ? v : [v]).filter((n) => n.trim() !== '');
+    return said.length ? said : undefined;
+  });
   const day = z.string().refine(isCalendarDate, 'A date as YYYY-MM-DD');
   const course = names.optional().describe('Course names or ids. Omitted: every running course');
   const cohort = z.string().optional().describe('Cohort name or id: all its courses, archived ones too');
@@ -301,7 +321,7 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
   tool(
     'whats_waiting',
     'What needs doing',
-    'The person’s to-do, as the app’s Today shows it: sessions whose attendance was not taken, recordings missing or unpublished, work to grade or return. With it: every assignment still open, soonest first, with who has NOT handed in; every recording still open, with who has not finished it; and the sessions coming up. Covers an administrator’s every running course, a teacher’s own.',
+    'The person’s to-do, as the app’s Today shows it: sessions whose attendance was not taken, recordings missing or unpublished, work to grade or return. With it: every assignment still open, soonest first, with who has NOT handed in and can still (and until when, for one given more time) and who missed it; every recording still open, with who has not finished it; and the sessions coming up. Covers an administrator’s every running course, a teacher’s own.',
     {
       whose: z.enum(['mine', 'everyone']).optional().describe('"mine": the courses they teach; "everyone": every running course. Default: every course for an administrator, their own for a teacher'),
       course: names.optional().describe('Only these courses, whoever teaches them'),
@@ -339,15 +359,27 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
         },
       });
 
+      /*
+       * OPEN TO ANYBODY, not only to the class: a student given more time, or
+       * another try, is usually given it as the class's own date goes by, and
+       * is exactly who the teacher is asking about. The tally keeps those with
+       * nothing in by their own dates.
+       */
       const openWork = coursework
-        .filter((cw) => cw.status === 'posted' && cw.closedAt === null && !isOverdue(closesOn(cw), today))
+        .filter(
+          (cw) =>
+            cw.status === 'posted' &&
+            ((cw.closedAt === null && !isOverdue(closesOn(cw), today)) ||
+              tallies.some((t) => t.id === cw.id && t.waiting.some((g) => ['toDo', 'pastDue'].includes(nothingInState(g, today, true))))),
+        )
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
       const openListening = sessions
         .filter((s) => s.recordingId && !isOverdue(s.dueDate, today) && recordings.some((r) => r.id === s.recordingId && r.status === 'published'))
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
       const recordingIds = openListening.map((s) => s.recordingId as string);
-      const [subs, grants, completions, overrides] = await Promise.all([
+      const [subs, grades, grants, completions, overrides] = await Promise.all([
         records.where('submissions', 'courseworkId', openWork.map((cw) => cw.id)),
+        records.where('grades', 'courseworkId', openWork.map((cw) => cw.id)),
         records.where('assignments', 'recordingId', recordingIds),
         records.where('completions', 'recordingId', recordingIds),
         records.where('completionOverrides', 'recordingId', recordingIds),
@@ -369,8 +401,10 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
           url: i.courseworkId ? staffLinks.assignment(i.courseId, i.courseworkId) : staffLinks.session(i.courseId, i.sessionId),
         })),
         open_assignments: openWork.map((cw) => {
-          const active = subs.filter((s) => s.courseworkId === cw.id && s.active);
-          const states = active.map((s) => ({ s, state: workState(s, today, true) }));
+          const states = subs
+            .filter((s) => s.courseworkId === cw.id)
+            .map((s) => ({ s, state: owes(cw, s, grades.find((g) => g.id === s.id), today) }))
+            .filter((x) => x.state !== null);
           return {
             course: courseName.get(cw.courseId),
             title: cw.title,
@@ -378,8 +412,12 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
             due: cw.dueDate,
             days_until_due: daysUntilDue(cw.dueDate, today),
             late_work_until: cw.lateUntil,
-            students: states.filter((x) => x.state !== 'notRequired').length,
-            not_handed_in: states.filter((x) => ['toDo', 'pastDue', 'missed'].includes(x.state)).map((x) => name(x.s.studentUid)).sort(),
+            students: states.length,
+            not_handed_in: states
+              .filter((x) => x.state === 'can still hand in')
+              .map((x) => name(x.s.studentUid) + (hasOwnDates(x.s) ? ` (has until ${closesOn(x.s)})` : ''))
+              .sort(),
+            missed_it: states.filter((x) => x.state === 'missed').map((x) => name(x.s.studentUid)).sort(),
           };
         }),
         open_recordings: openListening.map((s) => {
@@ -635,6 +673,18 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
         records.context(),
       ]);
       const answers = f.answers ?? (kept.length === 1 || (students?.length === 1 && kept.length <= 10));
+      let said = 0;
+      let cut = false;
+      /** What a student wrote, until the answer has said all it may. */
+      const within80k = <W extends { answer?: string }>(w: W): W => {
+        if (!w.answer) return w;
+        if (said + w.answer.length <= MAX_SAID_CHARS) {
+          said += w.answer.length;
+          return w;
+        }
+        cut = true;
+        return { ...w, answer: '[Left out: this answer is full. Ask for this student on their own.]' };
+      };
       const listed = kept.map((cw) => {
         const d = datas.find((x) => x.course.id === cw.courseId)!;
         const work = workOf(d, ctx);
@@ -645,13 +695,13 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
         return {
           ...assignmentAnswer(d, cw, work, ctx),
           work: shown
-            .map((w) => ({ student: ctx.names.get(w.sub.studentUid) ?? 'someone no longer in the app', student_id: w.sub.studentUid, ...workAnswer(w, ctx, answers) }))
+            .map((w) => ({ student: ctx.names.get(w.sub.studentUid) ?? 'someone no longer in the app', student_id: w.sub.studentUid, ...within80k(workAnswer(w, ctx, answers)) }))
             .sort((a, b) => a.student.localeCompare(b.student)),
         };
       });
       // Asked about a student or a state, an assignment with none of it has nothing to say.
       const narrowed = !!students || !!f.state?.length;
-      return { today: records.today, answers_included: answers, assignments: narrowed ? listed.filter((a) => a.work.length > 0) : listed };
+      return { today: records.today, answers_included: cut ? 'some: the rest are marked, and come when asked for by student' : answers, assignments: narrowed ? listed.filter((a) => a.work.length > 0) : listed };
     },
   );
 
@@ -720,7 +770,7 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
       const shown = sheets.filter((s) => f.tabs?.some((w) => same(w, 'all') || same(w, s.name)));
       return [
         text({ file: built.filename, download: link.url, link_works_until: at(link.expiresAt), tabs: sheets.map((s) => s.name) }),
-        ...shown.map((s) => ({ type: 'text' as const, text: `## ${s.name}\n${sheetCsv(s.rows)}` })),
+        ...tabsAsText(shown),
       ];
     },
   );
@@ -757,11 +807,21 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
             ? { field: 'actorUid' as const, value: by }
             : null;
       const READ = 1000;
-      const { rows, complete } = await records.audit(
-        ask,
-        { from: f.from ? dayStart(f.from) - 86_400_000 : undefined, before: f.to ? dayStart(addDays(f.to, 2)) : undefined },
-        READ,
-      );
+      const range = { from: f.from ? dayStart(f.from) - 86_400_000 : undefined, before: f.to ? dayStart(addDays(f.to, 2)) : undefined };
+      const about = await records.audit(ask, range, READ);
+      /*
+       * A register is logged as one thing for a class, and grades returned
+       * together as one, naming the students in its detail at most: neither is
+       * filed under a student. Asked about one, their courses' log is read too,
+       * for the entries that name them and every register taken.
+       */
+      const theirs = student ? await records.where('enrollments', 'studentUid', [student.id]) : [];
+      const inCourses = await Promise.all(theirs.map((e) => records.audit({ field: 'courseId', value: e.courseId }, range, READ)));
+      const naming = inCourses
+        .flatMap((a) => a.rows)
+        .filter((e) => e.action === 'submitAttendance' || Object.values(e.detail ?? {}).some((v) => Array.isArray(v) && v.includes(student?.id)));
+      const rows = [...new Map([...about.rows, ...naming].map((e) => [e.id, e])).values()].sort((a, b) => b.at - a.at);
+      const complete = about.complete && inCourses.every((a) => a.complete);
       const current = (kind: string, id: string) =>
         kind === 'person'
           ? ctx.names.get(id)
@@ -781,6 +841,7 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
       const limit = f.limit ?? 60;
       return {
         total: lines.length,
+        note: student ? 'A register is logged as a whole: "Submitted attendance" is a register of one of their courses, not a change to this student. get_students has their marks.' : undefined,
         older_not_searched: complete ? undefined : `Only the newest ${READ} entries were searched. Narrow by dates to go further back.`,
         shown: Math.min(limit, lines.length),
         entries: lines.slice(0, limit),

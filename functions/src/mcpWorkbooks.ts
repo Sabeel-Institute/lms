@@ -29,6 +29,7 @@ export interface WorkbookOf {
 }
 interface StoredTicket extends WorkbookOf {
   uid: string;
+  madeAt: number;
   expiresAt: number;
 }
 
@@ -84,7 +85,7 @@ export async function workbookLink(base: string, uid: string, of: WorkbookOf): P
   await getFirestore()
     .collection(COLLECTIONS.mcpDownloads)
     .doc(sha(ticket))
-    .set({ uid, ...of, ...until });
+    .set({ uid, madeAt: Date.now(), ...of, ...until });
   return { url: `${base}/mcp/workbook/${ticket}`, expiresAt: until.expiresAt };
 }
 
@@ -92,7 +93,7 @@ export async function workbookLink(base: string, uid: string, of: WorkbookOf): P
 export async function downloadWorkbook(res: Response, ticket: string): Promise<void> {
   res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' });
   const stored = (await getFirestore().collection(COLLECTIONS.mcpDownloads).doc(sha(ticket)).get()).data() as StoredTicket | undefined;
-  const reader = stored && stored.expiresAt > Date.now() ? await staffReader(stored.uid) : null;
+  const reader = stored && stored.expiresAt > Date.now() ? await staffReader(stored.uid, stored.madeAt) : null;
   const built = stored && reader ? await workbookOf(new Records(reader), stored) : null;
   if (!built) {
     res.status(404).type('text/plain').send('This download link has expired. Ask your assistant for a new one.');

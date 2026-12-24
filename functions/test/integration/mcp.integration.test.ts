@@ -37,6 +37,7 @@ import { giveRecording } from '../../src/given';
 import type { Reader } from '../../src/mcpAccess';
 import { registerTools } from '../../src/mcpTools';
 import { createSessionRecord, submitAttendance } from '../../src/sessions';
+import { shutOutAccount } from '../../src/shutOut';
 import { zoomClient } from '../../src/zoom';
 import { WORD } from '../documentSamples';
 import { withAudio } from '../mediaFixtures';
@@ -270,6 +271,41 @@ describe('what a teacher asks, answered in one call', () => {
     expect(sessions[0].given_to).toEqual([expect.objectContaining({ student: 'Bilal Mcp', state: 'open', days_left: 4, given_by: 'Mcp Teacher' })]);
   });
 
+  it('who still owes work after the class’s last day: the one given more time, and until when', async () => {
+    const cw = db().collection(COLLECTIONS.coursework).doc(ids.work);
+    const sub = db().collection(COLLECTIONS.submissions).doc(submissionId(BILAL, ids.work));
+    const before = [(await cw.get()).data()!, (await sub.get()).data()!];
+    try {
+      await cw.update({ dueDate: inDays(-9), lateUntil: inDays(-2) });
+      await sub.update({ dueDate: inDays(6), lateUntil: null, moreTime: { reason: 'Travel', by: TEACHER, at: 1 } });
+      // The tally the query starts from is kept by a trigger.
+      await eventually(
+        async () => (await db().collection(COLLECTIONS.courseworkTallies).doc(ids.work).get()).data()?.waiting?.[0]?.dueDate,
+        (due) => due === inDays(6),
+      );
+      const w = await answer(TEACHER_READS, 'whats_waiting');
+      expect(w.open_assignments).toEqual([expect.objectContaining({ title: 'Reflect on patience', not_handed_in: [`Bilal Mcp (has until ${inDays(6)})`] })]);
+    } finally {
+      await cw.set(before[0]);
+      await sub.set(before[1]);
+    }
+  });
+
+  it('a recitation graded on paper is not work still owed', async () => {
+    const id = submissionId(BILAL, ids.work);
+    await saveGradeRecord(TEACHER, { courseworkId: ids.work, studentUid: BILAL, grade: { points: 9 }, feedback: 'Recited in class.' });
+    try {
+      expect((await answer(TEACHER_READS, 'whats_waiting')).open_assignments[0].not_handed_in).toEqual([]);
+    } finally {
+      await db().collection(COLLECTIONS.grades).doc(id).delete();
+    }
+  });
+
+  it('an empty list asks what leaving it out asks', async () => {
+    expect((await answer(TEACHER_READS, 'whats_waiting', { course: [] })).covers).toEqual([COURSE]);
+    expect((await answer(TEACHER_READS, 'get_assignments', { course: COURSE, student: [] })).assignments).toHaveLength(1);
+  });
+
   it('which sessions have no attendance or no recording, across every course at once', async () => {
     const titles = async (only: string) =>
       (await answer(ADMIN_READS, 'get_sessions', { cohort: 'Mcp Autumn', only })).sessions.map((s: { title: string }) => s.title).sort();
@@ -355,6 +391,31 @@ describe('what a teacher asks, answered in one call', () => {
     expect((await answer(TEACHER_READS, 'search_history', staffChange)).total).toBe(0);
   });
 
+  it('who returned a student’s grade and took their register, which the log files by class', async () => {
+    await db()
+      .collection(COLLECTIONS.auditLog)
+      .add({ at: Date.now(), actorUid: TEACHER, actorRole: 'manager', action: 'returnWork', courseId: ids.course, targets: { courseworkId: ids.work }, detail: { returned: [AMINAH], grades: '8.5/10' } });
+    const { entries } = await answer(TEACHER_READS, 'search_history', { student: 'Aminah' });
+    expect(entries).toContainEqual(expect.objectContaining({ what: 'Returned work', detail: expect.stringContaining('Aminah Mcp') }));
+    expect(entries).toContainEqual(expect.objectContaining({ what: 'Submitted attendance' }));
+    const bilals = await answer(TEACHER_READS, 'search_history', { student: 'Bilal' });
+    expect(bilals.entries.map((e: { what: string }) => e.what)).not.toContain('Returned work');
+  });
+
+  it('never more words than an assistant can take in, saying what was left out', async () => {
+    const handout = db().collection(COLLECTIONS.handouts).doc('mcp-long');
+    const files: Record<string, AttachmentFile> = {};
+    for (const n of [1, 2, 3]) {
+      const key = handoutFileKey('mcp-long', `t${n}`);
+      files[`t${n}`] = { ...(await file(`t${n}`, `Long ${n}.txt`, 'text/plain', key, new TextEncoder().encode('word '.repeat(10_000)))), addedAt: n };
+    }
+    await handout.set({ courseId: ids.other, cohortId: ids.cohort, title: 'Long', body: '', files, createdAt: 5, createdBy: TEACHER, updatedAt: 5 });
+    const a = await ask(TEACHER_READS, 'get_files', { handouts: 'mcp-long' });
+    await handout.delete();
+    expect(a.raw.length).toBeLessThan(90_000);
+    expect(a.raw).toContain('Left out');
+  });
+
   it('what is on Zoom, whether it is attached, and the session it most likely belongs to', async () => {
     const at = (day: string, topic: string, fileId: string): ZoomMeetingListing => {
       const startTime = `${day}T23:00:00Z`;
@@ -418,9 +479,29 @@ describe('signing in', () => {
     const { client_id, code_challenge } = await codeFor(TEACHER);
     const q = new URLSearchParams({ client_id, redirect_uri: REDIRECT, response_type: 'code', code_challenge, code_challenge_method: 'S256', state: '</script><b>' });
     const html = await (await fetch(`${origin()}/oauth/authorize?${q}`)).text();
-    expect(html).toContain('Test assistant');
+    // A program on a computer names itself, so the page says that is all it is.
+    expect(html).toMatch(/A program on a computer that calls itself [^<]*Test assistant/);
     const open = html.lastIndexOf('<script>') + '<script>'.length;
     expect(() => new Function(html.slice(open, html.indexOf('</script>', open)))).not.toThrow();
+  });
+
+  it('holds no connection open for messages it never sends', async () => {
+    const { access_token } = await signIn(TEACHER);
+    const r = await fetch(`${origin()}/mcp`, { headers: { Authorization: `Bearer ${access_token}`, Accept: 'text/event-stream' }, signal: AbortSignal.timeout(10_000) });
+    expect(r.status).toBe(405);
+  });
+
+  it('switching an account off ends its assistants for good, though it is switched on again', async () => {
+    const LOST = 'mcp-lost-laptop';
+    await staff(LOST, 'manager', 'Mcp Lost');
+    const old = await signIn(LOST);
+    // The revocation is kept to the second.
+    await new Promise((r) => setTimeout(r, 1100));
+    await shutOutAccount(LOST);
+    await getAuth().updateUser(LOST, { disabled: false });
+    await expect(overHttp(old.access_token)).rejects.toThrow();
+    expect((await post('/oauth/token', { grant_type: 'refresh_token', refresh_token: old.refresh_token, client_id: old.client_id })).status).toBe(400);
+    await (await overHttp((await signIn(LOST)).access_token)).close();
   });
 
   it('a teacher’s assistant reads as them, and offers only tools that read', async () => {

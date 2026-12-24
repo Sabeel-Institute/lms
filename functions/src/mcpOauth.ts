@@ -51,13 +51,16 @@ const db = () => getFirestore();
 
 interface StoredCode {
   uid: string;
+  /** When the person signed in, carried from the code to every token after it (`staffReader`). */
+  signedInAt: number;
   clientId: string;
   redirectUri: string;
   challenge: string;
   expiresAt: number;
 }
-interface StoredToken {
+export interface StoredToken {
   uid: string;
+  signedInAt: number;
   clientId: string;
   kind: 'access' | 'refresh';
   expiresAt: number;
@@ -123,7 +126,7 @@ interface AuthRequest {
   redirectUri: string;
   challenge: string;
   state: string;
-  /** Who is asking, as the page says it: the site's own name, never one the client chose for it. */
+  /** Who is asking, as the page says it: a web assistant by its site; a program on a computer only as what it calls itself. */
   asking: string;
   loopback: boolean;
 }
@@ -145,7 +148,7 @@ function authRequest(p: Record<string, unknown>): AuthRequest | string {
     redirectUri,
     challenge: p.code_challenge,
     state: String(p.state ?? ''),
-    asking: target.assistant ?? client.n,
+    asking: target.assistant ?? `A program on a computer that calls itself “${client.n}”`,
     loopback: target.loopback,
   };
 }
@@ -240,7 +243,7 @@ $('copy').onclick = async () => {
 <div id="here"><p class="hint"><b>It is on this device:</b></p><a id="back" class="btn">Return to my assistant</a></div>
 <div id="elsewhere"><p class="hint"><b>It runs on another computer</b> (for example, you're on your phone, controlling a session on your computer): copy this line and paste it to your assistant.</p>
 <textarea id="line" rows="4" readonly></textarea><button id="copy" class="alt">Copy for my assistant</button><p id="copied" class="hint"></p></div>
-<p class="hint">The line works once, for five minutes. Give it to nobody but the assistant you are connecting.</p></div>`,
+<p class="hint"><b>Never send this line to a person.</b> Whoever has it can read every student's record as you. It works once, for five minutes, and belongs only in the assistant you are connecting yourself.</p></div>`,
       script,
     ),
   );
@@ -254,13 +257,14 @@ export async function approve(req: Request, res: Response): Promise<void> {
     return;
   }
   let uid: string;
+  const signedInAt = Date.now();
   try {
     uid = (await getAuth().verifyIdToken(String(req.body.idToken ?? ''), true)).uid;
   } catch {
     res.status(401).json({ error: 'access_denied', error_description: 'Sign-in failed. Try again.' });
     return;
   }
-  if (!(await staffReader(uid))) {
+  if (!(await staffReader(uid, signedInAt))) {
     res.status(403).json({ error: 'access_denied', error_description: MCP_ACCESS_MESSAGE });
     return;
   }
@@ -268,7 +272,7 @@ export async function approve(req: Request, res: Response): Promise<void> {
   await db()
     .collection(COLLECTIONS.mcpCodes)
     .doc(sha(code))
-    .set({ uid, clientId: r.clientId, redirectUri: r.redirectUri, challenge: r.challenge, ...expiry(CODE_TTL_MS) });
+    .set({ uid, signedInAt, clientId: r.clientId, redirectUri: r.redirectUri, challenge: r.challenge, ...expiry(CODE_TTL_MS) });
   const to = new URL(r.redirectUri);
   to.searchParams.set('code', code);
   if (r.state) to.searchParams.set('state', r.state);
@@ -278,13 +282,13 @@ export async function approve(req: Request, res: Response): Promise<void> {
 // ------------------------------------------------------------------- tokens
 
 /** A new access and refresh token for `uid`, stored hashed. */
-async function issue(uid: string, clientId: string) {
+async function issue({ uid, clientId, signedInAt }: Pick<StoredToken, 'uid' | 'clientId' | 'signedInAt'>) {
   const access = newSecret();
   const refresh = newSecret();
   const tokens = db().collection(COLLECTIONS.mcpTokens);
   const batch = db().batch();
-  batch.set(tokens.doc(sha(access)), { uid, clientId, kind: 'access', ...expiry(ACCESS_TTL_MS) });
-  batch.set(tokens.doc(sha(refresh)), { uid, clientId, kind: 'refresh', ...expiry(REFRESH_TTL_MS) });
+  batch.set(tokens.doc(sha(access)), { uid, clientId, signedInAt, kind: 'access', ...expiry(ACCESS_TTL_MS) });
+  batch.set(tokens.doc(sha(refresh)), { uid, clientId, signedInAt, kind: 'refresh', ...expiry(REFRESH_TTL_MS) });
   await batch.commit();
   return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL_MS / 1000, refresh_token: refresh, scope: MCP_SCOPE };
 }
@@ -303,7 +307,7 @@ export async function tokenEndpoint(req: Request, res: Response): Promise<void> 
   const b = req.body ?? {};
   res.set('Cache-Control', 'no-store');
   const fail = (error: string, description: string) => void res.status(400).json({ error, error_description: description });
-  let found: { uid: string; clientId: string };
+  let found: Pick<StoredToken, 'uid' | 'clientId' | 'signedInAt'>;
   if (b.grant_type === 'authorization_code') {
     const code = await take<StoredCode>(COLLECTIONS.mcpCodes, b.code);
     if (!code || code.expiresAt < Date.now()) return fail('invalid_grant', 'The code is unknown or expired. Sign in again.');
@@ -320,14 +324,14 @@ export async function tokenEndpoint(req: Request, res: Response): Promise<void> 
   } else {
     return fail('unsupported_grant_type', 'Use authorization_code or refresh_token.');
   }
-  if (!(await staffReader(found.uid))) return fail('invalid_grant', MCP_ACCESS_MESSAGE);
-  res.json(await issue(found.uid, found.clientId));
+  if (!(await staffReader(found.uid, found.signedInAt))) return fail('invalid_grant', MCP_ACCESS_MESSAGE);
+  res.json(await issue(found));
 }
 
-/** The uid an access token stands for, or null. No header: no read at all. */
-export async function bearer(req: Request): Promise<string | null> {
+/** The access token a request carries, as stored, or null. No header: no read at all. */
+export async function bearer(req: Request): Promise<StoredToken | null> {
   const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/i.exec(req.get('authorization') ?? '');
   if (!m) return null;
   const t = (await db().collection(COLLECTIONS.mcpTokens).doc(sha(m[1])).get()).data() as StoredToken | undefined;
-  return t && t.kind === 'access' && t.expiresAt > Date.now() ? t.uid : null;
+  return t && t.kind === 'access' && t.expiresAt > Date.now() ? t : null;
 }

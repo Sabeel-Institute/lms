@@ -41,17 +41,24 @@ const setupGuide = (base: string) =>
   ].join('\n');
 
 async function answer(req: Request, res: Response, base: string): Promise<void> {
-  const uid = await bearer(req);
-  if (!uid) {
+  const token = await bearer(req);
+  if (!token) {
     res
       .status(401)
       .set('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${MCP_SCOPE}"`)
       .json({ error: 'unauthorized', error_description: setupGuide(base) });
     return;
   }
-  const reader = await staffReader(uid);
+  const reader = await staffReader(token.uid, token.signedInAt);
   if (!reader) {
     res.status(403).json({ error: 'access_denied', error_description: MCP_ACCESS_MESSAGE });
+    return;
+  }
+  // A GET asks to hold a stream open for messages the server starts. It never
+  // starts one, and an idle assistant would keep an instance running and paid
+  // for; the protocol's answer for that is 405, which clients take quietly.
+  if (req.method !== 'POST') {
+    res.status(405).set('Allow', 'POST').json({ error: 'method_not_allowed' });
     return;
   }
   const [{ McpServer }, { StreamableHTTPServerTransport }, { z }] = await Promise.all([
