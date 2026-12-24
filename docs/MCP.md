@@ -32,7 +32,7 @@ sequenceDiagram
 | File (`functions/src/`) | What it holds |
 |---|---|
 | `mcp.ts` | The one HTTP function: routes, metadata, the 401 |
-| `mcpOauth.ts` | Registration, the sign-in page, codes and tokens |
+| `mcpSignIn.ts` | The LMS's words and rules for app-kit's sign-in, which has the registration, the page, the codes and the tokens |
 | `mcpAccess.ts` | Who may connect, asked on every call |
 | `mcpRecords.ts` | What may be read: the only door the tools have to the database |
 | `mcpAnswers.ts` | Documents turned into answers: names, dates, states |
@@ -44,10 +44,8 @@ sequenceDiagram
 
 - **Staff only, and only while they are.** Every call reads the Auth record
   and the `staffUsers` record. Disabling somebody ends their assistant's access
-  with the next call, and ends it for good: a sign-in from before the
-  account's sessions were ended stays ended when it is switched on again. To
-  cut off a lost laptop, disable the account and enable it. A student is
-  refused.
+  with the next call; enabled again, it works again (Faisal, 2026-12-24). A
+  student is refused.
 - **What a teacher sees in the app, no more.** The Admin SDK is not held by
   `firestore.rules`, so `MCP_READS` lists the collections the tools may read
   and `rules.mcp.test.ts` holds it to exactly the ones the rules let a teacher
@@ -61,8 +59,8 @@ sequenceDiagram
   Google proves who is signing in, not who asked: the code goes to whoever
   started the sign-in. So the page names a web assistant by its address, never
   by the name it registered under, and warns when the address is not one it
-  knows (`ASSISTANT_HOSTS`: Claude and ChatGPT; add another there to drop the
-  warning). A program on a computer can be shown only as what it calls itself.
+  knows (`ASSISTANT_HOSTS` in app-kit: Claude and ChatGPT; add another there to
+  drop the warning). A program on a computer can be shown only as what it calls itself.
 - **The person may be on another device than the assistant.** A cloud assistant
   has a web address to return to, wherever the person is. One running on a
   computer waits on that computer's own 127.0.0.1, which a phone cannot reach,
@@ -86,6 +84,9 @@ policy (`firestore.indexes.json`) deletes them. No client reads them.
 Widen a tool before adding one: an assistant picks better among eleven
 than thirty. A new collection goes in `MCP_READS`, and the rules test says whether
 a teacher may read it. A new field of an answer belongs in `mcpAnswers.ts`.
+The sign-in is app-kit's, one for the LMS and Kanban
+(`docs/DESIGN-ASSISTANT-SIGN-IN.md` there): a change to it goes there, and
+people connected before it stay connected.
 The MCP library is loaded on the first call, never at the top of a file: every
 function ships in one bundle (`bundleExternals.test.ts`).
 

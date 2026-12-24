@@ -104,7 +104,7 @@ export const COLLECTIONS = {
   cleanupTasks: 'cleanupTasks',
   /** The MCP server's sign-in codes, tokens and workbook download links, each
    *  keyed by its hash and deleted by a TTL policy on `expireAt`. Server-only
-   *  (`functions/src/mcpOauth.ts`, `mcpDownloads.ts`). */
+   *  (app-kit's assistant sign-in, `functions/src/mcpWorkbooks.ts`). */
   mcpCodes: 'mcpCodes',
   mcpTokens: 'mcpTokens',
   mcpDownloads: 'mcpDownloads',

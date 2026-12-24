@@ -4,15 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { officeText } from '../../src/mcpFiles';
 import { named } from '../../src/mcpNames';
-import { redirectTarget } from '../../src/mcpOauth';
 
 const SRC = resolve(import.meta.dirname, '../../src');
 
 /**
  * NOTHING AN ASSISTANT CALLS CAN CHANGE THE RECORD. The server runs with the
  * rights of every other function, so this holds the code itself: the files
- * the tools are made of name no way to write, and only the sign-in and the
- * workbook links, which keep their own hashes, touch the database directly.
+ * the tools are made of name no way to write, and only the workbook links,
+ * which keep their own hashes, touch the database directly. The sign-in's are
+ * app-kit's, tested there.
  */
 describe('the MCP tools only read', () => {
   const files = readdirSync(SRC).filter((f) => f.startsWith('mcp'));
@@ -21,46 +21,16 @@ describe('the MCP tools only read', () => {
 
   it('finds a write where there is one', () => {
     expect(files).toEqual(expect.arrayContaining(['mcpTools.ts', 'mcpRecords.ts', 'mcpAnswers.ts', 'mcpFiles.ts']));
-    expect(source('mcpOauth.ts')).toMatch(WRITES);
     expect(source('mcpWorkbooks.ts')).toMatch(WRITES);
     expect(source('overrides.ts')).toMatch(WRITES);
   });
-  it.each(files.filter((f) => !['mcpOauth.ts', 'mcpWorkbooks.ts'].includes(f)))('%s writes nothing', (f) => {
+  it.each(files.filter((f) => f !== 'mcpWorkbooks.ts'))('%s writes nothing', (f) => {
     expect(source(f)).not.toMatch(WRITES);
   });
-  it('and the two that keep hashes write to their own collections alone', () => {
-    for (const f of ['mcpOauth.ts', 'mcpWorkbooks.ts']) {
-      const named = [...source(f).matchAll(/COLLECTIONS\.(\w+)/g)].map((m) => m[1]);
-      expect(named.filter((c) => !c.startsWith('mcp'))).toEqual([]);
-    }
+  it('and the one that keeps hashes writes to its own collection alone', () => {
+    const named = [...source('mcpWorkbooks.ts').matchAll(/COLLECTIONS\.(\w+)/g)].map((m) => m[1]);
+    expect(new Set(named)).toEqual(new Set(['mcpDownloads']));
   });
-});
-
-describe('where a sign-in may send its code', () => {
-  it.each([
-    ['https://claude.ai/api/mcp/auth_callback', { kind: 'site', host: 'claude.ai', name: 'Claude' }],
-    ['https://claude.com/api/mcp/auth_callback', { kind: 'site', host: 'claude.com', name: 'Claude' }],
-    ['https://chatgpt.com/connector/oauth/abc', { kind: 'site', host: 'chatgpt.com', name: 'ChatGPT' }],
-    ['http://127.0.0.1:33418/callback', { kind: 'computer' }],
-    ['http://localhost:5555/cb', { kind: 'computer' }],
-    ['cursor://anysphere.cursor-mcp/oauth/callback', { kind: 'app', name: 'Cursor' }],
-    // Any other site, by the address it is and never as an assistant we know.
-    ['https://agent.example/cb', { kind: 'site', host: 'agent.example', name: null }],
-    ['https://claude.ai.evil.example/cb', { kind: 'site', host: 'claude.ai.evil.example', name: null }],
-    ['https://claude.ai:8443/cb', { kind: 'site', host: 'claude.ai:8443', name: null }],
-  ])('%s', (uri, target) => expect(redirectTarget(uri)).toEqual(target));
-
-  it.each([
-    'https://claude.ai@evil.example/cb',
-    'http://claude.ai/cb',
-    'http://127.0.0.1.evil.example/cb',
-    'javascript:alert(1)',
-    'data:text/html,x',
-    'file:///etc/passwd',
-    'constructor',
-    '',
-    undefined,
-  ])('never %s', (uri) => expect(redirectTarget(uri)).toBeNull());
 });
 
 describe('which one a teacher means', () => {

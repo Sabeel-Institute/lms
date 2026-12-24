@@ -622,20 +622,35 @@ describe('signing in', () => {
     expect(r.status).toBe(405);
   });
 
-  it('switching an account off ends its assistants for good, though it is switched on again', async () => {
-    const LOST = 'mcp-lost-laptop';
-    await staff(LOST, 'manager', 'Mcp Lost');
-    const old = await signIn(LOST);
-    // The revocation is kept to the second.
-    await new Promise((r) => setTimeout(r, 1100));
-    await shutOutAccount(LOST);
-    await getAuth().updateUser(LOST, { disabled: false });
-    // Told to sign in again, which is what puts it right.
-    const ended = await fetch(`${origin()}/mcp`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${old.access_token}` } });
-    expect(ended.status).toBe(401);
-    expect(ended.headers.get('www-authenticate')).toContain('oauth-protected-resource');
-    expect((await post('/oauth/token', { grant_type: 'refresh_token', refresh_token: old.refresh_token, client_id: old.client_id })).status).toBe(400);
-    await (await overHttp((await signIn(LOST)).access_token)).close();
+  it('switching an account off ends its assistants at the next call; switched on again, they work again', async () => {
+    const AWAY = 'mcp-away';
+    await staff(AWAY, 'manager', 'Mcp Away');
+    const { access_token, refresh_token, client_id } = await signIn(AWAY);
+    const call = () =>
+      fetch(`${origin()}/mcp`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access_token}` } });
+    const refresh = () => post('/oauth/token', { grant_type: 'refresh_token', refresh_token, client_id });
+    await shutOutAccount(AWAY);
+    const off = await call();
+    expect(off.status).toBe(401);
+    expect(off.headers.get('www-authenticate')).toContain('oauth-protected-resource');
+    expect((await refresh()).status).toBe(400);
+    await getAuth().updateUser(AWAY, { disabled: false });
+    await (await overHttp(access_token)).close();
+    expect((await refresh()).status).toBe(200);
+  });
+
+  it('an assistant connected before the sign-in was shared with Kanban stays connected', async () => {
+    // As functions/src/mcpOauth.ts wrote it, `signedInAt` and all (v1.6.0's MCP server).
+    const refresh_token = randomBytes(32).toString('base64url');
+    const client_id = `c1.${Buffer.from(JSON.stringify({ r: [REDIRECT], n: 'Claude Code' })).toString('base64url')}`;
+    const expiresAt = Date.now() + 30 * 24 * 3600 * 1000;
+    await db()
+      .collection(COLLECTIONS.mcpTokens)
+      .doc(createHash('sha256').update(refresh_token).digest('hex'))
+      .set({ uid: TEACHER, clientId: client_id, signedInAt: Date.now() - 1000, kind: 'refresh', expiresAt, expireAt: Timestamp.fromMillis(expiresAt) });
+    const renewed = await post('/oauth/token', { grant_type: 'refresh_token', refresh_token, client_id });
+    expect(renewed.status).toBe(200);
+    await (await overHttp(renewed.body.access_token)).close();
   });
 
   it('any website’s assistant may connect, and the page names it by its address, not by what it calls itself', async () => {

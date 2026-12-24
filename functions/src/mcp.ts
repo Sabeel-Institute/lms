@@ -5,7 +5,7 @@
  * One HTTP function behind Hosting (`/mcp`, `/oauth/*`,
  * `/.well-known/oauth-*`). An unsigned call answers 401 naming where to sign
  * in, which Claude, ChatGPT and the coding agents follow by themselves
- * (`mcpOauth.ts`); a signed one is answered by `mcpTools.ts`, which reads
+ * (`mcpSignIn.ts`); a signed one is answered by `mcpTools.ts`, which reads
  * through `mcpRecords.ts` and nothing else.
  *
  * THE MCP LIBRARY IS LOADED WHEN IT IS FIRST CALLED. Every function here
@@ -18,12 +18,15 @@ import { APP_NAME, INSTITUTE_TIMEZONE, WEB_APP_URL, todayInZone } from '@sabeel/
 import { isEmulatorProject } from './env';
 import { MEDIA_READ_SECRETS } from './mediaStore';
 import { staffReader } from './mcpAccess';
-import { MCP_SCOPE, approve, authorizePage, bearer, register, tokenEndpoint, type Response } from './mcpOauth';
+import { signIn } from './mcpSignIn';
 import { instructions, registerTools } from './mcpTools';
 import { downloadWorkbook } from './mcpWorkbooks';
 import { SENTRY_DSN } from './reported';
 import { reportError } from './sentry';
 import { ZOOM_SECRETS } from './zoom';
+
+/** The response `onRequest` hands its handler. */
+type Response = Parameters<Parameters<typeof onRequest>[0]>[1];
 
 /** The server's address: the website's, or on the emulators the function's own. */
 function baseOf(req: Request): string {
@@ -41,14 +44,14 @@ const setupGuide = (base: string) =>
   ].join('\n');
 
 async function answer(req: Request, res: Response, base: string): Promise<void> {
-  const token = await bearer(req);
-  const reader = token && (await staffReader(token.uid, token.signedInAt));
+  const uid = await signIn.person(req);
+  const reader = uid && (await staffReader(uid));
   // One answer for no sign-in and for one that has ended: sign in, where
   // somebody no longer staff is told so.
   if (!reader) {
     res
       .status(401)
-      .set('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${MCP_SCOPE}"`)
+      .set('WWW-Authenticate', signIn.challenge(base))
       .json({ error: 'unauthorized', error_description: setupGuide(base) });
     return;
   }
@@ -86,25 +89,8 @@ export const mcp = onRequest(
     const base = baseOf(req);
     const path = req.path.replace(/\/+$/, '') || '/';
     try {
-      if (req.method === 'GET' && path.startsWith('/.well-known/oauth-protected-resource')) {
-        res.json({ resource: `${base}/mcp`, authorization_servers: [base], bearer_methods_supported: ['header'], scopes_supported: [MCP_SCOPE], resource_name: APP_NAME });
-      } else if (req.method === 'GET' && path.startsWith('/.well-known/oauth-authorization-server')) {
-        res.json({
-          issuer: base,
-          authorization_endpoint: `${base}/oauth/authorize`,
-          token_endpoint: `${base}/oauth/token`,
-          registration_endpoint: `${base}/oauth/register`,
-          response_types_supported: ['code'],
-          grant_types_supported: ['authorization_code', 'refresh_token'],
-          code_challenge_methods_supported: ['S256'],
-          token_endpoint_auth_methods_supported: ['none'],
-          scopes_supported: [MCP_SCOPE],
-        });
-      } else if (req.method === 'POST' && path === '/oauth/register') register(req, res);
-      else if (req.method === 'GET' && path === '/oauth/authorize') authorizePage(req, res);
-      else if (req.method === 'POST' && path === '/oauth/approve') await approve(req, res);
-      else if (req.method === 'POST' && path === '/oauth/token') await tokenEndpoint(req, res);
-      else if (req.method === 'GET' && path.startsWith('/mcp/workbook/')) await downloadWorkbook(res, path.slice('/mcp/workbook/'.length));
+      if (await signIn.handle(req, res, base)) return;
+      if (req.method === 'GET' && path.startsWith('/mcp/workbook/')) await downloadWorkbook(res, path.slice('/mcp/workbook/'.length));
       else if (path === '/mcp') await answer(req, res, base);
       else res.status(404).json({ error: 'not_found' });
     } catch (e) {

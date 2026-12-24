@@ -5,7 +5,7 @@ import { FIREBASE_PROJECT_ID } from './constants';
 // web"), or `firebase apps:sdkconfig WEB <appId>`.
 //
 // Here rather than in the app because the MCP server's sign-in page
-// (functions/src/mcpOauth.ts) signs people in with it too.
+// (functions/src/mcpSignIn.ts) signs people in with it too.
 //
 // Under EXPO_PUBLIC_USE_EMULATORS=1, the app's firebase.ts overrides projectId to the demo
 // project and the bucket to the emulator's, so a dev/emulator bundle never
