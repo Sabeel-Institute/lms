@@ -65,6 +65,7 @@ import {
   workOf,
 } from './mcpAnswers';
 import { MAX_SAID_CHARS, filesAnswer, recordingLinks, type Content } from './mcpFiles';
+import { named } from './mcpNames';
 import { Records, type Row } from './mcpRecords';
 import { sheetCsv, workbookLink, workbookOf } from './mcpWorkbooks';
 import { reportError } from './sentry';
@@ -76,10 +77,10 @@ type Course = Row<'courses'>;
 // ------------------------------------------------------------ naming things
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-/** Every word asked for, in any order, whatever the case and accents: the search People uses. */
+/** For narrowing a list, where a loose match costs a line too many: the search People uses. Which one is MEANT is `named`. */
 const within = matchesName;
 
-/** The one thing `wanted` names: by id, by its whole name, or by a part only one has. Several: the refusal lists them. */
+/** The one thing `wanted` names, by id or by name (`named`). Several: the one preferred, or a refusal that lists them. */
 function pick<T extends { id: string }>(
   items: readonly T[],
   wanted: string,
@@ -90,9 +91,7 @@ function pick<T extends { id: string }>(
 ): T {
   const byId = items.find((i) => i.id === wanted);
   if (byId) return byId;
-  const said = (t: T) => names(t).filter((n): n is string => !!n);
-  const exact = items.filter((i) => said(i).some((n) => same(n, wanted)));
-  const hits = exact.length ? exact : items.filter((i) => said(i).some((n) => within(n, wanted)));
+  const hits = named(items, wanted, names);
   const preferred = hits.filter(prefer);
   if (hits.length === 1) return hits[0];
   if (preferred.length === 1) return preferred[0];
@@ -100,11 +99,16 @@ function pick<T extends { id: string }>(
   throw new Refusal(`"${wanted}" is ${hits.length} ${what}s: ${hits.slice(0, 20).map((h) => `${label(h)} [${h.id}]`).join('; ')}. Ask again with one id.`);
 }
 
-/** Those `wanted` names, each by id, by its whole title, or by words in it: "Session 1" is not also Session 10. */
-function titled<T extends { id: string; title: string }>(items: readonly T[], wanted: readonly string[]): T[] {
+/**
+ * Those `wanted` names, each by id or by title (`named`), course by course:
+ * last term's "Homework 1" does not stand for this term's "Homework 1:
+ * Intentions".
+ */
+function titled<T extends { id: string; title: string; courseId: string }>(items: readonly T[], wanted: readonly string[]): T[] {
+  const courses = [...new Set(items.map((i) => i.courseId))].map((id) => items.filter((i) => i.courseId === id));
   const hits = wanted.flatMap((w) => {
-    const exact = items.filter((i) => i.id === w || same(i.title, w));
-    return exact.length ? exact : items.filter((i) => within(i.title, w));
+    const byId = items.filter((i) => i.id === w);
+    return byId.length ? byId : courses.flatMap((c) => named(c, w, (i) => [i.title]));
   });
   return [...new Set(hits)];
 }

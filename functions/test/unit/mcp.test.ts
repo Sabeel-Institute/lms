@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { officeText } from '../../src/mcpFiles';
+import { named } from '../../src/mcpNames';
 import { redirectTarget } from '../../src/mcpOauth';
 
 const SRC = resolve(import.meta.dirname, '../../src');
@@ -60,6 +61,27 @@ describe('where a sign-in may send its code', () => {
     '',
     undefined,
   ])('never %s', (uri) => expect(redirectTarget(uri)).toBeNull());
+});
+
+describe('which one a teacher means', () => {
+  const who = (names: string[], wanted: string) => named(names, wanted, (n) => [n]);
+
+  it.each([
+    // Never the middle of a word: another student's record is not an answer.
+    ['Ali Raza', ['Syed Ali Raza', 'Khalid Raza'], ['Syed Ali Raza']],
+    ['Ali Malik', ['Sara Malik'], []],
+    ['Hikam I', ['Hikam I: Beginnings', 'Hikam Foundations'], ['Hikam I: Beginnings']],
+    ['Arabic I', ['Arabic I', 'Arabic II', 'Arabic III'], ['Arabic I']],
+    ['Session 1', ['Session 1 — Introduction', 'Session 10 — Review'], ['Session 1 — Introduction']],
+    // The names people use for each other.
+    ['ahmed khan', ['Ahmed Raza Khán', 'Ahmed Syed'], ['Ahmed Raza Khán']],
+    ['khatib', ['Fátima Al-Khatib'], ['Fátima Al-Khatib']],
+    ['Fatim', ['Fátima Al-Khatib', 'Omar'], ['Fátima Al-Khatib']],
+    // Two it could be: both, for the caller to ask which.
+    ['Fatima', ['Fatima Ahmed', 'Fatima Noor'], ['Fatima Ahmed', 'Fatima Noor']],
+    ['fatima@example.com', ['fatima.ahmed@example.com'], []],
+    ['  ', ['Anyone'], []],
+  ])('%s, among %j', (wanted, names, meant) => expect(who(names, wanted)).toEqual(meant));
 });
 
 describe('what an office file says', () => {

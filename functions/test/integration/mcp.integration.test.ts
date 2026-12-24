@@ -35,6 +35,7 @@ import { createCourseworkRecord, handInWork, postCourseworkRecord, returnWorkRec
 import { createEnrollmentRecord } from '../../src/enrollments';
 import { giveRecording } from '../../src/given';
 import type { Reader } from '../../src/mcpAccess';
+import { MCP_READS } from '../../src/mcpRecords';
 import { registerTools } from '../../src/mcpTools';
 import { createSessionRecord, submitAttendance } from '../../src/sessions';
 import { shutOutAccount } from '../../src/shutOut';
@@ -111,6 +112,12 @@ async function file(id: string, name: string, contentType: AttachmentFile['conte
 
 beforeAll(async () => {
   if (getApps().length === 0) initializeApp({ projectId: EMULATOR_PROJECT_ID });
+  // An institute of its own: these tools read every student and course there
+  // is, and the other suites leave theirs, half of them mere stand-ins.
+  for (const c of [...MCP_READS, COLLECTIONS.auditLog, COLLECTIONS.zoomImports]) {
+    const { docs } = await db().collection(c).get();
+    await Promise.all(docs.map((d) => d.ref.delete()));
+  }
   await staff(ADMIN, 'admin', 'Mcp Admin');
   await staff(TEACHER, 'manager', 'Mcp Teacher');
   await staff(COLLEAGUE, 'manager', 'Mcp Colleague');
@@ -370,12 +377,18 @@ describe('what a teacher asks, answered in one call', () => {
     expect((await answer(TEACHER_READS, 'get_assignments', { course: COURSE, student: [] })).assignments).toHaveLength(1);
   });
 
+  it('never another student whose name has the letters of the one asked for', async () => {
+    const other = await ask(TEACHER_READS, 'get_students', { student: 'Med Khan' });
+    expect(other.isError).toBe(true);
+    expect(other.raw).toContain('There is no student called');
+  });
+
   it('the session named, not every one whose name begins with it', async () => {
-    const ten = await createSessionRecord(COLLEAGUE, { courseId: ids.other, date: inDays(-4), title: 'Class 10', dueDate: inDays(5), notes: '' });
-    const one = await createSessionRecord(COLLEAGUE, { courseId: ids.other, date: inDays(-5), title: 'Class 1', dueDate: inDays(5), notes: '' });
+    const ten = await createSessionRecord(COLLEAGUE, { courseId: ids.other, date: inDays(-4), title: 'Class 10 — Review', dueDate: inDays(5), notes: '' });
+    const one = await createSessionRecord(COLLEAGUE, { courseId: ids.other, date: inDays(-5), title: 'Class 1 — Introduction', dueDate: inDays(5), notes: '' });
     const { sessions } = await answer(TEACHER_READS, 'get_sessions', { course: 'Mcp Tafseer', session: 'class 1' });
     await Promise.all([ten, one].map((s) => db().collection(COLLECTIONS.sessions).doc(s.id).delete()));
-    expect(sessions.map((s: { title: string }) => s.title)).toEqual(['Class 1']);
+    expect(sessions.map((s: { title: string }) => s.title)).toEqual(['Class 1 — Introduction']);
   });
 
   it('which sessions have no attendance or no recording, across every course at once', async () => {
