@@ -19,7 +19,7 @@ export type RootStackParamList = {
   Help: undefined;
   /** One help film, by its id in `HELP_VIDEOS`. */
   HelpFilm: { id: string };
-  /** Connecting an AI assistant: staff, from Help on the website. */
+  /** Connecting an AI assistant: staff, from Help. */
   Assistant: undefined;
   /** Report a problem: both populations, from More. */
   Report: undefined;

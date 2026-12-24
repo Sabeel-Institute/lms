@@ -75,7 +75,7 @@ On the website, Help starts with the **App Store** and **Google Play**
 badges, each opening the app's page in its store. The iPhone app is found
 only through this link: searching the App Store does not show it.
 
-For staff, Help on the website ends with **Connecting an AI assistant**: how to
+For staff, Help ends with **Connecting an AI assistant**: how to
 let Claude or ChatGPT read the LMS for you. Ask it what you would otherwise
 look up: *Who hasn't handed in the assignment due Friday? Which sessions have
 no attendance, and is the recording on Zoom? How is this student doing, and

@@ -3,7 +3,7 @@
 A teacher or an administrator connects Claude, ChatGPT or a coding agent to
 `https://oursabeel-lms.web.app/mcp`, signs in with Google, and the assistant
 reads the LMS as them. It changes nothing. Setting it up, for people: Help →
-Connecting an AI assistant, on the website; for agents: `app/public/llms.txt`.
+Connecting an AI assistant, for staff on the website and in the phone apps; for agents: `app/public/llms.txt`.
 
 ```mermaid
 sequenceDiagram

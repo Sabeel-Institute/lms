@@ -37,15 +37,15 @@ const STAFF_SECTIONS: { audience: HelpAudience; title: string }[] = [
  * a student through what the student sees. On the web it opens with the
  * stores' badges (`StoreLinks`), the one place that links to the phone apps.
  * A website-only film is listed on the web at every width and never in the
- * phone apps; it has only its computer cut. Staff on the website also find
- * how to connect an AI assistant (`AssistantScreen`).
+ * phone apps; it has only its computer cut. Staff also find how to
+ * connect an AI assistant (`AssistantScreen`).
  */
 const helpPlatform = (): HelpPlatform => (Platform.OS === 'web' ? 'web' : 'native');
 
 export function HelpScreen({ role, onOpen, onAssistant }: {
   role: 'student' | 'manager' | 'admin';
   onOpen: (id: string) => void;
-  /** Open the page on connecting an AI assistant, which only staff on the website are offered. */
+  /** Open the page on connecting an AI assistant, which only staff are offered. */
   onAssistant: () => void;
 }) {
   const films = helpVideosFor(role, helpPlatform());
@@ -69,7 +69,7 @@ export function HelpScreen({ role, onOpen, onAssistant }: {
               {rows(films.filter((f) => f.audience === audience))}
             </Fragment>
           ))}
-      {role !== 'student' && helpPlatform() === 'web' ? (
+      {role !== 'student' ? (
         <>
           <SectionTitle>Your AI assistant</SectionTitle>
           <RowList>

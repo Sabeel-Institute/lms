@@ -478,8 +478,9 @@ coding agent) to the LMS and ask it anything they could look up in the app:
 what is waiting on them, who has not handed in, a register, a student's whole
 record, what a file says, the Excel exports, what is on Zoom and not attached
 (Faisal, 2026-12-24). It signs in as them through Google and reads what they
-can see. It is read-only, and there is no student access. Set up from Help on
-the website; the phone apps do not mention it. How it works: `docs/MCP.md`.
+can see. It is read-only, and there is no student access. Help tells staff how
+to connect one, on the website and in the phone apps; a student is never shown
+it. How it works: `docs/MCP.md`.
 
 ## Notifications
 

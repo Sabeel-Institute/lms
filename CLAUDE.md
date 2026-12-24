@@ -156,8 +156,9 @@ Do not silently change any of these.
   `rules.mcp.test.ts`), never a student's draft; it answers with the shared
   functions the screens use; and any assistant may connect, the sign-in page
   naming it by its web address and never by the name it gave. A field reaches
-  assistants when it is added to `mcpAnswers.ts`, not before. The phone apps
-  never mention it.
+  assistants when it is added to `mcpAnswers.ts`, not before. Help tells staff
+  how to connect one, on the website and in the phone apps (Faisal,
+  2026-12-24); students are never shown it and cannot connect.
 - **A handout is open while the student is enrolled and the class runs**, text
   and files alike, and a class's join link is written to no history: it can hold
   a passcode.

@@ -576,14 +576,11 @@ export default function App() {
                     component={TokensScreen}
                     options={screenOptions("Tokens", "Design tokens")}
                   />
-                  {/* The website only: the phone apps name no address of its own. */}
-                  {Platform.OS === "web" ? (
-                    <Stack.Screen
-                      name="Assistant"
-                      component={AssistantScreen}
-                      options={screenOptions("Assistant", "Help")}
-                    />
-                  ) : null}
+                  <Stack.Screen
+                    name="Assistant"
+                    component={AssistantScreen}
+                    options={screenOptions("Assistant", "Help")}
+                  />
                   {USE_EMULATORS ? (
                     <Stack.Screen
                       name="Crash"

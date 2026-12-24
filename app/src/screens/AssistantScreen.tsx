@@ -42,9 +42,10 @@ const ASK = [
 
 /**
  * Help → Connecting an AI assistant: the MCP server's address and how Claude
- * and ChatGPT take it. ON THE WEBSITE ONLY, for staff: it is set up at a
- * computer, and the phone apps name no address of the website's (CLAUDE.md,
- * "The phone apps never create an account").
+ * and ChatGPT take it. For staff alone, on the website and in the phone apps:
+ * students cannot connect one, and are never shown it. It offers nobody an
+ * account, which the phone apps may not (CLAUDE.md): whoever reads this page
+ * is signed in to one, and the address answers no one else.
  */
 export function AssistantScreen() {
   const { run } = useOneAtATime();
@@ -85,7 +86,10 @@ export function AssistantScreen() {
         </View>
       </Card>
       {copied ? <Text style={styles.hint}>{copied}</Text> : null}
-      <Text style={styles.hint}>Any other assistant that takes an MCP server uses the same address.</Text>
+      <Text style={styles.hint}>
+        Set it up on a computer, at claude.ai or chatgpt.com. Any other assistant that takes an MCP server uses the same
+        address.
+      </Text>
 
       {STEPS.map(({ name, steps }) => (
         <View key={name}>

@@ -132,7 +132,7 @@ export const PRIVACY_URL = `${WEB_APP_URL}privacy`;
 /**
  * The address an AI assistant connects to: the read-only MCP server
  * (`functions/src/mcp.ts`), served on the app's own domain through a Hosting
- * rewrite. Shown to staff in Help on the website, and nowhere in the phone apps.
+ * rewrite. Shown to staff, and only to staff, in Help.
  */
 export const MCP_URL = `${WEB_APP_URL}mcp`;
 
