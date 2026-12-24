@@ -545,6 +545,22 @@ describe('signing in', () => {
     await (await overHttp((await signIn(LOST)).access_token)).close();
   });
 
+  it('any website’s assistant may connect, and the page names it by its address, not by what it calls itself', async () => {
+    const pageFor = async (redirect_uri: string, client_name: string) => {
+      const { status, body } = await post('/oauth/register', { redirect_uris: [redirect_uri], client_name });
+      expect(status).toBe(201);
+      const q = new URLSearchParams({ client_id: body.client_id, redirect_uri, response_type: 'code', code_challenge: 'x', code_challenge_method: 'S256' });
+      return (await fetch(`${origin()}/oauth/authorize?${q}`)).text();
+    };
+    const stranger = await pageFor('https://agent.example/cb', 'Claude');
+    expect(stranger).toContain('The website agent.example');
+    expect(stranger).toContain('We do not know agent.example');
+    expect(stranger).not.toContain('Claude');
+    const claude = await pageFor('https://claude.ai/api/mcp/auth_callback', 'Claude');
+    expect(claude).toContain('Claude (claude.ai)');
+    expect(claude).not.toContain('We do not know');
+  });
+
   it('a teacher’s assistant reads as them, and offers only tools that read', async () => {
     const client = await overHttp((await signIn(TEACHER)).access_token);
     expect(client.getInstructions()).toContain('Mcp Teacher');

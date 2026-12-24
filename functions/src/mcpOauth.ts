@@ -8,12 +8,12 @@
  *   the person sent back to it. One waiting on this computer's 127.0.0.1 gets
  *   them sent there, or, when it runs on another computer than the browser, a
  *   line to copy back: the page offers both.
- * - WHERE A CODE MAY GO IS A CLOSED LIST. Registration is open, as the
- *   protocol has it, so without one anybody could register an address of
- *   their own under a trusted name and send a teacher its link: one sign-in
- *   would hand over every student's record. Web assistants are named in
- *   `ASSISTANT_HOSTS`; anything else must be waiting on the person's own
- *   machine.
+ * - ANY ASSISTANT MAY CONNECT, AND THE PAGE SAYS WHERE THE KEY WILL GO.
+ *   Google proves who is signing in, not who asked: the code goes to whoever
+ *   started the sign-in, and registration is open, as the protocol has it. So
+ *   the page names a web assistant by its address, never by the name it gave
+ *   itself, and says plainly when that address is not one we know
+ *   (`ASSISTANT_HOSTS`). A site calling itself Claude reads as the site it is.
  * - Nothing is stored that is not needed. A registration is not stored: its
  *   id carries its redirect addresses. A code lives five minutes and a token
  *   its lifetime, each kept only as a hash, with `expireAt`, which a Firestore
@@ -35,11 +35,23 @@ const REFRESH_TTL_MS = 90 * 24 * 3600 * 1000;
 const CODE_TTL_MS = 5 * 60 * 1000;
 export const MCP_SCOPE = 'lms.read';
 
-/** The web assistants a sign-in may return to, by the host of their callback. */
+/** The web assistants known by name, by the host of their callback. Any other is shown by its address, with a warning. */
 const ASSISTANT_HOSTS: Readonly<Record<string, string>> = {
   'claude.ai': 'Claude',
   'claude.com': 'Claude',
   'chatgpt.com': 'ChatGPT',
+};
+
+/**
+ * Desktop apps that take a sign-in back through an address of their own
+ * (`cursor://…`) instead of a port on the machine. Listed, not allowed by
+ * shape: the page follows this address, and `javascript:` has that shape too.
+ */
+const APP_SCHEMES: Readonly<Record<string, string>> = {
+  'cursor:': 'Cursor',
+  'vscode:': 'VS Code',
+  'vscode-insiders:': 'VS Code',
+  'windsurf:': 'Windsurf',
 };
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -86,13 +98,24 @@ function decodeClient(id: string): Client | null {
 
 const isLoopback = (u: URL) => u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
 
-/** Where a code may be sent: a known assistant's site, or the person's own machine. Null for anywhere else. */
-export function redirectTarget(uri: unknown): { loopback: boolean; assistant: string | null } | null {
+/** Where a code would be sent, as the sign-in page tells it. */
+export type Target =
+  /** A program waiting on the person's own machine: known only by what it calls itself. */
+  | { kind: 'computer' }
+  /** An app on this device, by its own address scheme. */
+  | { kind: 'app'; name: string }
+  /** A website: `name` when it is an assistant we know. */
+  | { kind: 'site'; host: string; name: string | null };
+
+/** Where a code to this address would go; null when it is no place for one: not encrypted, or not an address. */
+export function redirectTarget(uri: unknown): Target | null {
   if (typeof uri !== 'string' || !URL.canParse(uri)) return null;
   const u = new URL(uri);
-  if (isLoopback(u)) return { loopback: true, assistant: null };
-  if (u.protocol !== 'https:' || u.port || u.username || !Object.hasOwn(ASSISTANT_HOSTS, u.hostname)) return null;
-  return { loopback: false, assistant: ASSISTANT_HOSTS[u.hostname] };
+  if (isLoopback(u)) return { kind: 'computer' };
+  if (Object.hasOwn(APP_SCHEMES, u.protocol)) return { kind: 'app', name: APP_SCHEMES[u.protocol] };
+  // `claude.ai@evil.example` is evil.example; nothing honest is written so.
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  return { kind: 'site', host: u.host, name: Object.hasOwn(ASSISTANT_HOSTS, u.host) ? ASSISTANT_HOSTS[u.host] : null };
 }
 
 export function register(req: Request, res: Response): void {
@@ -103,7 +126,7 @@ export function register(req: Request, res: Response): void {
   if (uris.length === 0) {
     res.status(400).json({
       error: 'invalid_redirect_uri',
-      error_description: 'This server signs in Claude, ChatGPT and assistants running on the person’s own computer.',
+      error_description: 'Give an https address, or one on the person’s own computer (http://127.0.0.1).',
     });
     return;
   }
@@ -126,9 +149,9 @@ interface AuthRequest {
   redirectUri: string;
   challenge: string;
   state: string;
-  /** Who is asking, as the page says it: a web assistant by its site; a program on a computer only as what it calls itself. */
-  asking: string;
-  loopback: boolean;
+  /** What it calls itself, which anybody may call anything. */
+  calledItself: string;
+  target: Target;
 }
 
 /** The request an authorize page carries, checked against the client it names. */
@@ -148,8 +171,19 @@ function authRequest(p: Record<string, unknown>): AuthRequest | string {
     redirectUri,
     challenge: p.code_challenge,
     state: String(p.state ?? ''),
-    asking: target.assistant ?? `A program on a computer that calls itself “${client.n}”`,
-    loopback: target.loopback,
+    calledItself: client.n,
+    target,
+  };
+}
+
+/** Who is asking, said so that a site's own word for itself is never taken for who it is. */
+function asking(r: AuthRequest): { who: string; warning: string | null } {
+  if (r.target.kind === 'computer') return { who: `A program on a computer that calls itself “${r.calledItself}”`, warning: null };
+  if (r.target.kind === 'app') return { who: `${r.target.name}, on this device,`, warning: null };
+  if (r.target.name) return { who: `${r.target.name} (${r.target.host})`, warning: null };
+  return {
+    who: `The website ${r.target.host}`,
+    warning: `We do not know ${r.target.host}. Continue only if you were just connecting an assistant there yourself: signing in lets that website read every student’s record as you.`,
   };
 }
 
@@ -180,6 +214,7 @@ export function authorizePage(req: Request, res: Response): void {
   }
   const params = { client_id: r.clientId, redirect_uri: r.redirectUri, code_challenge: r.challenge, state: r.state };
   const authPort = isEmulatorProject() ? (process.env.FIREBASE_AUTH_EMULATOR_HOST?.split(':')[1] ?? '') : '';
+  const { who, warning } = asking(r);
   const script = `<script src="https://www.gstatic.com/firebasejs/12.0.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.0.0/firebase-auth-compat.js"></script>
 <script>
@@ -235,7 +270,8 @@ $('copy').onclick = async () => {
   res.send(
     page(
       'Connect your assistant to the LMS',
-      `<div id="signin"><p><b>${esc(r.asking)}</b> is asking to read ${esc(APP_NAME)} as you: courses, students, attendance, recordings, assignments, grades and handouts. It can change nothing.</p>
+      `<div id="signin"><p><b>${esc(who)}</b> is asking to read ${esc(APP_NAME)} as you: courses, students, attendance, recordings, assignments, grades and handouts. It can change nothing.</p>${warning ? `
+<p class="err"><b>${esc(warning)}</b></p>` : ''}
 <p class="hint">Continue only if you started this from your own assistant. What it reads, students’ names and work included, goes to that assistant.</p>
 <p class="hint">${esc(MCP_ACCESS_MESSAGE)} Sign in with your ${esc(ALLOWED_EMAIL_DOMAIN)} Google account.</p>
 <button id="go">Sign in with Google</button><p id="msg" class="hint err"></p></div>
@@ -276,7 +312,7 @@ export async function approve(req: Request, res: Response): Promise<void> {
   const to = new URL(r.redirectUri);
   to.searchParams.set('code', code);
   if (r.state) to.searchParams.set('state', r.state);
-  res.json({ redirect: to.toString(), loopback: r.loopback });
+  res.json({ redirect: to.toString(), loopback: r.target.kind === 'computer' });
 }
 
 // ------------------------------------------------------------------- tokens

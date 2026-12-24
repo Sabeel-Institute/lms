@@ -154,10 +154,10 @@ Do not silently change any of these.
   managers and admins, checked against the live records on every call. It reads
   only what `firestore.rules` lets a teacher list (`MCP_READS`, held by
   `rules.mcp.test.ts`), never a student's draft; it answers with the shared
-  functions the screens use; and a sign-in returns only to a listed assistant
-  or the person's own machine. A staff-only field added to a document a tool
-  returns reaches assistants when it is added to `mcpAnswers.ts`. The phone
-  apps never mention it.
+  functions the screens use; and any assistant may connect, the sign-in page
+  naming it by its web address and never by the name it gave. A field reaches
+  assistants when it is added to `mcpAnswers.ts`, not before. The phone apps
+  never mention it.
 - **A handout is open while the student is enrolled and the class runs**, text
   and files alike, and a class's join link is written to no history: it can hold
   a passcode.

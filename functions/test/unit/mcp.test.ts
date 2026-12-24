@@ -37,21 +37,25 @@ describe('the MCP tools only read', () => {
 
 describe('where a sign-in may send its code', () => {
   it.each([
-    ['https://claude.ai/api/mcp/auth_callback', { loopback: false, assistant: 'Claude' }],
-    ['https://claude.com/api/mcp/auth_callback', { loopback: false, assistant: 'Claude' }],
-    ['https://chatgpt.com/connector/oauth/abc', { loopback: false, assistant: 'ChatGPT' }],
-    ['http://127.0.0.1:33418/callback', { loopback: true, assistant: null }],
-    ['http://localhost:5555/cb', { loopback: true, assistant: null }],
+    ['https://claude.ai/api/mcp/auth_callback', { kind: 'site', host: 'claude.ai', name: 'Claude' }],
+    ['https://claude.com/api/mcp/auth_callback', { kind: 'site', host: 'claude.com', name: 'Claude' }],
+    ['https://chatgpt.com/connector/oauth/abc', { kind: 'site', host: 'chatgpt.com', name: 'ChatGPT' }],
+    ['http://127.0.0.1:33418/callback', { kind: 'computer' }],
+    ['http://localhost:5555/cb', { kind: 'computer' }],
+    ['cursor://anysphere.cursor-mcp/oauth/callback', { kind: 'app', name: 'Cursor' }],
+    // Any other site, by the address it is and never as an assistant we know.
+    ['https://agent.example/cb', { kind: 'site', host: 'agent.example', name: null }],
+    ['https://claude.ai.evil.example/cb', { kind: 'site', host: 'claude.ai.evil.example', name: null }],
+    ['https://claude.ai:8443/cb', { kind: 'site', host: 'claude.ai:8443', name: null }],
   ])('%s', (uri, target) => expect(redirectTarget(uri)).toEqual(target));
 
   it.each([
-    'https://evil.example/cb',
-    'https://claude.ai.evil.example/cb',
     'https://claude.ai@evil.example/cb',
-    'https://claude.ai:8443/cb',
     'http://claude.ai/cb',
     'http://127.0.0.1.evil.example/cb',
     'javascript:alert(1)',
+    'data:text/html,x',
+    'file:///etc/passwd',
     'constructor',
     '',
     undefined,

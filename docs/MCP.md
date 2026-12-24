@@ -57,11 +57,16 @@ sequenceDiagram
   files the tools are made of. The function holds the media bucket's read key
   and not the write one. The server's own writes are hashes of codes, tokens
   and download tickets.
-- **A sign-in returns only to a known assistant** (`ASSISTANT_HOSTS`: Claude
-  and ChatGPT) or to the person's own machine. Registration is open, as the
-  protocol has it, so an address of anybody's choosing would let a link sent to
-  a teacher collect every student's record. Another web assistant is added
-  there, by the host of its callback.
+- **Any assistant may connect, and the sign-in page says where the key goes.**
+  Google proves who is signing in, not who asked: the code goes to whoever
+  started the sign-in. So the page names a web assistant by its address, never
+  by the name it registered under, and warns when the address is not one it
+  knows (`ASSISTANT_HOSTS`: Claude and ChatGPT; add another there to drop the
+  warning). A program on a computer can be shown only as what it calls itself.
+- **The person may be on another device than the assistant.** A cloud assistant
+  has a web address to return to, wherever the person is. One running on a
+  computer waits on that computer's own 127.0.0.1, which a phone cannot reach,
+  so after signing in the page also offers a line to copy and paste to it.
 - **The app's figures.** Every state and count comes from the functions the
   screens and the workbooks use (`packages/shared`): `buildTodayQueue`,
   `courseStudentStats`, `workTally`, `describeAuditEntry`. A figure is never
