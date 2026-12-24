@@ -416,6 +416,47 @@ describe('what a teacher asks, answered in one call', () => {
     expect(a.raw).toContain('Left out');
   });
 
+  it('the recordings already in a course, uploaded or from Zoom, with who added each and its files', async () => {
+    const ref = db().collection(COLLECTIONS.recordings).doc('mcp-zoomed');
+    const zoom = { meetingUuid: 'u', fileId: 'f', recordingType: 'audio_only', segmentStart: `${inDays(-3)}T23:05:00Z`, topic: 'Tafseer live' };
+    const base = (await db().collection(COLLECTIONS.recordings).doc(ids.recording).get()).data() as RecordingDoc;
+    const alFatihah = (await db().collection(COLLECTIONS.sessions).where('courseId', '==', ids.other).get()).docs[0];
+    await ref.set({
+      ...base,
+      ...withAudio('mcp-zoomed', { source: 'zoom', zoom, sizeBytes: 60e6, addedBy: COLLEAGUE, addedAt: Date.now() }),
+      courseId: ids.other,
+      sessionId: alFatihah.id,
+      title: 'Al-Fatihah',
+      date: inDays(-3),
+      status: 'draft',
+      source: 'zoom',
+    } satisfies RecordingDoc);
+    try {
+      const all = await answer(TEACHER_READS, 'list_recordings', { cohort: 'Mcp Autumn' });
+      expect(all.recordings.map((r: { session: string }) => r.session)).toEqual(['Al-Fatihah', 'Patience']);
+      expect(all.recordings[0]).toMatchObject({
+        course: 'Mcp Tafseer',
+        came_from: 'Zoom',
+        status: expect.stringContaining('draft'),
+        minutes: 60,
+        mb: 60,
+        files: [expect.objectContaining({ what: 'Audio only', mb: 60, added_by: 'Mcp Colleague', zoom_topic: 'Tafseer live' })],
+      });
+      const uploaded = await answer(TEACHER_READS, 'list_recordings', { cohort: 'Mcp Autumn', came_from: 'upload' });
+      expect(uploaded.recordings.map((r: { session: string }) => r.session)).toEqual(['Patience']);
+      const recent = await answer(TEACHER_READS, 'list_recordings', { cohort: 'Mcp Autumn', from: inDays(-5) });
+      expect(recent.recordings.map((r: { session: string }) => r.session)).toEqual(['Al-Fatihah']);
+    } finally {
+      await ref.delete();
+    }
+  });
+
+  it('Zoom is asked about from a date, never all of it', async () => {
+    const zoom = vi.spyOn(zoomClient, 'listMeetings').mockResolvedValue([]);
+    expect((await ask(TEACHER_READS, 'list_zoom_recordings', {})).isError).toBe(true);
+    expect(zoom).not.toHaveBeenCalled();
+  });
+
   it('what is on Zoom, whether it is attached, and the session it most likely belongs to', async () => {
     const at = (day: string, topic: string, fileId: string): ZoomMeetingListing => {
       const startTime = `${day}T23:00:00Z`;
@@ -427,7 +468,7 @@ describe('what a teacher asks, answered in one call', () => {
       .collection(COLLECTIONS.zoomImports)
       .doc('mcp-z1')
       .set({ recordingId: ids.recording, itemId: 'audio1', sessionId: ids.taken, courseId: ids.course, meetingUuid: 'First', claimedAt: 1 });
-    const { meetings } = await answer(TEACHER_READS, 'list_zoom_recordings', {});
+    const { meetings } = await answer(TEACHER_READS, 'list_zoom_recordings', { from: inDays(-20) });
     const [second, first] = meetings;
     expect(first).toMatchObject({ topic: 'First', minutes: 90, attached_to: [{ course: COURSE, session: 'Patience' }] });
     expect(second.files).toContainEqual(expect.objectContaining({ what: 'Audio only', mb: 60, attached: false }));

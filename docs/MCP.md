@@ -36,7 +36,7 @@ sequenceDiagram
 | `mcpAccess.ts` | Who may connect, asked on every call |
 | `mcpRecords.ts` | What may be read: the only door the tools have to the database |
 | `mcpAnswers.ts` | Documents turned into answers: names, dates, states |
-| `mcpTools.ts` | The ten tools and the instructions |
+| `mcpTools.ts` | The eleven tools and the instructions |
 | `mcpFiles.ts` | Links to files, and what a PDF, Word, PowerPoint or text file says |
 | `mcpWorkbooks.ts` | The Excel exports, as a link and as text |
 
@@ -78,8 +78,8 @@ policy (`firestore.indexes.json`) deletes them. No client reads them.
 
 ## Adding to it
 
-Widen a tool before adding one: an assistant picks better among ten than
-thirty. A new collection goes in `MCP_READS`, and the rules test says whether
+Widen a tool before adding one: an assistant picks better among eleven
+than thirty. A new collection goes in `MCP_READS`, and the rules test says whether
 a teacher may read it. A new field of an answer belongs in `mcpAnswers.ts`.
 The MCP library is loaded on the first call, never at the top of a file: every
 function ships in one bundle (`bundleExternals.test.ts`).

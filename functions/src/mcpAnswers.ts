@@ -71,12 +71,21 @@ const RECORDING_STATUS: Record<RecordingDoc['status'], string> = {
 
 const FILE_STATUS = { uploading: 'uploading', copying: 'copying from Zoom', ready: 'ready', failed: 'failed' } as const;
 
-function recordingAnswer(r: RecordingDoc & { id: string }) {
+/** Where a recording came from: a teacher's own files, Zoom, or some of each. */
+export function cameFrom(r: RecordingDoc): 'upload' | 'Zoom' | 'upload and Zoom' {
+  const from = new Set(Object.values(r.media).map((m) => m.source));
+  if (from.size === 2) return 'upload and Zoom';
+  return (from.size ? from.has('zoom') : r.source === 'zoom') ? 'Zoom' : 'upload';
+}
+
+export function recordingAnswer(r: RecordingDoc & { id: string }, ctx: WorkbookContext) {
   return {
     recording_id: r.id,
     status: RECORDING_STATUS[r.status],
     problem: r.attentionReason,
+    came_from: cameFrom(r),
     minutes: minutes(r.durationSec),
+    mb: megabytes(Object.values(r.media).reduce((sum, m) => sum + (m.sizeBytes ?? 0), 0)),
     published: at(r.publishedAt),
     files: Object.values(r.media)
       .sort((a, b) => a.part - b.part)
@@ -86,6 +95,10 @@ function recordingAnswer(r: RecordingDoc & { id: string }) {
         what: itemLabel(m),
         kind: m.kind,
         from: m.source,
+        zoom_topic: m.zoom?.topic,
+        zoom_started: m.zoom?.segmentStart ? at(Date.parse(m.zoom.segmentStart)) : undefined,
+        added: at(m.addedAt),
+        added_by: ctx.names.get(m.addedBy),
         minutes: minutes(m.durationSec),
         mb: m.sizeBytes === null ? undefined : megabytes(m.sizeBytes),
         status: FILE_STATUS[m.status],
@@ -213,7 +226,7 @@ export function sessionAnswer(d: CourseData, s: WorkbookSession, stats: StatsOf,
           taken_by: s.attendanceSubmittedBy ? name(s.attendanceSubmittedBy) : undefined,
         }
       : registerState(s, ctx.today),
-    recording_files: recording ? recordingAnswer(recording) : undefined,
+    recording_files: recording ? recordingAnswer(recording, ctx) : undefined,
     required_listening: [...stats.values()].flatMap((st) =>
       st.items.filter((i) => i.session.id === s.id).map((i) => ({ student: name(i.studentUid), student_id: i.studentUid, ...listeningAnswer(i) })),
     ),
