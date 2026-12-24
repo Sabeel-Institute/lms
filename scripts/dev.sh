@@ -90,6 +90,11 @@ case "${1:-status}" in
     npm run build -w @sabeel/shared >/dev/null || exit 1
     emulators_seeded || exit 1
     metro || exit 1
+    if [ "$1" = ios ] && [ "$(uname)" = Linux ]; then
+      # The seed emptied Auth, and an app still signed in from before waits on
+      # a spinner for an account that is gone.
+      npx --no sabeel-ci iphone-linux as-new || echo "  Nothing to sign out: the phone is off, or the app is not on it."
+    fi
     echo "Emulators, seed and Metro ($METRO_PORT) are up (logs: $LOGS/dev-emulators.log $LOGS/dev-metro.log)."
     if [ "$1" = android ]; then
       echo "  The emulator: npx sabeel-ci emulator headless; the debug build: npx sabeel-ci native-build android <dir>, then adb install."
