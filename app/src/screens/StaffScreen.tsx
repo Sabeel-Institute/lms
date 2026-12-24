@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { Role } from '@sabeel/shared';
+import { matchesName, type Role } from '@sabeel/shared';
 import {
   Button,
   Card,
@@ -21,7 +21,6 @@ import {
 import { Sheet, SheetOption } from '../components/Sheet';
 import { setStaffAccess, useDecidedStaffState, usePendingStaffState, type StaffRow } from '../staff';
 import { deleteAccount } from '../accounts';
-import { matchesName } from '../people';
 import { useOneAtATime } from '../oneAtATime';
 
 const NO_STAFF: StaffRow[] = [];

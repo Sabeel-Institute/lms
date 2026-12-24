@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { matchesName } from '@sabeel/shared';
 import {
   AddAction,
   Button,
@@ -22,7 +23,7 @@ import { createStudent, useStudentsState, type StudentRow } from '../students';
 const NO_STUDENTS: StudentRow[] = [];
 import { CoursePicker } from '../components/CoursePicker';
 import { useCourseChoice } from '../courseOptions';
-import { classNames, matchesName, passesFilters, type StudentFilter } from '../people';
+import { classNames, passesFilters, type StudentFilter } from '../people';
 import { CAN_CREATE_ACCOUNTS } from '../accountCreation';
 import { getTheme, spacing } from '../theme';
 import { errorText } from '../errors';

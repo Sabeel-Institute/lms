@@ -4714,7 +4714,17 @@ check(
   (await mgr.getByTestId('mcp-url').filter({ visible: true }).first().innerText({ timeout: 10000 }).catch(() => '')) === MCP_URL,
 );
 await shot(mgr, '26d-assistant');
-check('a student is offered no such page', (await student.getByTestId('help-assistant').count()) === 0);
+await mgr.goBack();
+// Students cannot connect one: their Help has no word of it, and its address opens their own home.
+await goHome(student, 0);
+await more(student, 'more-help');
+await student.getByTestId('help-film-student-to-do').waitFor({ timeout: 20000 });
+check('a student’s Help offers no assistant', (await student.getByTestId('help-assistant').count()) === 0);
+await student.goto(`${WEB}assistant`, { waitUntil: 'domcontentloaded' });
+check(
+  'and the page’s own address opens a student’s To do instead',
+  (await onToDo(student).then(() => true, () => false)) && (await student.getByTestId('mcp-url').count()) === 0,
+);
 // The website-only film is listed at this phone width, and opens on its
 // computer cut alone: no phone cut is offered or asked for.
 await tap(admin, 'help-film-staff-import-students');

@@ -17,7 +17,7 @@ import { onRequest, type Request } from 'firebase-functions/v2/https';
 import { APP_NAME, INSTITUTE_TIMEZONE, WEB_APP_URL, todayInZone } from '@sabeel/shared';
 import { isEmulatorProject } from './env';
 import { MEDIA_READ_SECRETS } from './mediaStore';
-import { MCP_ACCESS_MESSAGE, staffReader } from './mcpAccess';
+import { staffReader } from './mcpAccess';
 import { MCP_SCOPE, approve, authorizePage, bearer, register, tokenEndpoint, type Response } from './mcpOauth';
 import { instructions, registerTools } from './mcpTools';
 import { downloadWorkbook } from './mcpWorkbooks';
@@ -42,16 +42,14 @@ const setupGuide = (base: string) =>
 
 async function answer(req: Request, res: Response, base: string): Promise<void> {
   const token = await bearer(req);
-  if (!token) {
+  const reader = token && (await staffReader(token.uid, token.signedInAt));
+  // One answer for no sign-in and for one that has ended: sign in, where
+  // somebody no longer staff is told so.
+  if (!reader) {
     res
       .status(401)
       .set('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${MCP_SCOPE}"`)
       .json({ error: 'unauthorized', error_description: setupGuide(base) });
-    return;
-  }
-  const reader = await staffReader(token.uid, token.signedInAt);
-  if (!reader) {
-    res.status(403).json({ error: 'access_denied', error_description: MCP_ACCESS_MESSAGE });
     return;
   }
   // A GET asks to hold a stream open for messages the server starts. It never
@@ -83,7 +81,7 @@ async function answer(req: Request, res: Response, base: string): Promise<void> 
 
 /** At most a few instances: a flood of calls queues or fails rather than scaling a bill. */
 export const mcp = onRequest(
-  { invoker: 'public', cors: true, memory: '512MiB', timeoutSeconds: 120, maxInstances: 5, secrets: [SENTRY_DSN, ...MEDIA_READ_SECRETS, ...ZOOM_SECRETS] },
+  { invoker: 'public', cors: true, memory: '512MiB', timeoutSeconds: 60, maxInstances: 5, secrets: [SENTRY_DSN, ...MEDIA_READ_SECRETS, ...ZOOM_SECRETS] },
   async (req, res) => {
     const base = baseOf(req);
     const path = req.path.replace(/\/+$/, '') || '/';

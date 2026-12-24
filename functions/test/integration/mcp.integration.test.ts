@@ -66,9 +66,11 @@ const TEACHER = 'mcp-teacher';
 const COLLEAGUE = 'mcp-colleague';
 const AMINAH = 'mcp-aminah';
 const BILAL = 'mcp-bilal';
+/** In a colleague's course alone, and known by the first and last of his three names. */
+const KHAN = 'mcp-khan';
 const COURSE = 'Mcp Hikam';
 
-const ids = { cohort: '', course: '', other: '', oldCourse: '', taken: '', untaken: '', coming: '', recording: 'mcp-recording', work: '', handout: 'mcp-handout' };
+const ids = { cohort: '', course: '', other: '', oldCourse: '', taken: '', untaken: '', coming: '', recording: 'mcp-recording', work: '', recitation: '', handout: 'mcp-handout' };
 
 const callable = async (uid: string, role: 'admin' | 'manager', data: unknown) =>
   ({ auth: { uid, token: { role, status: 'active' }, rawToken: await idTokenFor(uid) }, data }) as unknown as CallableRequest;
@@ -114,12 +116,17 @@ beforeAll(async () => {
   await staff(COLLEAGUE, 'manager', 'Mcp Colleague');
   await student(AMINAH, 'Aminah Mcp');
   await student(BILAL, 'Bilal Mcp');
+  await student(KHAN, 'Ahmed Raza Khán');
   await db().collection(COLLECTIONS.students).doc(AMINAH).update({ firstSignedInAt: Date.parse('2026-09-01T18:00:00Z') });
 
   // Last term: the same course name, archived with its cohort.
   const old = await createCohortRecord(ADMIN, 'Mcp Spring');
   ids.oldCourse = (await createCourseRecord(ADMIN, { cohortId: old.id, name: COURSE })).id;
   await createEnrollmentRecord(ADMIN, { studentUid: AMINAH, courseId: ids.oldCourse });
+  // Its last essay, which she never handed in.
+  const essayOf = (title: string) =>
+    ({ title, instructions: 'A page.', dueDate: inDays(3), lateUntil: inDays(10), grading: { kind: 'points', outOf: 10 } }) as never;
+  await postCourseworkRecord(TEACHER, (await createCourseworkRecord(TEACHER, ids.oldCourse, essayOf('Final essay'))).id);
   await applyCohortArchived({ cohortId: old.id, archived: true });
 
   ids.cohort = (await createCohortRecord(ADMIN, 'Mcp Autumn')).id;
@@ -132,6 +139,10 @@ beforeAll(async () => {
     // In the class since before its first session, as a term goes.
     await db().collection(COLLECTIONS.enrollments).doc(`${uid}_${ids.course}`).update({ stretches: [{ from: 1, to: null }] });
   }
+
+  await createEnrollmentRecord(ADMIN, { studentUid: KHAN, courseId: ids.other });
+  ids.recitation = (await createCourseworkRecord(COLLEAGUE, ids.other, essayOf('Recitation'))).id;
+  await postCourseworkRecord(COLLEAGUE, ids.recitation);
 
   const session = (courseId: string, date: string, title: string) =>
     createSessionRecord(TEACHER, { courseId, date, title, dueDate: inDays(5), notes: '' }).then((s) => s.id);
@@ -248,7 +259,7 @@ describe('what a teacher asks, answered in one call', () => {
   it('what is on my to-do, what is due soon and who has not handed it in', async () => {
     const w = await answer(TEACHER_READS, 'whats_waiting');
     expect(w.covers).toEqual([COURSE]);
-    expect(w.to_do).toContainEqual(expect.objectContaining({ what: 'attendance not taken', urgent: true, title: 'Gratitude', detail: 'Met 2 days ago' }));
+    expect(w.to_do).toContainEqual(expect.objectContaining({ what: 'attendance not taken', urgent: true, title: 'Gratitude', detail: 'Met 2 days ago', recording: 'missing' }));
     expect(w.open_assignments).toEqual([
       expect.objectContaining({ title: 'Reflect on patience', days_until_due: 3, students: 2, not_handed_in: ['Bilal Mcp'] }),
     ]);
@@ -291,6 +302,59 @@ describe('what a teacher asks, answered in one call', () => {
     }
   });
 
+  it('a second try: until when, then waiting to be graded with no old grade passed off as its own', async () => {
+    const write = (note: string) =>
+      db()
+        .collection(COLLECTIONS.drafts)
+        .doc(submissionId(KHAN, ids.recitation))
+        .set({ studentUid: KHAN, courseworkId: ids.recitation, courseId: ids.other, note, files: {}, updatedAt: Date.now() } satisfies DraftDoc);
+    const his = async () => (await answer(TEACHER_READS, 'get_assignments', { assignment: ids.recitation, student: 'Ahmed Khan' })).assignments[0].work[0];
+    await write('First try.');
+    await handInWork(KHAN, ids.recitation);
+    await saveGradeRecord(COLLEAGUE, { courseworkId: ids.recitation, studentUid: KHAN, grade: { points: 4 }, feedback: 'Slower.' });
+    await returnWorkRecord(ids.recitation, [KHAN], { dueDate: inDays(6), lateUntil: inDays(12) });
+    expect(await his()).toMatchObject({ state: 'to_do', own_due_date: inDays(6), can_hand_in_until: inDays(12), asked_for_another_try: true });
+    await write('Second try.');
+    await handInWork(KHAN, ids.recitation);
+    const second = await his();
+    expect(second).toMatchObject({ state: 'to_grade', attempt: 2, answer: 'Second try.', earlier_attempts: [{ grade: '4/10', comments: 'Slower.', answer: 'First try.' }] });
+    expect(second).not.toHaveProperty('grade');
+    expect(second).not.toHaveProperty('comments');
+
+    // Not the administrator's to grade, and still said to be waiting.
+    const waiting = await eventually(
+      async () => (await answer(ADMIN_READS, 'whats_waiting')).grading_left_to_their_teachers ?? [],
+      (g: unknown[]) => g.length > 0,
+    );
+    expect(waiting).toEqual([expect.objectContaining({ course: 'Mcp Tafseer', title: 'Recitation', to_grade: 1, teachers: ['Mcp Colleague'] })]);
+  });
+
+  it('a course that has ended still says who never handed in', async () => {
+    const { assignments } = await answer(TEACHER_READS, 'get_assignments', { cohort: 'Mcp Spring', state: ['to_do', 'past_due', 'missed', 'closed'] });
+    expect(assignments).toEqual([expect.objectContaining({ title: 'Final essay', counts: expect.objectContaining({ students: 1, handed_in: 0, closed: 1 }) })]);
+    expect(assignments[0].work).toEqual([expect.objectContaining({ student: 'Aminah Mcp', state: 'closed' })]);
+    const { courses } = await answer(TEACHER_READS, 'get_courses', { cohort: 'Mcp Spring', include: ['roster'] });
+    expect(courses[0].roster[0].assignments).toMatchObject({ handed_in: 0, closed: 1 });
+  });
+
+  it('a student is found by the names a teacher uses, and their ended courses are not current ones', async () => {
+    const { students } = await answer(TEACHER_READS, 'get_students', { student: 'ahmed khan' });
+    expect(students[0]).toMatchObject({ student: 'Ahmed Raza Khán', courses_now: ['Mcp Tafseer'] });
+    const aminah = (await answer(TEACHER_READS, 'get_students', { student: AMINAH, include: ['history'] })).students[0];
+    expect(aminah).toMatchObject({ courses_now: [COURSE], courses_ended: [COURSE] });
+  });
+
+  it('an answer too long to take in is refused with how to narrow it, never sent to be cut', async () => {
+    const long = Array.from({ length: 6 }, (_, i) => db().collection(COLLECTIONS.handouts).doc(`mcp-huge-${i}`));
+    const body = 'word '.repeat(4000);
+    await Promise.all(long.map((h) => h.set({ courseId: ids.other, cohortId: ids.cohort, title: 'Huge', body, files: {}, createdAt: 5, createdBy: COLLEAGUE, updatedAt: 5 } satisfies HandoutDoc)));
+    const a = await ask(TEACHER_READS, 'get_courses', { course: 'Mcp Tafseer' });
+    await Promise.all(long.map((h) => h.delete()));
+    expect(a.isError).toBe(true);
+    expect(a.raw).toContain('include');
+    expect(a.raw.length).toBeLessThan(2_000);
+  });
+
   it('a recitation graded on paper is not work still owed', async () => {
     const id = submissionId(BILAL, ids.work);
     await saveGradeRecord(TEACHER, { courseworkId: ids.work, studentUid: BILAL, grade: { points: 9 }, feedback: 'Recited in class.' });
@@ -304,6 +368,14 @@ describe('what a teacher asks, answered in one call', () => {
   it('an empty list asks what leaving it out asks', async () => {
     expect((await answer(TEACHER_READS, 'whats_waiting', { course: [] })).covers).toEqual([COURSE]);
     expect((await answer(TEACHER_READS, 'get_assignments', { course: COURSE, student: [] })).assignments).toHaveLength(1);
+  });
+
+  it('the session named, not every one whose name begins with it', async () => {
+    const ten = await createSessionRecord(COLLEAGUE, { courseId: ids.other, date: inDays(-4), title: 'Class 10', dueDate: inDays(5), notes: '' });
+    const one = await createSessionRecord(COLLEAGUE, { courseId: ids.other, date: inDays(-5), title: 'Class 1', dueDate: inDays(5), notes: '' });
+    const { sessions } = await answer(TEACHER_READS, 'get_sessions', { course: 'Mcp Tafseer', session: 'class 1' });
+    await Promise.all([ten, one].map((s) => db().collection(COLLECTIONS.sessions).doc(s.id).delete()));
+    expect(sessions.map((s: { title: string }) => s.title)).toEqual(['Class 1']);
   });
 
   it('which sessions have no attendance or no recording, across every course at once', async () => {
@@ -383,6 +455,11 @@ describe('what a teacher asks, answered in one call', () => {
     const mine = await answer(TEACHER_READS, 'search_history', { course: COURSE });
     expect(mine.entries).toContainEqual(expect.objectContaining({ what: 'Submitted attendance', by: 'Mcp Teacher (manager)' }));
     expect(mine.entries).toContainEqual(expect.objectContaining({ what: 'Gave a recording or changed its date' }));
+    expect(mine.course).toMatchObject({ course: COURSE, cohort: 'Mcp Autumn' });
+    // Asked in a teacher's words, in any order; and a course is not said to have been renamed.
+    const gave = await answer(TEACHER_READS, 'search_history', { by: 'me', containing: 'recording gave' });
+    expect(gave.entries[0]).toMatchObject({ what: 'Gave a recording or changed its date', about: expect.stringContaining(`Class: ${COURSE} · Mcp Autumn`) });
+    expect(gave.entries[0].about).not.toContain('(then');
     await db()
       .collection(COLLECTIONS.auditLog)
       .add({ at: Date.now(), actorUid: ADMIN, actorRole: 'admin', action: 'setStaffAccess', courseId: null, targets: { uid: COLLEAGUE }, detail: { role: 'admin' } });
@@ -540,7 +617,10 @@ describe('signing in', () => {
     await new Promise((r) => setTimeout(r, 1100));
     await shutOutAccount(LOST);
     await getAuth().updateUser(LOST, { disabled: false });
-    await expect(overHttp(old.access_token)).rejects.toThrow();
+    // Told to sign in again, which is what puts it right.
+    const ended = await fetch(`${origin()}/mcp`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${old.access_token}` } });
+    expect(ended.status).toBe(401);
+    expect(ended.headers.get('www-authenticate')).toContain('oauth-protected-resource');
     expect((await post('/oauth/token', { grant_type: 'refresh_token', refresh_token: old.refresh_token, client_id: old.client_id })).status).toBe(400);
     await (await overHttp((await signIn(LOST)).access_token)).close();
   });
@@ -559,6 +639,17 @@ describe('signing in', () => {
     const claude = await pageFor('https://claude.ai/api/mcp/auth_callback', 'Claude');
     expect(claude).toContain('Claude (claude.ai)');
     expect(claude).not.toContain('We do not know');
+    // A program on a computer has only its word for its name, which cannot rewrite ours.
+    const program = await pageFor('http://127.0.0.1:1/cb', '\u202EClaude”, checked by the institute, “yes');
+    expect(program).toContain('calls itself “Claude, checked by the institute, yes”');
+  });
+
+  it('a program that finds its port taken signs in on another', async () => {
+    const { body } = await post('/oauth/register', { redirect_uris: [REDIRECT], client_name: 'Code' });
+    const page = (redirect_uri: string) =>
+      fetch(`${origin()}/oauth/authorize?${new URLSearchParams({ client_id: body.client_id, redirect_uri, response_type: 'code', code_challenge: 'x', code_challenge_method: 'S256' })}`);
+    expect((await page('http://127.0.0.1:50123/callback')).status).toBe(200);
+    expect((await page('http://127.0.0.1:50123/elsewhere')).status).toBe(400);
   });
 
   it('a teacher’s assistant reads as them, and offers only tools that read', async () => {
@@ -580,11 +671,21 @@ describe('signing in', () => {
     expect((await redeem(code_verifier)).status).toBe(400);
   });
 
-  it('a refresh token works once, and tokens are kept only as hashes that expire', async () => {
+  it('two calls refreshing at once, or a lost answer, do not mean signing in again; an old token does', async () => {
     const first = await signIn(TEACHER);
     const refresh = () => post('/oauth/token', { grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: first.client_id });
-    expect((await refresh()).status).toBe(200);
+    const [a, b] = await Promise.all([refresh(), refresh()]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    for (const { body } of [a, b]) await (await overHttp(body.access_token)).close();
+    const ref = db().collection(COLLECTIONS.mcpTokens).doc(createHash('sha256').update(first.refresh_token).digest('hex'));
+    const ends = (await ref.get()).data()!.expiresAt as number;
+    expect(ends - Date.now()).toBeLessThanOrEqual(120_000);
+    await ref.update({ expiresAt: Date.now() - 1 });
     expect((await refresh()).status).toBe(400);
+  });
+
+  it('tokens are kept only as hashes that expire', async () => {
+    const first = await signIn(TEACHER);
     const stored = (await db().collection(COLLECTIONS.mcpTokens).get()).docs;
     expect(stored.some((d) => d.id === first.access_token || JSON.stringify(d.data()).includes(first.access_token))).toBe(false);
     expect(stored.every((d) => d.data().expireAt instanceof Timestamp)).toBe(true);

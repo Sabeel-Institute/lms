@@ -18,10 +18,10 @@ const MAX_READ_BYTES = 10 * 2 ** 20;
 const MAX_IMAGE_BYTES = 3 * 2 ** 20;
 /**
  * How many characters of files, students' answers or a spreadsheet one answer
- * says in all. More is refused or cut short by the assistants themselves, and
- * then nobody is told what is missing.
+ * says in all: under `MAX_ANSWER_CHARS` (`mcpTools.ts`), with room for what
+ * is said about them.
  */
-export const MAX_SAID_CHARS = 80_000;
+export const MAX_SAID_CHARS = 60_000;
 /** A Word or PowerPoint file's text parts, unzipped: far past any real one, short of a zip bomb. */
 const MAX_UNZIPPED_BYTES = 30 * 2 ** 20;
 

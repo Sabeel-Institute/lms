@@ -120,6 +120,14 @@ describe('push', () => {
 });
 
 describe('notificationclick', () => {
+  it('passes over the page that signs an AI assistant in, which is not the app', async () => {
+    const signingIn = win('https://lms.example/oauth/authorize?client_id=c1');
+    const w = worker([signingIn]);
+    await Promise.all(click(w, { path: 'play/r1' }).settled);
+    expect(signingIn.postMessage).not.toHaveBeenCalled();
+    expect(w.openWindow).toHaveBeenCalledWith('/play/r1');
+  });
+
   it.each(sent)('tells an open tab of the app where %s points, and brings it forward', async (_, __, message) => {
     const mine = win('https://lms.example/');
     const other = win('https://elsewhere.example/');

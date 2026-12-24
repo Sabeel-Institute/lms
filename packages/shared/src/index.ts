@@ -5,6 +5,7 @@ export * from './auth';
 export * from './types';
 export * from './structure';
 export * from './membership';
+export * from './names';
 export * from './recordings';
 export * from './media';
 export * from './assignments';

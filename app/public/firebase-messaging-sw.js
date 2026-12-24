@@ -80,7 +80,8 @@ function subjectUrl(data) {
  */
 async function openSubject(data) {
   const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-  const open = wins.find((w) => w.url.startsWith(self.location.origin));
+  // Not the page that signs an AI assistant in: it is on this address too, and is not the app.
+  const open = wins.find((w) => w.url.startsWith(self.location.origin) && !w.url.startsWith(`${self.location.origin}/oauth/`));
   if (!open) return clients.openWindow(subjectUrl(data));
   open.postMessage({ type: 'push-open', data });
   return open.focus().catch(() => undefined);

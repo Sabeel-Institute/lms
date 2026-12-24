@@ -8,6 +8,7 @@
 import {
   INSTITUTE_TIMEZONE,
   canPlayFromCourse,
+  closesOn,
   courseStudentStats,
   daysUntilDue,
   gradeText,
@@ -109,7 +110,7 @@ export function recordingAnswer(r: RecordingDoc & { id: string }, ctx: WorkbookC
 }
 
 /** Whether a session has its recording, in the words of why not. */
-function recordingState(s: WorkbookSession, recording: (RecordingDoc & { id: string }) | undefined, today: string) {
+export function recordingState(s: WorkbookSession, recording: (RecordingDoc & { id: string }) | undefined, today: string) {
   if (recording) return RECORDING_STATUS[recording.status];
   if (s.notRecorded) return 'none needed: marked not recorded';
   return s.date <= today ? 'missing' : 'not met yet';
@@ -295,6 +296,7 @@ const countsAnswer = (c: CourseworkCounts) => ({
   to_do: c.notInYet,
   past_due: c.pastDue,
   missed: c.missed,
+  closed: c.closed,
   not_required: c.notRequired,
   average_grade: percent(c.average),
 });
@@ -328,7 +330,9 @@ export const assignmentAnswer = (d: CourseData, cw: WorkbookCoursework, work: Wo
 /** One student's work: where it stands, the grade and comments, and, asked for, what they wrote. */
 export function workAnswer(w: Work, ctx: WorkbookContext, answers: boolean) {
   const { sub, cw, grade } = w;
-  const returned = sub.returned;
+  // A second try waiting to be graded still carries the first one's return,
+  // which is not its grade: the first is under `earlier_attempts`.
+  const returned = w.state === 'returned' ? sub.returned : null;
   // Saved and not given back yet: the teachers' own, which the student does not see.
   const saved = grade && w.state !== 'returned' && (grade.grade || grade.feedback) ? grade : undefined;
   return {
@@ -337,12 +341,13 @@ export function workAnswer(w: Work, ctx: WorkbookContext, answers: boolean) {
     handed_in: at(sub.handedInAt),
     attempt: sub.attempt > 1 ? sub.attempt : undefined,
     own_due_date: hasOwnDates(sub) ? sub.dueDate : undefined,
+    can_hand_in_until: w.state === 'to_do' || w.state === 'past_due' ? closesOn(sub) : undefined,
     more_time: sub.moreTime ? { reason: sub.moreTime.reason, by: ctx.names.get(sub.moreTime.by) } : undefined,
     not_required_because: sub.notRequired?.reason,
     grade: returned?.grade ? gradeText(returned.grade, cw.grading) : undefined,
     comments: returned?.feedback,
     returned: at(returned?.at),
-    asked_for_another_try: returned?.retry || undefined,
+    asked_for_another_try: (sub.state === 'open' && sub.returned?.retry) || undefined,
     saved_not_returned: saved
       ? { grade: saved.grade ? gradeText(saved.grade, cw.grading) : undefined, comments: saved.feedback, by: ctx.names.get(saved.gradedBy) }
       : undefined,
@@ -393,7 +398,7 @@ export function rosterAnswer(stats: StatsOf, work: Work[], students: ReadonlyMap
         attendance: attendanceCounts(st),
         listening: listeningCounts(st),
         assignments: mine.length
-          ? { handed_in: counts.handedIn, to_do: counts.notInYet, past_due: counts.pastDue, missed: counts.missed, average_grade: percent(counts.average) }
+          ? { handed_in: counts.handedIn, to_do: counts.notInYet, past_due: counts.pastDue, missed: counts.missed, closed: counts.closed, average_grade: percent(counts.average) }
           : undefined,
       };
     })

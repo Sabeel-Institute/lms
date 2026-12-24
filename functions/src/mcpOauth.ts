@@ -22,7 +22,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Request, onRequest } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
-import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { Timestamp, getFirestore, type DocumentReference } from 'firebase-admin/firestore';
 import { APP_NAME, ALLOWED_EMAIL_DOMAIN, COLLECTIONS, FIREBASE_WEB_CONFIG } from '@sabeel/shared';
 import { isEmulatorProject } from './env';
 import { MCP_ACCESS_MESSAGE, staffReader } from './mcpAccess';
@@ -33,6 +33,13 @@ export type Response = Parameters<Parameters<typeof onRequest>[0]>[1];
 const ACCESS_TTL_MS = 3600 * 1000;
 const REFRESH_TTL_MS = 90 * 24 * 3600 * 1000;
 const CODE_TTL_MS = 5 * 60 * 1000;
+/**
+ * How long a refresh token still answers once it has been used. An assistant
+ * calls several tools at once, so after an hour two of its calls refresh with
+ * the same token; and an answer can be lost on the way. With the token gone at
+ * its first use, the slower call, or the lost answer, meant signing in again.
+ */
+const REFRESH_REUSE_MS = 2 * 60 * 1000;
 export const MCP_SCOPE = 'lms.read';
 
 /** The web assistants known by name, by the host of their callback. Any other is shown by its address, with a warning. */
@@ -95,6 +102,13 @@ function decodeClient(id: string): Client | null {
     return null;
   }
 }
+
+/** An address with its port left out: a program on a computer takes whichever is free when it asks (RFC 8252, 7.3). */
+const portless = (uri: string) => {
+  const u = new URL(uri);
+  u.port = '';
+  return u.href;
+};
 
 const isLoopback = (u: URL) => u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
 
@@ -161,7 +175,10 @@ function authRequest(p: Record<string, unknown>): AuthRequest | string {
   const client = decodeClient(clientId);
   if (!client) return 'This assistant is not registered. Ask it to connect again.';
   const target = redirectTarget(redirectUri);
-  if (!target || !client.r.includes(redirectUri)) return 'This assistant asked to return somewhere it did not register.';
+  const registered =
+    client.r.includes(redirectUri) ||
+    (target?.kind === 'computer' && client.r.some((r) => redirectTarget(r)?.kind === 'computer' && portless(r) === portless(redirectUri)));
+  if (!target || !registered) return 'This assistant asked to return somewhere it did not register.';
   if (p.response_type !== undefined && p.response_type !== 'code') return 'Unsupported response type.';
   if (p.code_challenge_method !== 'S256' || typeof p.code_challenge !== 'string' || !p.code_challenge) {
     return 'This assistant did not send a PKCE challenge.';
@@ -176,9 +193,21 @@ function authRequest(p: Record<string, unknown>): AuthRequest | string {
   };
 }
 
+/**
+ * A name a program gave itself, made safe to stand inside our sentence: no
+ * quotation mark to close ours with, no invisible character to turn the rest
+ * of it round, and no longer than a name.
+ */
+const plainName = (s: string) =>
+  s
+    .replace(/[\p{C}\p{Zl}\p{Zp}"“”„«»]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40) || 'nothing';
+
 /** Who is asking, said so that a site's own word for itself is never taken for who it is. */
 function asking(r: AuthRequest): { who: string; warning: string | null } {
-  if (r.target.kind === 'computer') return { who: `A program on a computer that calls itself “${r.calledItself}”`, warning: null };
+  if (r.target.kind === 'computer') return { who: `A program on a computer that calls itself “${plainName(r.calledItself)}”`, warning: null };
   if (r.target.kind === 'app') return { who: `${r.target.name}, on this device,`, warning: null };
   if (r.target.name) return { who: `${r.target.name} (${r.target.host})`, warning: null };
   return {
@@ -197,7 +226,7 @@ function page(title: string, body: string, script = ''): string {
 <title>${esc(title)}</title><style>
 body{margin:0;background:#F6EBDD;color:#3A2F28;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:440px;margin:8vh auto;padding:0 16px}h1{font-size:22px;margin:0 0 12px}
-.card{background:#FBF6F0;border:1px solid #DFD1C1;border-radius:12px;padding:20px}
+.card{overflow-wrap:anywhere;background:#FBF6F0;border:1px solid #DFD1C1;border-radius:12px;padding:20px}
 button,a.btn{display:block;box-sizing:border-box;text-align:center;text-decoration:none;background:#83114F;color:#F9F2E9;border:0;border-radius:8px;padding:12px 16px;font-size:16px;width:100%;cursor:pointer;margin-top:12px}
 .alt{background:#FBF6F0;color:#83114F;border:1px solid #83114F}button:disabled{opacity:.5}
 .hint{color:#6A5748;font-size:14px;margin-top:12px}.err{color:#A32218}
@@ -247,16 +276,19 @@ async function finish(user) {
   $('go').disabled = true;
   try {
     const idToken = await user.getIdToken();
+    // Kept no longer than it is needed, whatever the answer to it is.
+    await auth.signOut();
     const r = await fetch(location.pathname.replace(/authorize$/, 'approve'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, idToken }),
     });
     const out = await r.json();
     if (!r.ok) throw new Error(out.error_description || 'Could not connect.');
-    await auth.signOut();
-    if (!out.loopback) { location.href = out.redirect; return; }
+    if (out.goes === 'site') { location.href = out.redirect; return; }
     $('signin').hidden = true; $('done').hidden = false;
     $('back').href = out.redirect; $('line').value = out.redirect;
+    // An app on this device is opened, with the button left for a prompt dismissed by mistake.
+    if (out.goes === 'app') { $('elsewhere').hidden = true; $('once').hidden = true; location.href = out.redirect; return; }
     // On a phone the assistant is almost always elsewhere: the copy box first.
     if (phone) $('done').insertBefore($('elsewhere'), $('here'));
   } catch (e) { show(e); }
@@ -279,7 +311,7 @@ $('copy').onclick = async () => {
 <div id="here"><p class="hint"><b>It is on this device:</b></p><a id="back" class="btn">Return to my assistant</a></div>
 <div id="elsewhere"><p class="hint"><b>It runs on another computer</b> (for example, you're on your phone, controlling a session on your computer): copy this line and paste it to your assistant.</p>
 <textarea id="line" rows="4" readonly></textarea><button id="copy" class="alt">Copy for my assistant</button><p id="copied" class="hint"></p></div>
-<p class="hint"><b>Never send this line to a person.</b> Whoever has it can read every student's record as you. It works once, for five minutes, and belongs only in the assistant you are connecting yourself.</p></div>`,
+<p id="once" class="hint"><b>Never send this line to a person.</b> Whoever has it can read every student's record as you. It works once, for five minutes, and belongs only in the assistant you are connecting yourself.</p></div>`,
       script,
     ),
   );
@@ -312,30 +344,39 @@ export async function approve(req: Request, res: Response): Promise<void> {
   const to = new URL(r.redirectUri);
   to.searchParams.set('code', code);
   if (r.state) to.searchParams.set('state', r.state);
-  res.json({ redirect: to.toString(), loopback: r.target.kind === 'computer' });
+  res.json({ redirect: to.toString(), goes: r.target.kind });
 }
 
 // ------------------------------------------------------------------- tokens
 
-/** A new access and refresh token for `uid`, stored hashed. */
-async function issue({ uid, clientId, signedInAt }: Pick<StoredToken, 'uid' | 'clientId' | 'signedInAt'>) {
+/**
+ * A new access and refresh token for `uid`, stored hashed. The refresh token
+ * `used` to get them ends shortly, in the same write, so a failure before it
+ * leaves the assistant with one that still works.
+ */
+async function issue(
+  { uid, clientId, signedInAt }: Pick<StoredToken, 'uid' | 'clientId' | 'signedInAt'>,
+  used: { ref: DocumentReference; expiresAt: number } | null,
+) {
   const access = newSecret();
   const refresh = newSecret();
   const tokens = db().collection(COLLECTIONS.mcpTokens);
   const batch = db().batch();
   batch.set(tokens.doc(sha(access)), { uid, clientId, signedInAt, kind: 'access', ...expiry(ACCESS_TTL_MS) });
   batch.set(tokens.doc(sha(refresh)), { uid, clientId, signedInAt, kind: 'refresh', ...expiry(REFRESH_TTL_MS) });
+  // Never later than it already ended: used again, it is not renewed.
+  if (used) batch.update(used.ref, expiry(Math.min(REFRESH_REUSE_MS, used.expiresAt - Date.now())));
   await batch.commit();
   return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL_MS / 1000, refresh_token: refresh, scope: MCP_SCOPE };
 }
 
-/** Read a stored code or token and delete it in one transaction: single use. */
-async function take<T>(collection: string, secret: unknown): Promise<T | undefined> {
-  const ref = db().collection(collection).doc(sha(String(secret ?? '')));
+/** Read a sign-in code and delete it in one transaction: single use. */
+async function takeCode(secret: unknown): Promise<StoredCode | undefined> {
+  const ref = db().collection(COLLECTIONS.mcpCodes).doc(sha(String(secret ?? '')));
   return db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (s.exists) tx.delete(ref);
-    return s.data() as T | undefined;
+    return s.data() as StoredCode | undefined;
   });
 }
 
@@ -344,8 +385,9 @@ export async function tokenEndpoint(req: Request, res: Response): Promise<void> 
   res.set('Cache-Control', 'no-store');
   const fail = (error: string, description: string) => void res.status(400).json({ error, error_description: description });
   let found: Pick<StoredToken, 'uid' | 'clientId' | 'signedInAt'>;
+  let used: { ref: DocumentReference; expiresAt: number } | null = null;
   if (b.grant_type === 'authorization_code') {
-    const code = await take<StoredCode>(COLLECTIONS.mcpCodes, b.code);
+    const code = await takeCode(b.code);
     if (!code || code.expiresAt < Date.now()) return fail('invalid_grant', 'The code is unknown or expired. Sign in again.');
     if (code.clientId !== b.client_id || code.redirectUri !== b.redirect_uri) return fail('invalid_grant', 'The code was issued to another client.');
     if (createHash('sha256').update(String(b.code_verifier ?? '')).digest('base64url') !== code.challenge) {
@@ -353,15 +395,17 @@ export async function tokenEndpoint(req: Request, res: Response): Promise<void> 
     }
     found = code;
   } else if (b.grant_type === 'refresh_token') {
-    const refresh = await take<StoredToken>(COLLECTIONS.mcpTokens, b.refresh_token);
+    const ref = db().collection(COLLECTIONS.mcpTokens).doc(sha(String(b.refresh_token ?? '')));
+    const refresh = (await ref.get()).data() as StoredToken | undefined;
     if (!refresh || refresh.kind !== 'refresh' || refresh.expiresAt < Date.now()) return fail('invalid_grant', 'Sign in again.');
     if (b.client_id && refresh.clientId !== b.client_id) return fail('invalid_grant', 'The token was issued to another client.');
     found = refresh;
+    used = { ref, expiresAt: refresh.expiresAt };
   } else {
     return fail('unsupported_grant_type', 'Use authorization_code or refresh_token.');
   }
   if (!(await staffReader(found.uid, found.signedInAt))) return fail('invalid_grant', MCP_ACCESS_MESSAGE);
-  res.json(await issue(found));
+  res.json(await issue(found, used));
 }
 
 /** The access token a request carries, as stored, or null. No header: no read at all. */
