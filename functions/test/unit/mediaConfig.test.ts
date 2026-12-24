@@ -66,7 +66,7 @@ describe('the copier Worker and the Functions agree', () => {
   it('on the caller: this project’s Functions runtime service account', () => {
     // Gen-2 functions run as the Compute Engine default service account,
     // `<project number>-compute@…`. The number is the messaging sender id.
-    const number = /messagingSenderId:\s*'(\d+)'/.exec(read('app/src/firebase-config.ts'))?.[1];
+    const number = /messagingSenderId:\s*'(\d+)'/.exec(read('packages/shared/src/firebaseWeb.ts'))?.[1];
     expect(number).toBeTruthy();
     expect(w.vars.ALLOWED_CALLER).toBe(`${number}-compute@developer.gserviceaccount.com`);
   });

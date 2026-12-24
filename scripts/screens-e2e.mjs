@@ -1720,6 +1720,10 @@ async function tourStaff(page, tag) {
     await more('more-help');
     await tap(byId(page, 'help-film-staff-today'));
   }, 'help-film');
+  await visit('assistant', async () => {
+    await more('more-help');
+    await tap(byId(page, 'help-assistant'));
+  }, 'mcp-url');
   // Report a problem: the field and Send, the same screen for both populations.
   await visit('report', () => more('more-report'), 'report-text');
   await visit('audit', () => more('more-audit'), 'audit-list');

@@ -6,7 +6,7 @@
 
 | Thing | Secret? | Where it lives |
 |---|---|---|
-| Firebase web config (apiKey, appId, …) | **No** | Committed in `app/src/firebase-config.ts` — it ships in every client bundle |
+| Firebase web config (apiKey, appId, …) | **No** | Committed in `packages/shared/src/firebaseWeb.ts` — it ships in every client bundle |
 | `google-services.json`, `GoogleService-Info.plist` | **No** | Committed (`app/google-services.json`, `app/android/app/google-services.json`, `app/GoogleService-Info.plist`), as in Kanban and the Time Tracker: client config every installed app carries, with OAuth client ids that are public by design. `sabeel-ci check-app` holds them to the app's package, bundle id and Firebase project |
 | Sentry **client** DSNs (web, Android and iOS) | No, but not committed | Gitignored `app/.env.local` as `EXPO_PUBLIC_SENTRY_DSN_WEB` and `EXPO_PUBLIC_SENTRY_DSN_NATIVE` (GitHub secret `APP_ENV_LOCAL` in CI). Send-only, and they ship in the bundle anyway; kept out of git so they can rotate per environment |
 | Sentry **functions** DSN | **Yes** | Secret Manager as `SENTRY_DSN` (server-side, never shipped to a client) |
@@ -81,7 +81,7 @@ to "no long-lived keys":
 
 | Secrets | Permission | Bound to |
 |---|---|---|
-| `R2_READ_KEY_ID`, `R2_READ_SECRET` | Object Read | `getPlaybackUrl` |
+| `R2_READ_KEY_ID`, `R2_READ_SECRET` | Object Read | `getPlaybackUrl`, and every other function that only signs links to files (`mcp` among them) |
 | `R2_WRITE_KEY_ID`, `R2_WRITE_SECRET` | Object Read & Write | upload, finalize, remove-audio, delete and Zoom import callables |
 
 Each pair is bound only to the functions that need it

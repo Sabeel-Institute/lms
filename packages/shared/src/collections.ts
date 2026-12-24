@@ -102,6 +102,12 @@ export const COLLECTIONS = {
    *  dependents or a large class's chunked writes — retried by the daily
    *  sweep. Server-only. */
   cleanupTasks: 'cleanupTasks',
+  /** The MCP server's sign-in codes, tokens and workbook download links, each
+   *  keyed by its hash and deleted by a TTL policy on `expireAt`. Server-only
+   *  (`functions/src/mcpOauth.ts`, `mcpDownloads.ts`). */
+  mcpCodes: 'mcpCodes',
+  mcpTokens: 'mcpTokens',
+  mcpDownloads: 'mcpDownloads',
 } as const;
 
 /** The one document under `config`. */

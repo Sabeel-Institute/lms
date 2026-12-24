@@ -1,22 +1,17 @@
 /**
- * The staff work queue's derivation — pure, and deliberately in its own module.
+ * The staff work queue's derivation — pure, so the app's Today and the MCP
+ * server's `whats_waiting` say the same thing.
  *
- * NOTHING HERE IMPORTS REACT, FIREBASE OR REACT-NATIVE, and that is the point:
- * `app/vitest.config.ts` runs in a node environment with no react-native
- * transform, so logic that reaches the app's UI layer cannot be unit tested at
- * all. Everything interesting about this queue lives here — the bucketing, what
+ * Everything interesting about this queue lives here — the bucketing, what
  * counts as blocking, the ordering, and the three different sentences an empty
- * result has to produce — and `today.ts` is the subscriptions that feed it.
+ * result has to produce. The app's `today.ts` is the subscriptions that feed it.
  */
-import {
-  DUE_SOON_DAYS,
-  daysUntilDue,
-  type CourseworkDoc,
-  type CourseworkTally,
-  type RecordingDoc,
-  type SessionDoc,
-  registerMissing,
-} from '@sabeel/shared';
+import { daysUntilDue } from './assignments';
+import { DUE_SOON_DAYS } from './constants';
+import type { CourseworkDoc, CourseworkTally } from './coursework';
+import type { RecordingDoc } from './recordings';
+import { registerMissing } from './stillOpen';
+import type { SessionDoc } from './types';
 
 export type TodayKind = 'attendance' | 'recording' | 'publish' | 'closing' | 'grading';
 

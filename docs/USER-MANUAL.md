@@ -75,6 +75,15 @@ On the website, Help starts with the **App Store** and **Google Play**
 badges, each opening the app's page in its store. The iPhone app is found
 only through this link: searching the App Store does not show it.
 
+For staff, Help on the website ends with **Connecting an AI assistant**: how to
+let Claude or ChatGPT read the LMS for you. Ask it what you would otherwise
+look up: *Who hasn't handed in the assignment due Friday? Which sessions have
+no attendance, and is the recording on Zoom? How is this student doing, and
+have they ever signed in?* It signs in as you with Google, sees what you see,
+past terms included, and can change nothing. What it reads, students' names
+and work included, goes to that assistant, so share its answers as carefully as
+the page they came from.
+
 When something is playing, a slim bar shows what it is with a play/pause button
 — above the tabs on a phone, along the foot of the window on a computer. You can
 move around the app and it keeps playing; tap the bar to go back to the full

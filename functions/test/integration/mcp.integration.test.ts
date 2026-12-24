@@ -1,0 +1,472 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import type { CallableRequest } from 'firebase-functions/v2/https';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  COLLECTIONS,
+  EMULATOR_PROJECT_ID,
+  INSTITUTE_TIMEZONE,
+  addDays,
+  assignmentId,
+  handoutFileKey,
+  progressId,
+  submissionId,
+  todayInZone,
+  workFileKey,
+  type AttachmentFile,
+  type DraftDoc,
+  type HandoutDoc,
+  type RecordingDoc,
+  type StudentDoc,
+  type ZoomMeetingListing,
+} from '@sabeel/shared';
+import { applyCohortArchived, createCohortRecord } from '../../src/cohorts';
+import { createCourseRecord } from '../../src/courses';
+import { createCourseworkRecord, handInWork, postCourseworkRecord, returnWorkRecord, saveGradeRecord } from '../../src/coursework';
+import { createEnrollmentRecord } from '../../src/enrollments';
+import { giveRecording } from '../../src/given';
+import type { Reader } from '../../src/mcpAccess';
+import { registerTools } from '../../src/mcpTools';
+import { createSessionRecord, submitAttendance } from '../../src/sessions';
+import { zoomClient } from '../../src/zoom';
+import { WORD } from '../documentSamples';
+import { withAudio } from '../mediaFixtures';
+import { idTokenFor } from './emulatorToken';
+import { eventually } from './eventually';
+import { putObject } from './mediaObjects';
+
+/**
+ * AN ASSISTANT READING THE LMS FOR A TEACHER. The promises, in a teacher's
+ * words: "I sign in with Google and it reads as me, until I am no longer
+ * staff; it can answer what I would open the app to find out, in one or two
+ * questions, with the app's own figures; it never shows what a student has
+ * not handed in; and it can change nothing".
+ *
+ * Signing in and the workbook's download are driven over HTTP against the
+ * Functions emulator, as an assistant does. The tools are driven through the
+ * MCP client in this process, so Zoom can be stood in for.
+ */
+
+const db = () => getFirestore();
+const today = todayInZone(INSTITUTE_TIMEZONE);
+const inDays = (n: number) => addDays(today, n);
+
+const ADMIN = 'mcp-admin';
+const TEACHER = 'mcp-teacher';
+const COLLEAGUE = 'mcp-colleague';
+const AMINAH = 'mcp-aminah';
+const BILAL = 'mcp-bilal';
+const COURSE = 'Mcp Hikam';
+
+const ids = { cohort: '', course: '', other: '', oldCourse: '', taken: '', untaken: '', coming: '', recording: 'mcp-recording', work: '', handout: 'mcp-handout' };
+
+const callable = async (uid: string, role: 'admin' | 'manager', data: unknown) =>
+  ({ auth: { uid, token: { role, status: 'active' }, rawToken: await idTokenFor(uid) }, data }) as unknown as CallableRequest;
+
+async function staff(uid: string, role: 'admin' | 'manager', name: string) {
+  await getAuth().deleteUser(uid).catch(() => undefined);
+  await getAuth().createUser({ uid, email: `${uid}@oursabeel.com`, displayName: name });
+  await getAuth().setCustomUserClaims(uid, { role, status: 'active' });
+  await db()
+    .collection(COLLECTIONS.staffUsers)
+    .doc(uid)
+    .set({ displayName: name, email: `${uid}@oursabeel.com`, photoUrl: null, role, status: 'active', createdAt: 1 });
+}
+async function student(uid: string, name: string) {
+  await getAuth().deleteUser(uid).catch(() => undefined);
+  await getAuth().createUser({ uid, email: `${uid}@example.com` });
+  await getAuth().setCustomUserClaims(uid, { role: 'student', status: 'active' });
+  await db()
+    .collection(COLLECTIONS.students)
+    .doc(uid)
+    .set({ displayName: name, email: `${uid}@example.com`, role: 'student', status: 'active', createdAt: 1, createdBy: ADMIN, classes: {} } satisfies StudentDoc);
+}
+
+/** A one-page PDF that says `words`, as a student's exported essay does. */
+const pdfSaying = (words: string) => {
+  const stream = `BT /F1 12 Tf 72 720 Td (${words}) Tj ET`;
+  return new TextEncoder().encode(
+    `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n` +
+      `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
+      `4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n` +
+      `5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`,
+  );
+};
+async function file(id: string, name: string, contentType: AttachmentFile['contentType'], storageKey: string, bytes: Uint8Array): Promise<AttachmentFile> {
+  await putObject(storageKey, bytes, contentType);
+  return { id, name, contentType, sizeBytes: bytes.length, durationSec: null, storageKey, addedAt: 1 };
+}
+
+beforeAll(async () => {
+  if (getApps().length === 0) initializeApp({ projectId: EMULATOR_PROJECT_ID });
+  await staff(ADMIN, 'admin', 'Mcp Admin');
+  await staff(TEACHER, 'manager', 'Mcp Teacher');
+  await staff(COLLEAGUE, 'manager', 'Mcp Colleague');
+  await student(AMINAH, 'Aminah Mcp');
+  await student(BILAL, 'Bilal Mcp');
+  await db().collection(COLLECTIONS.students).doc(AMINAH).update({ firstSignedInAt: Date.parse('2026-09-01T18:00:00Z') });
+
+  // Last term: the same course name, archived with its cohort.
+  const old = await createCohortRecord(ADMIN, 'Mcp Spring');
+  ids.oldCourse = (await createCourseRecord(ADMIN, { cohortId: old.id, name: COURSE })).id;
+  await createEnrollmentRecord(ADMIN, { studentUid: AMINAH, courseId: ids.oldCourse });
+  await applyCohortArchived({ cohortId: old.id, archived: true });
+
+  ids.cohort = (await createCohortRecord(ADMIN, 'Mcp Autumn')).id;
+  ids.course = (await createCourseRecord(ADMIN, { cohortId: ids.cohort, name: COURSE })).id;
+  ids.other = (await createCourseRecord(ADMIN, { cohortId: ids.cohort, name: 'Mcp Tafseer' })).id;
+  await db().collection(COLLECTIONS.courses).doc(ids.course).update({ managerUids: [TEACHER], joinUrl: 'https://zoom.us/j/99?pwd=x' });
+  await db().collection(COLLECTIONS.courses).doc(ids.other).update({ managerUids: [COLLEAGUE] });
+  for (const uid of [AMINAH, BILAL]) {
+    await createEnrollmentRecord(ADMIN, { studentUid: uid, courseId: ids.course });
+    // In the class since before its first session, as a term goes.
+    await db().collection(COLLECTIONS.enrollments).doc(`${uid}_${ids.course}`).update({ stretches: [{ from: 1, to: null }] });
+  }
+
+  const session = (courseId: string, date: string, title: string) =>
+    createSessionRecord(TEACHER, { courseId, date, title, dueDate: inDays(5), notes: '' }).then((s) => s.id);
+  ids.taken = await session(ids.course, inDays(-10), 'Patience');
+  ids.untaken = await session(ids.course, inDays(-2), 'Gratitude');
+  ids.coming = await session(ids.course, inDays(5), 'Sincerity');
+  await session(ids.other, inDays(-3), 'Al-Fatihah');
+
+  await db()
+    .collection(COLLECTIONS.recordings)
+    .doc(ids.recording)
+    .set({
+      sessionId: ids.taken,
+      courseId: ids.course,
+      cohortId: ids.cohort,
+      title: 'Patience',
+      notes: '',
+      date: inDays(-10),
+      status: 'published',
+      source: 'manual',
+      ...withAudio(ids.recording),
+      createdAt: 1,
+      createdBy: TEACHER,
+      updatedAt: 1,
+      publishedAt: 1,
+    } satisfies RecordingDoc);
+  await putObject(`media/${ids.recording}/audio1`, new Uint8Array(64));
+  await db().collection(COLLECTIONS.sessions).doc(ids.taken).update({ recordingId: ids.recording });
+  await submitAttendance.run(await callable(TEACHER, 'manager', { sessionId: ids.taken, attendance: { [AMINAH]: 'excused', [BILAL]: 'present' } }));
+  // The trigger grants the excused student the recording, a moment later.
+  await eventually(
+    async () => (await db().collection(COLLECTIONS.assignments).doc(assignmentId(AMINAH, ids.recording)).get()).exists,
+    (there) => there,
+  );
+  await db()
+    .collection(COLLECTIONS.listeningProgress)
+    .doc(progressId(AMINAH, ids.recording))
+    .set({ studentUid: AMINAH, recordingId: ids.recording, courseId: ids.course, listenedMs: 900_000, sittings: { a: 900_000 }, sitting: 'a', updatedAt: Date.now() });
+  await giveRecording.run(await callable(TEACHER, 'manager', { recordingId: ids.recording, studentUid: BILAL, openUntil: inDays(4), expect: null }));
+
+  // An assignment: Aminah's is handed in, graded and returned; Bilal has only a draft.
+  ids.work = (
+    await createCourseworkRecord(TEACHER, ids.course, {
+      title: 'Reflect on patience',
+      instructions: 'A page on **sabr**.',
+      dueDate: inDays(3),
+      lateUntil: inDays(10),
+      grading: { kind: 'points', outOf: 10 },
+    } as never)
+  ).id;
+  await postCourseworkRecord(TEACHER, ids.work);
+  const essay = await file('essay1', 'My reflection.pdf', 'application/pdf', workFileKey(AMINAH, ids.work, 'essay1'), pdfSaying('Patience is at the first stroke'));
+  const draft = (uid: string, note: string, files: Record<string, AttachmentFile> = {}) =>
+    db()
+      .collection(COLLECTIONS.drafts)
+      .doc(submissionId(uid, ids.work))
+      .set({ studentUid: uid, courseworkId: ids.work, courseId: ids.course, note, files, updatedAt: Date.now() } satisfies DraftDoc);
+  await draft(AMINAH, 'Sabr is light.', { essay1: essay });
+  await handInWork(AMINAH, ids.work);
+  await saveGradeRecord(TEACHER, { courseworkId: ids.work, studentUid: AMINAH, grade: { points: 8.5 }, feedback: 'Thoughtful. Cite the hadith.' });
+  await returnWorkRecord(ids.work, [AMINAH], null);
+  await draft(BILAL, 'UNSENT DRAFT WORDS');
+
+  const notes = await file('notes1', 'Week 2.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', handoutFileKey(ids.handout, 'notes1'), WORD);
+  await db()
+    .collection(COLLECTIONS.handouts)
+    .doc(ids.handout)
+    .set({ courseId: ids.course, cohortId: ids.cohort, title: 'Reading list', body: 'Chapters 1 to 3.', files: { notes1: notes }, createdAt: 5, createdBy: TEACHER, updatedAt: 5 } satisfies HandoutDoc);
+}, 120_000);
+
+afterEach(() => vi.restoreAllMocks());
+
+const TEACHER_READS: Reader = { uid: TEACHER, name: 'Mcp Teacher', email: `${TEACHER}@oursabeel.com`, admin: false };
+const ADMIN_READS: Reader = { uid: ADMIN, name: 'Mcp Admin', email: `${ADMIN}@oursabeel.com`, admin: true };
+
+interface Answer {
+  /** Every text part, parsed where it is JSON. */
+  parts: unknown[];
+  raw: string;
+  isError: boolean;
+}
+
+async function connected(reader: Reader) {
+  const server = new McpServer({ name: 'test', version: '1' });
+  registerTools(server, z, reader, 'http://base');
+  const client = new Client({ name: 'test', version: '1' });
+  const [here, there] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(there), client.connect(here)]);
+  return client;
+}
+async function ask(reader: Reader, tool: string, args: Record<string, unknown> = {}): Promise<Answer> {
+  const client = await connected(reader);
+  const r = (await client.callTool({ name: tool, arguments: args })) as { content: { type: string; text?: string }[]; isError?: boolean };
+  await client.close();
+  const texts = r.content.flatMap((c) => (c.text === undefined ? [] : [c.text]));
+  const parts = texts.map((t) => {
+    try {
+      return JSON.parse(t) as unknown;
+    } catch {
+      return t;
+    }
+  });
+  return { parts, raw: texts.join('\n'), isError: r.isError === true };
+}
+// The answers are read as an assistant reads them: loose JSON, not our types.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const answer = async (reader: Reader, tool: string, args: Record<string, unknown> = {}): Promise<any> => {
+  const a = await ask(reader, tool, args);
+  expect(a.isError, a.raw).toBe(false);
+  return a.parts[0];
+};
+
+describe('what a teacher asks, answered in one call', () => {
+  it('what is on my to-do, what is due soon and who has not handed it in', async () => {
+    const w = await answer(TEACHER_READS, 'whats_waiting');
+    expect(w.covers).toEqual([COURSE]);
+    expect(w.to_do).toContainEqual(expect.objectContaining({ what: 'attendance not taken', urgent: true, title: 'Gratitude', detail: 'Met 2 days ago' }));
+    expect(w.open_assignments).toEqual([
+      expect.objectContaining({ title: 'Reflect on patience', days_until_due: 3, students: 2, not_handed_in: ['Bilal Mcp'] }),
+    ]);
+    expect(w.open_recordings).toEqual([expect.objectContaining({ session: 'Patience', days_left: 5, required: 1, not_finished: ['Aminah Mcp'] })]);
+    expect(w.upcoming_sessions).toEqual([expect.objectContaining({ title: 'Sincerity', join_link: 'https://zoom.us/j/99?pwd=x' })]);
+  });
+
+  it('a colleague’s course is on their list, not mine, unless I ask for everyone’s', async () => {
+    const theirs = await answer(TEACHER_READS, 'whats_waiting', { whose: 'everyone' });
+    expect(theirs.to_do.map((i: { title: string }) => i.title)).toContain('Al-Fatihah');
+    expect(JSON.stringify(await answer(TEACHER_READS, 'whats_waiting'))).not.toContain('Al-Fatihah');
+  });
+
+  it('who was excused, whether they have listened, and who I gave the recording to and for how long', async () => {
+    const { sessions } = await answer(TEACHER_READS, 'get_sessions', { session: ids.taken });
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].attendance).toMatchObject({ present: ['Bilal Mcp'], absent: [], excused: ['Aminah Mcp'], not_marked: [], taken_by: 'Mcp Teacher' });
+    expect(sessions[0].recording_files).toMatchObject({ status: 'published', minutes: 60, files: [expect.objectContaining({ kind: 'audio', status: 'ready' })] });
+    expect(sessions[0].required_listening).toEqual([expect.objectContaining({ student: 'Aminah Mcp', outcome: 'still to do', listened: '25%' })]);
+    expect(sessions[0].given_to).toEqual([expect.objectContaining({ student: 'Bilal Mcp', state: 'open', days_left: 4, given_by: 'Mcp Teacher' })]);
+  });
+
+  it('which sessions have no attendance or no recording, across every course at once', async () => {
+    const titles = async (only: string) =>
+      (await answer(ADMIN_READS, 'get_sessions', { cohort: 'Mcp Autumn', only })).sessions.map((s: { title: string }) => s.title).sort();
+    expect(await titles('attendance_not_taken')).toEqual(['Al-Fatihah', 'Gratitude']);
+    expect(await titles('recording_missing')).toEqual(['Al-Fatihah', 'Gratitude']);
+    expect(await titles('recording_published')).toEqual(['Patience']);
+  });
+
+  it('a whole course: everyone’s standing, its handouts and its join link', async () => {
+    const { courses } = await answer(TEACHER_READS, 'get_courses', { course: COURSE });
+    expect(courses).toHaveLength(1);
+    const c = courses[0];
+    expect(c).toMatchObject({ cohort: 'Mcp Autumn', state: 'running', teachers: ['Mcp Teacher'], join_link: 'https://zoom.us/j/99?pwd=x' });
+    expect(c.roster.map((r: { student: string }) => r.student)).toEqual(['Aminah Mcp', 'Bilal Mcp']);
+    expect(c.roster[0]).toMatchObject({ attendance: { held: 1, excused: 1 }, listening: { required: 1, to_do: 1 }, assignments: { handed_in: 1, average_grade: '85%' } });
+    expect(c.roster[1]).toMatchObject({ attendance: { held: 1, present: 1, rate: '100%' }, assignments: { handed_in: 0, to_do: 1 } });
+    expect(c.sessions.find((s: { title: string }) => s.title === 'Gratitude')).toMatchObject({ attendance: 'NOT TAKEN', recording: 'missing' });
+    expect(c.handouts).toEqual([expect.objectContaining({ title: 'Reading list', text: 'Chapters 1 to 3.', files: [expect.objectContaining({ file_id: 'notes1' })] })]);
+  });
+
+  it('a student: whether they ever signed in, and their marks, grades and my comments', async () => {
+    const { students } = await answer(TEACHER_READS, 'get_students', { student: ['aminah', `${BILAL}@example.com`] });
+    const [aminah, bilal] = students;
+    expect(aminah).toMatchObject({ signed_in_ever: true, first_signed_in: '2026-09-01 13:00' });
+    expect(bilal).toMatchObject({ student: 'Bilal Mcp', signed_in_ever: false });
+    const never = await answer(TEACHER_READS, 'get_students', { course: ids.course, only: 'never_signed_in' });
+    expect(never.students.map((s: { student: string }) => s.student)).toEqual(['Bilal Mcp']);
+    expect(aminah.courses.map((c: { cohort: string; state: string }) => [c.cohort, c.state]).sort()).toEqual([
+      ['Mcp Autumn', 'running'],
+      ['Mcp Spring', 'archived'],
+    ]);
+    const now = aminah.courses.find((c: { cohort: string }) => c.cohort === 'Mcp Autumn');
+    expect(now.sessions.find((s: { title: string }) => s.title === 'Patience')).toMatchObject({ mark: 'excused', listening: { outcome: 'still to do' } });
+    expect(now.assignments).toEqual([expect.objectContaining({ state: 'returned', grade: '8.5/10', comments: 'Thoughtful. Cite the hadith.' })]);
+    expect(bilal.courses[0].given_recordings).toEqual([expect.objectContaining({ session: 'Patience', days_left: 4 })]);
+    expect(aminah.history.map((h: { what: string }) => h.what)).toContain('Account created');
+  });
+
+  it('what a student wrote, and never what they have not handed in', async () => {
+    const { assignments } = await answer(TEACHER_READS, 'get_assignments', { assignment: 'reflect' });
+    const [aminah, bilal] = assignments[0].work;
+    expect(assignments[0]).toMatchObject({ instructions: 'A page on **sabr**.', counts: { students: 2, handed_in: 1, returned: 1 } });
+    expect(aminah).toMatchObject({ student: 'Aminah Mcp', state: 'returned', answer: 'Sabr is light.', files: [expect.objectContaining({ name: 'My reflection.pdf' })] });
+    expect(bilal).toMatchObject({ student: 'Bilal Mcp', state: 'to_do' });
+    for (const [tool, args] of [
+      ['get_assignments', { assignment: ids.work, answers: true }],
+      ['get_students', { student: BILAL }],
+      ['get_files', { assignments: ids.work, students: 'all' }],
+      ['get_workbook', { student: BILAL, tabs: 'all' }],
+    ] as const) {
+      expect((await ask(ADMIN_READS, tool, args)).raw, tool).not.toContain('UNSENT DRAFT WORDS');
+    }
+  });
+
+  it('what a PDF and a Word file say, with links that open them', async () => {
+    const a = await ask(TEACHER_READS, 'get_files', { assignments: ids.work, students: 'Aminah', handouts: ids.handout, recordings: ids.recording });
+    expect(a.isError, a.raw).toBe(false);
+    expect(a.raw).toContain('Patience is at the first stroke');
+    expect(a.raw).toContain('Week 2 notes');
+    const links = a.parts.filter((p): p is { link: string } => typeof p === 'object' && p !== null && 'link' in p);
+    expect(links).toHaveLength(3);
+    for (const { link } of links) expect((await fetch(link)).status).toBe(200);
+  });
+
+  it('last term’s course, by its cohort, and by name only once it is the one meant', async () => {
+    const { courses } = await answer(TEACHER_READS, 'get_courses', { cohort: 'Mcp Spring' });
+    expect(courses[0]).toMatchObject({ course: COURSE, course_id: ids.oldCourse, state: 'archived' });
+    const unknown = await ask(TEACHER_READS, 'get_courses', { course: 'Mcp' });
+    expect(unknown.isError).toBe(true);
+    // A name that fits several says which, with ids to ask again by.
+    expect(unknown.raw).toContain(ids.other);
+  });
+
+  it('who did what: a teacher sees their classes, and staff accounts only an administrator', async () => {
+    const mine = await answer(TEACHER_READS, 'search_history', { course: COURSE });
+    expect(mine.entries).toContainEqual(expect.objectContaining({ what: 'Submitted attendance', by: 'Mcp Teacher (manager)' }));
+    expect(mine.entries).toContainEqual(expect.objectContaining({ what: 'Gave a recording or changed its date' }));
+    await db()
+      .collection(COLLECTIONS.auditLog)
+      .add({ at: Date.now(), actorUid: ADMIN, actorRole: 'admin', action: 'setStaffAccess', courseId: null, targets: { uid: COLLEAGUE }, detail: { role: 'admin' } });
+    const staffChange = { by: `${ADMIN}@oursabeel.com`, containing: 'staff access' };
+    expect((await answer(ADMIN_READS, 'search_history', staffChange)).total).toBe(1);
+    expect((await answer(TEACHER_READS, 'search_history', staffChange)).total).toBe(0);
+  });
+
+  it('what is on Zoom, whether it is attached, and the session it most likely belongs to', async () => {
+    const at = (day: string, topic: string, fileId: string): ZoomMeetingListing => {
+      const startTime = `${day}T23:00:00Z`;
+      const f = (id: string, format: 'speaker' | 'audio', sizeBytes: number) => ({ meetingUuid: topic, topic, fileId: id, format, sizeBytes, durationSec: 5400, segmentStart: startTime, ready: true });
+      return { meetingUuid: topic, topic, startTime, durationSec: 5400, segments: [{ startTime, durationSec: 5400, files: [f(`${fileId}-v`, 'speaker', 300e6), f(fileId, 'audio', 60e6)] }] };
+    };
+    vi.spyOn(zoomClient, 'listMeetings').mockResolvedValue([at(inDays(-10), 'First', 'mcp-z1'), at(inDays(-2), 'Second', 'mcp-z2')]);
+    await db()
+      .collection(COLLECTIONS.zoomImports)
+      .doc('mcp-z1')
+      .set({ recordingId: ids.recording, itemId: 'audio1', sessionId: ids.taken, courseId: ids.course, meetingUuid: 'First', claimedAt: 1 });
+    const { meetings } = await answer(TEACHER_READS, 'list_zoom_recordings', {});
+    const [second, first] = meetings;
+    expect(first).toMatchObject({ topic: 'First', minutes: 90, attached_to: [{ course: COURSE, session: 'Patience' }] });
+    expect(second.files).toContainEqual(expect.objectContaining({ what: 'Audio only', mb: 60, attached: false }));
+    expect(second.could_belong_to).toEqual([expect.objectContaining({ course: COURSE, session: 'Gratitude' })]);
+  });
+});
+
+// ------------------------------------------------------------- signing in --
+
+const origin = () => {
+  const { emulators } = JSON.parse(readFileSync(resolve('..', 'firebase.json'), 'utf8')) as { emulators: { functions: { port: number } } };
+  return `http://127.0.0.1:${emulators.functions.port}/${EMULATOR_PROJECT_ID}/us-central1/mcp`;
+};
+const REDIRECT = 'http://127.0.0.1:33418/callback';
+const post = async (path: string, body: Record<string, unknown>) => {
+  const r = await fetch(`${origin()}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, body: (await r.json()) as Record<string, string> };
+};
+
+/** Register, sign in as `uid`, and come back with a code and what redeems it. */
+async function codeFor(uid: string) {
+  const { body: client } = await post('/oauth/register', { redirect_uris: [REDIRECT], client_name: 'Test assistant' });
+  const code_verifier = randomBytes(32).toString('base64url');
+  const code_challenge = createHash('sha256').update(code_verifier).digest('base64url');
+  const approved = await post('/oauth/approve', { client_id: client.client_id, redirect_uri: REDIRECT, code_challenge, state: 's1', idToken: await idTokenFor(uid) });
+  const code = approved.status === 200 ? (new URL(approved.body.redirect).searchParams.get('code') as string) : '';
+  return { approved, code, client_id: client.client_id, code_verifier, code_challenge };
+}
+async function signIn(uid: string) {
+  const { code, client_id, code_verifier } = await codeFor(uid);
+  const t = await post('/oauth/token', { grant_type: 'authorization_code', code, code_verifier, client_id, redirect_uri: REDIRECT });
+  expect(t.status).toBe(200);
+  return { ...t.body, client_id } as unknown as { access_token: string; refresh_token: string; client_id: string };
+}
+async function overHttp(accessToken: string) {
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${origin()}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${accessToken}` } } }));
+  return client;
+}
+
+describe('signing in', () => {
+  it('an unsigned call says where to sign in', async () => {
+    const r = await fetch(`${origin()}/mcp`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+    expect(r.status).toBe(401);
+    expect(r.headers.get('www-authenticate')).toContain('/.well-known/oauth-protected-resource');
+  });
+
+  it('the page’s own script parses, and names who is asking', async () => {
+    const { client_id, code_challenge } = await codeFor(TEACHER);
+    const q = new URLSearchParams({ client_id, redirect_uri: REDIRECT, response_type: 'code', code_challenge, code_challenge_method: 'S256', state: '</script><b>' });
+    const html = await (await fetch(`${origin()}/oauth/authorize?${q}`)).text();
+    expect(html).toContain('Test assistant');
+    const open = html.lastIndexOf('<script>') + '<script>'.length;
+    expect(() => new Function(html.slice(open, html.indexOf('</script>', open)))).not.toThrow();
+  });
+
+  it('a teacher’s assistant reads as them, and offers only tools that read', async () => {
+    const client = await overHttp((await signIn(TEACHER)).access_token);
+    expect(client.getInstructions()).toContain('Mcp Teacher');
+    const { tools } = await client.listTools();
+    expect(tools.length).toBeGreaterThan(8);
+    expect(tools.filter((t) => t.annotations?.readOnlyHint !== true)).toEqual([]);
+    const r = (await client.callTool({ name: 'overview', arguments: {} })) as { content: { text: string }[] };
+    expect(r.content[0].text).toContain('Mcp Tafseer');
+    await client.close();
+  });
+
+  it('a student is refused, and so is a code redeemed without its secret, or twice', async () => {
+    expect((await codeFor(AMINAH)).approved.status).toBe(403);
+    const { code, client_id, code_verifier } = await codeFor(TEACHER);
+    const redeem = (v: string) => post('/oauth/token', { grant_type: 'authorization_code', code, code_verifier: v, client_id, redirect_uri: REDIRECT });
+    expect((await redeem('not-it')).status).toBe(400);
+    expect((await redeem(code_verifier)).status).toBe(400);
+  });
+
+  it('a refresh token works once, and tokens are kept only as hashes that expire', async () => {
+    const first = await signIn(TEACHER);
+    const refresh = () => post('/oauth/token', { grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: first.client_id });
+    expect((await refresh()).status).toBe(200);
+    expect((await refresh()).status).toBe(400);
+    const stored = (await db().collection(COLLECTIONS.mcpTokens).get()).docs;
+    expect(stored.some((d) => d.id === first.access_token || JSON.stringify(d.data()).includes(first.access_token))).toBe(false);
+    expect(stored.every((d) => d.data().expireAt instanceof Timestamp)).toBe(true);
+  });
+
+  it('access ends with the next call once the person is disabled, and so does a workbook link they made', async () => {
+    const LEAVER = 'mcp-leaver';
+    await staff(LEAVER, 'manager', 'Mcp Leaver');
+    const { access_token } = await signIn(LEAVER);
+    const client = await overHttp(access_token);
+    const r = (await client.callTool({ name: 'get_workbook', arguments: { course: ids.course, tabs: ['Students'] } })) as { content: { text: string }[] };
+    const { download, file: name } = JSON.parse(r.content[0].text) as { download: string; file: string };
+    expect(r.content[1].text).toContain('Aminah Mcp');
+    const got = await fetch(download);
+    expect(got.status).toBe(200);
+    expect(name).toBe(`${COURSE} — Mcp Autumn.xlsx`);
+    expect(new Uint8Array(await got.arrayBuffer()).slice(0, 2)).toEqual(new TextEncoder().encode('PK'));
+
+    await db().collection(COLLECTIONS.staffUsers).doc(LEAVER).update({ status: 'disabled' });
+    await expect(client.callTool({ name: 'overview', arguments: {} })).rejects.toThrow();
+    expect((await fetch(download)).status).toBe(404);
+  });
+});

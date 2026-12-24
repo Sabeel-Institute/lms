@@ -51,6 +51,7 @@ import {
   addDays,
   buildXlsx,
   helpVideoKey,
+  MCP_URL,
   pushPaths,
   readXlsx,
   todayInZone,
@@ -4700,6 +4701,13 @@ for (const [who, page] of [['a manager', mgr], ['an admin', admin]]) {
   );
 }
 await shot(mgr, '26c-help-staff');
+await tap(mgr, 'help-assistant');
+check(
+  'a teacher finds the address their AI assistant connects to',
+  (await mgr.getByTestId('mcp-url').filter({ visible: true }).first().innerText({ timeout: 10000 }).catch(() => '')) === MCP_URL,
+);
+await shot(mgr, '26d-assistant');
+check('a student is offered no such page', (await student.getByTestId('help-assistant').count()) === 0);
 // The website-only film is listed at this phone width, and opens on its
 // computer cut alone: no phone cut is offered or asked for.
 await tap(admin, 'help-film-staff-import-students');

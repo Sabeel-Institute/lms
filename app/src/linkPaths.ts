@@ -64,6 +64,7 @@ export const STAFF_PATHS = {
   MyAudit: 'my-actions',
   MyCourses: 'my-courses',
   Tokens: 'tokens',
+  Assistant: 'assistant',
   /** Emulator builds only: a screen that throws, for the browser suite (CrashScreen). */
   Crash: 'crash-test',
 } as const;

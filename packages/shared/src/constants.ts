@@ -3,7 +3,7 @@
  * that names it.
  *
  * Everything else derives from it: the web address below, the client config
- * (`app/src/firebase-config.ts`), the admin scripts. The few files that cannot
+ * (`firebaseWeb.ts`), the admin scripts. The few files that cannot
  * import it — `.firebaserc`, the push service worker — restate it, and
  * `functions/test/unit/projectIdentity.test.ts` holds them to it. That test also
  * fails if the retired personal project's id appears anywhere outside `docs/`,
@@ -128,6 +128,13 @@ export const SIGNED_URL_REFRESH_MS = 60 * 60 * 1000;
  */
 export const WEB_APP_URL = `https://${FIREBASE_PROJECT_ID}.web.app/`;
 export const PRIVACY_URL = `${WEB_APP_URL}privacy`;
+
+/**
+ * The address an AI assistant connects to: the read-only MCP server
+ * (`functions/src/mcp.ts`), served on the app's own domain through a Hosting
+ * rewrite. Shown to staff in Help on the website, and nowhere in the phone apps.
+ */
+export const MCP_URL = `${WEB_APP_URL}mcp`;
 
 /**
  * The app's page in each store, where a retired build sends its owner to

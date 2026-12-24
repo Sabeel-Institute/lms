@@ -58,6 +58,7 @@ export { onAssignmentWritten, onDeviceRegistered, onGivenRecordingWritten, onMor
 export { overrideCompletion, clearCompletionOverride } from './overrides';
 export { giveRecording, takeBackRecording } from './given';
 export { acceptRules, reportProblem } from './conduct';
+export { mcp } from './mcp';
 export { requestPasswordLink, onPasswordLinkRequested, sendPasswordLink, sendMyPasswordLink } from './passwordLinks';
 
 /**

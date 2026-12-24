@@ -471,6 +471,16 @@ A workbook is the record as it stands when the button is pressed, not a copy of
 the filters on screen. Its figures come from the same counts the screens use, so
 a tab and the screen it mirrors cannot disagree.
 
+### AI assistants
+
+A teacher or an administrator can connect an AI assistant (Claude, ChatGPT, a
+coding agent) to the LMS and ask it anything they could look up in the app:
+what is waiting on them, who has not handed in, a register, a student's whole
+record, what a file says, the Excel exports, what is on Zoom and not attached
+(Faisal, 2026-12-24). It signs in as them through Google and reads what they
+can see. It is read-only, and there is no student access. Set up from Help on
+the website; the phone apps do not mention it. How it works: `docs/MCP.md`.
+
 ## Notifications
 
 Push notifications are first-class scope for students and staff alike. Seven switches and eleven messages, no more; each message names the class, then says one plain sentence.
@@ -630,6 +640,7 @@ This is not the final schema. It captures the product objects that need first-cl
 | Object | Purpose |
 |---|---|
 | `staffUsers` (`staff`) | Staff identity, role, approval state, and admin/manager permissions, and when the account accepted the institute's rules. Manager course scoping is `managerUids` on each course, not a separate collection. |
+| `mcpCodes`, `mcpTokens`, `mcpDownloads` | The AI assistant server's sign-in codes, tokens and workbook links, as hashes that expire. Server-only. |
 | `students` | Student identity, active/disabled state, profile fields, the classes they are in now (server-kept, with their names), when they first signed in, and when the account accepted the institute's rules. |
 | `cohorts` | Cohort/semester records and archive state. |
 | `courses` | Courses (the subject) inside cohorts, archive state, join link, and archived-access setting, with every stretch the course's recordings were closed to its students. |

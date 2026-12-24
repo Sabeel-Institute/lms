@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getStateFromPath } from '@react-navigation/core';
-import { pushPaths } from '@sabeel/shared';
+import { WEB_APP_URL, pushPaths, staffLinks } from '@sabeel/shared';
 import { STAFF_PATHS, STUDENT_PATHS } from './linkPaths';
 
 /**
@@ -34,5 +34,19 @@ describe('where a tapped notification lands', () => {
 
   it('a path for the other population opens nothing', () => {
     expect(leaf(pushPaths.work('cw1'), STAFF_PATHS)).toBe(null);
+  });
+});
+
+/** An assistant hands its teacher these addresses (the MCP server's answers). */
+describe('where a link from an assistant lands', () => {
+  it.each([
+    [staffLinks.course('c1'), 'CourseDetail', { courseId: 'c1' }],
+    [staffLinks.session('c1', 's1'), 'SessionDetail', { courseId: 'c1', sessionId: 's1' }],
+    [staffLinks.assignment('c1', 'cw1'), 'CourseworkDetail', { courseId: 'c1', courseworkId: 'cw1' }],
+    [staffLinks.handout('c1', 'h1'), 'HandoutDetail', { courseId: 'c1', handoutId: 'h1' }],
+    [staffLinks.student('u1'), 'StudentDetail', { studentUid: 'u1' }],
+  ])('%s', (url, name, params) => {
+    expect(url.startsWith(WEB_APP_URL)).toBe(true);
+    expect(leaf(url.slice(WEB_APP_URL.length), STAFF_PATHS)).toEqual({ name, params });
   });
 });

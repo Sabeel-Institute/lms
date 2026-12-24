@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { KIND_ORDER, buildTodayQueue, queueScope, todayQueueOrFailed } from './todayQueue';
 import {
+  KIND_ORDER,
+  buildTodayQueue,
+  queueScope,
+  todayQueueOrFailed,
   DUE_SOON_DAYS,
   INSTITUTE_TIMEZONE,
   courseworkTally,
@@ -9,7 +12,7 @@ import {
   type RecordingDoc,
   type SessionDoc,
   type SubmissionDoc,
-} from '@sabeel/shared';
+} from '../src';
 
 /**
  * The staff work queue's derivation.
