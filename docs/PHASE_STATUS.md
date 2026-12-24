@@ -45,6 +45,13 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-24 — Backend: an assistant's sign-in, shared with Kanban
+
+- **A teacher's account switched off and on again finds its assistant still
+  connected**, as in Kanban. While it is off, the assistant is refused at once.
+
+Functions only. Assistants already connected stay connected.
+
 ### 2026-12-24 — Web: ask an AI assistant about your courses
 
 **For teachers**

@@ -257,6 +257,11 @@ Do not silently change any of these.
   who gets notifications) are in `functions/.env.<projectId>`.
 - Monorepo (npm workspaces): `app`, `functions`, `packages/shared`. Shared types
   and constants live in `@sabeel/shared`.
+- **How an AI assistant signs in is app-kit's** (`src/assistant-sign-in`, its
+  `docs/DESIGN-ASSISTANT-SIGN-IN.md`), one for the LMS and Kanban:
+  registration, the page, codes, tokens. `functions/src/mcpSignIn.ts` gives it
+  the LMS's words and who may connect. Assistants hold its client ids and
+  tokens for months, so a change must read what earlier versions wrote.
 - **Rich text is `Sabeel-Institute/app-kit`'s**, shared with the Kanban app:
   the stored five-element markdown and its converters (re-exported by
   `@sabeel/shared`; the functions bundle inlines them from app-kit's source,

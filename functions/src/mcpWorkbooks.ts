@@ -6,7 +6,9 @@
  * what it opens and for whom; the file is built when it is opened, from the
  * record as it stands, and only while that person is still staff.
  */
-import { getFirestore } from 'firebase-admin/firestore';
+import { createHash, randomBytes } from 'node:crypto';
+import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+import type { onRequest } from 'firebase-functions/v2/https';
 import {
   AUDIT_PAGE,
   COLLECTIONS,
@@ -18,10 +20,13 @@ import {
   type WorkbookSpec,
 } from '@sabeel/shared';
 import { staffReader } from './mcpAccess';
-import { expiry, newSecret, sha, type Response } from './mcpOauth';
 import { Records } from './mcpRecords';
 
+/** The response `onRequest` hands its handler. */
+type Response = Parameters<Parameters<typeof onRequest>[0]>[1];
+
 const TICKET_TTL_MS = 15 * 60 * 1000;
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export interface WorkbookOf {
   kind: 'course' | 'student';
@@ -29,7 +34,6 @@ export interface WorkbookOf {
 }
 interface StoredTicket extends WorkbookOf {
   uid: string;
-  madeAt: number;
   expiresAt: number;
 }
 
@@ -80,20 +84,21 @@ export function sheetCsv(rows: WorkbookSpec['sheets'][number]['rows']): string {
 
 /** A new download link for one workbook, for this person. */
 export async function workbookLink(base: string, uid: string, of: WorkbookOf): Promise<{ url: string; expiresAt: number }> {
-  const ticket = newSecret();
-  const until = expiry(TICKET_TTL_MS);
+  const ticket = randomBytes(32).toString('base64url');
+  const expiresAt = Date.now() + TICKET_TTL_MS;
   await getFirestore()
     .collection(COLLECTIONS.mcpDownloads)
     .doc(sha(ticket))
-    .set({ uid, madeAt: Date.now(), ...of, ...until });
-  return { url: `${base}/mcp/workbook/${ticket}`, expiresAt: until.expiresAt };
+    // Twice: a number for the check, and `expireAt` for the TTL policy that deletes it.
+    .set({ uid, ...of, expiresAt, expireAt: Timestamp.fromMillis(expiresAt) });
+  return { url: `${base}/mcp/workbook/${ticket}`, expiresAt };
 }
 
 /** The link, opened: the file, or why not. */
 export async function downloadWorkbook(res: Response, ticket: string): Promise<void> {
   res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' });
   const stored = (await getFirestore().collection(COLLECTIONS.mcpDownloads).doc(sha(ticket)).get()).data() as StoredTicket | undefined;
-  const reader = stored && stored.expiresAt > Date.now() ? await staffReader(stored.uid, stored.madeAt) : null;
+  const reader = stored && stored.expiresAt > Date.now() ? await staffReader(stored.uid) : null;
   const built = stored && reader ? await workbookOf(new Records(reader), stored) : null;
   if (!built) {
     res.status(404).type('text/plain').send('This download link has expired. Ask your assistant for a new one.');
