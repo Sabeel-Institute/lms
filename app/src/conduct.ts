@@ -10,7 +10,7 @@ import { BUILD_LABEL } from './buildInfo';
  * collection.
  */
 
-/** Record that this account accepts the rules; its profile listener then lifts the gate. */
+/** Record that this account accepts the rules. Resolves once the server has it. */
 export const acceptRules = () => httpsCallable(functions, 'acceptRules')({}).then(() => undefined);
 
 /** Whether the email to the administrators went: `failed` means the report is kept but not emailed. */
