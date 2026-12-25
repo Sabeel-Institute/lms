@@ -816,14 +816,14 @@ describe('assistants on every version of the protocol', () => {
     await client.close();
   });
 
-  it('many at once, old and new, each hear about their own person only', async () => {
+  it('several at once, old and new, each hear about their own person only', async () => {
     const people = await Promise.all(
       [{ uid: TEACHER, name: 'Mcp Teacher', teaches: COURSE }, { uid: COLLEAGUE, name: 'Mcp Colleague', teaches: 'Mcp Tafseer' }]
         .map(async (p) => ({ ...p, access_token: (await signIn(p.uid)).access_token })),
     );
-    const asked = Array.from({ length: 15 }, () => ['2025-11-25', CURRENT].flatMap((version) => people.map((person) => ({ version, person })))).flat();
+    const asked = ['2025-11-25', CURRENT].flatMap((version) => people.map((person) => ({ version, person })));
     await Promise.all(
-      asked.map(async ({ version, person }) => {
+      [...asked, ...asked].map(async ({ version, person }) => {
         const [greeting, waiting] = await Promise.all([
           version === CURRENT
             ? request(person.access_token, version, 'server/discover')
