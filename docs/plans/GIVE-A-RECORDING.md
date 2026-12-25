@@ -838,7 +838,7 @@ switchover `seed-from-legacy`'s wipe clears it with everything else.
   only new lines render), one model at a time.
 - `docs/DEV-TOOLING.md`: the new e2e block, the media-tracking and
   cache-first techniques, the sweep states.
-- The stack skill, generalised: the listen channel multiplexes every
+- ci-tools' stack guide, generalised: the listen channel multiplexes every
   listener, so a test cannot delay one read by holding a request, and the
   cache-first way around it; and, if the e2e shows it, whether a live
   listener is refused when only a document its rule reads changes.

@@ -82,13 +82,14 @@ Node 22+, **two** JDKs — 21 for the Firebase emulators (they are Java), 17 as
 the default `java` because the Android Gradle Plugin targets it — plus the
 Android SDK and the `tb_emu` AVD.
 
-Do not install these by hand. The `expo-firebase-stack` skill in
-`../agent-skills/` carries a bootstrap that installs the lot under `$HOME` with
-no root, and is idempotent:
+Do not install these by hand. ci-tools carries a bootstrap that installs the
+lot under `$HOME` with no root, and is idempotent (a new machine has no
+`node_modules` yet, so it runs from a clone):
 
 ```sh
-../agent-skills/skills/expo-firebase-stack/tools/check-host.sh   # what is missing
-../agent-skills/skills/expo-firebase-stack/tools/bootstrap-linux.sh \
+git clone https://github.com/Sabeel-Institute/ci-tools /tmp/ci-tools
+/tmp/ci-tools/tools/check-host.sh   # what is missing
+/tmp/ci-tools/tools/bootstrap-linux.sh \
     --jdk21-aliases SABEEL --repo "$PWD"
 ```
 
@@ -801,15 +802,15 @@ flow is a flow to fix, not one to leave: wait for what the tap needs
 
 ### The device pass on the AVD
 
-Run it here before asking anyone to hold a phone; the stack skill's "Device
-tests without a device" has the techniques and both tools, installed under
-`~/.claude/skills/expo-firebase-stack/tools/`. This project's specifics:
+Run it here before asking anyone to hold a phone; ci-tools'
+`docs/stack/device-tests.md` has the techniques, and both tools are in
+`node_modules/@sabeel-institute/ci-tools/tools/`. This project's specifics:
 
 - **A slow phone connection**: the emulator's own speed setting does nothing,
   so a proxy on **61312**, the block's `proxy` port, used by nothing else:
 
   ```bash
-  node ~/.claude/skills/expo-firebase-stack/tools/slow-proxy.mjs 61312 1600 800
+  node node_modules/@sabeel-institute/ci-tools/tools/slow-proxy.mjs 61312 1600 800
   adb shell settings put global http_proxy 10.0.2.2:61312   # :0 to undo
   ```
 

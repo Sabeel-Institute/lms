@@ -189,8 +189,8 @@ xcrun simctl launch booted com.sabeelinstitute.lms
 ## Driving the simulator
 
 On a Mac reached over ssh every simulator is headless. How to drive one,
-what it can stand in for and what it cannot show are the stack skill's "On a
-headless iOS simulator" (`~/.claude/skills/expo-firebase-stack/SKILL.md`), with
+what it can stand in for and what it cannot show are "On a
+headless iOS simulator" in ci-tools' `docs/stack/device-tests.md`, with
 its tools: `tools/sim-ui.py` reads and taps the screen by `testID` through idb,
 and `tools/sim-keyboard.m` switches the hardware keyboard off so the software
 keyboard rises. idb needs its companion first:
@@ -198,7 +198,7 @@ keyboard rises. idb needs its companion first:
 ```bash
 idb_companion --udid <UDID> &                 # prints {"grpc_port":10882}
 idb connect localhost 10882
-python3 ~/.claude/skills/expo-firebase-stack/tools/sim-ui.py ids
+python3 node_modules/@sabeel-institute/ci-tools/tools/sim-ui.py ids
 ```
 
 This project's specifics:

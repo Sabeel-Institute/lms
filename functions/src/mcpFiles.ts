@@ -5,7 +5,7 @@
  *
  * Reading a student's PDF or Word file here matters because most assistants
  * cannot open a link themselves. Class media never passes through: a
- * recording is a link and nothing else (CLAUDE.md, "Playback URLs expire").
+ * recording is a link and nothing else (docs/INVARIANTS.md, "Playback URLs expire").
  */
 import { strFromU8, unzipSync } from 'fflate';
 import { SIGNED_URL_TTL_MS, itemLabel, type AttachmentFile, type RecordingDoc } from '@sabeel/shared';

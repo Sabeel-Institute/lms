@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * frame both run before React re-renders, so a double tap posts an assignment
  * twice, or hands work in and then shows the second call's refusal as an
  * error over work that went in. The gate is a plain synchronous flag; state is
- * kept only for rendering (the skill's "A `busy` flag is state" entry).
+ * kept only for rendering (ci-tools' docs/stack, "A `busy` flag is state").
  */
 export function createGate() {
   let active: string | null = null;

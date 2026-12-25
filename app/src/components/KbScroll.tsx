@@ -10,7 +10,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
  * `react-native-keyboard-controller` tracks the IME through WindowInsets, the
  * only mechanism that survives edge-to-edge, and scrolls the focused field clear
  * of the keyboard. It is native-only (no web build) — hence the seam. See the
- * expo-firebase-stack skill, "The keyboard covers the field you are typing into".
+ * ci-tools' docs/stack, "The keyboard covers the field you are typing into".
  *
  * `keyboardShouldPersistTaps="handled"` so a tap on a button while the keyboard
  * is up fires the button instead of only dismissing the keyboard.

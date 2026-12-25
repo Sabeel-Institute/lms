@@ -46,7 +46,9 @@ and Google Play internal testing. Not started: admin backend stats. See
 | [Secrets](docs/SECRETS.md) | What is and is not a secret; key names only |
 | [TODO](TODO.md) | Everything needing a human with console access |
 | [User manual](docs/USER-MANUAL.md) | The app as students, staff and admins meet it |
-| [Stack gotchas](docs/STACK-GOTCHAS.md) | Stub — the real content is a shared skill |
+| [Rules for agents](AGENTS.md) | The rules that always hold, and which guide to read for which job |
+| [Invariants](docs/INVARIANTS.md), [developing](docs/DEVELOPING.md), [verifying](docs/VERIFYING.md), [conventions](docs/CONVENTIONS.md) | Those rules in full |
+| [The apps' shared guides](https://github.com/Sabeel-Institute/ci-tools/tree/main/docs) | The stack's traps and the stores, in `node_modules/@sabeel-institute/ci-tools/docs/` |
 
 ### Research
 

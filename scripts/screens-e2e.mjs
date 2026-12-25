@@ -1213,7 +1213,7 @@ async function tourGiven(page, tag, visit, openCourse) {
     await tap(byId(page, `given-edit-${STUDENT.name}`));
   }, `given-save-${STUDENT.name}`);
   // THE TWO CONFIRMS, each in its own state: a control that appears in one
-  // state is measured in that state (CLAUDE.md). On Session 2, open to the
+  // state is measured in that state (docs/VERIFYING.md). On Session 2, open to the
   // excused; nothing is confirmed, so the world is unchanged.
   const openDueSoon = async () => {
     await openCourse();

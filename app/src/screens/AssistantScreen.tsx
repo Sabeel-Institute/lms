@@ -44,7 +44,7 @@ const ASK = [
  * Help → Connecting an AI assistant: the MCP server's address and how Claude
  * and ChatGPT take it. For staff alone, on the website and in the phone apps:
  * students cannot connect one, and are never shown it. It offers nobody an
- * account, which the phone apps may not (CLAUDE.md): whoever reads this page
+ * account, which the phone apps may not (docs/INVARIANTS.md): whoever reads this page
  * is signed in to one, and the address answers no one else.
  */
 export function AssistantScreen() {

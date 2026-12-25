@@ -4,9 +4,10 @@ This file is the LMS's own answers for both stores: how it keeps the
 decisions every Sabeel app shares, its review account, what each store's
 questionnaire gets, the review notes, and what stands between it and a
 submission. The method and the shared reasoning are in the
-[`sabeel-app-stores` skill](https://github.com/Sabeel-Institute/brand/blob/main/skills/sabeel-app-stores/SKILL.md),
-whose numbered decisions this file follows. When the two disagree about a
-shared decision, the skill wins and this file is the one to fix. How to build
+[shared store decisions](https://github.com/Sabeel-Institute/ci-tools/blob/main/docs/stores/decisions.md)
+(`node_modules/@sabeel-institute/ci-tools/docs/stores/`), whose numbers this
+file follows. When the two disagree about a shared decision, that one wins and
+this file is the one to fix. How to build
 and ship: [DEPLOY.md](DEPLOY.md) and [IOS-BUILD.md](IOS-BUILD.md).
 
 ## Where it stands (2026-12-04)
@@ -18,7 +19,7 @@ and ship: [DEPLOY.md](DEPLOY.md) and [IOS-BUILD.md](IOS-BUILD.md).
 | **Android, APK** | v1.3.0 on this repo's GitHub releases (Play's universal APK) |
 | **Web** | `https://oursabeel-lms.web.app`, where accounts are made |
 
-**Destination** (Faisal, 2026-10-16; skill decision 9): the App Store,
+**Destination** (Faisal, 2026-10-16; shared decision 9): the App Store,
 **unlisted**, and Google Play **production**, a public listing in the United
 States only, since Play has no unlisted. Play's nearest alternatives do not fit: a closed testing track
 needs every student's Google account on a tester list, and a managed Google
@@ -124,7 +125,7 @@ on the account, so App Review sees the screen only if nobody has agreed on
 that account first, the check above included. For the reviewer to meet it,
 remove `rulesAcceptedAt` and `rulesVersion` from the reviewer's
 `students/<uid>` record after the check (an Admin SDK update; no screen does
-it). App Review meets the screen (skill, decision 3).
+it). App Review meets the screen (shared decision 3).
 
 **It survives the switchover seed**, whose plan keeps the App Review cohort
 and the reviewer account through its wipe (`docs/plans/SWITCHOVER.md`). If it
@@ -169,7 +170,7 @@ or disabling the account. **Both are live** (`acceptRules` and
   (`functions/src/conduct.ts`), which writes `rulesAcceptedAt` (server time)
   and `rulesVersion` on the caller's own `staffUsers` or `students` record;
   the rules deny clients any write there. The first acceptance stands, on
-  every device. The words are the skill's, with "staff and students", "your
+  every device. The words are the shared decision's, with "staff and students", "your
   class" and "in More", and state no minimum age.
 - **Report a problem.** More → **Report a problem** for staff and students
   (`app/src/screens/ReportScreen.tsx`): a line of explanation, one field,
@@ -261,7 +262,7 @@ state no minimum age.
 - **Deletion** by email to `privacy@oursabeel.com`, acted on within 30 days.
   Sign-in, email address and notification settings go; the academic record,
   with the name, is kept as the institute's record, on institutional and
-  contractual grounds (skill decision 7). An admin can also delete a disabled
+  contractual grounds (shared decision 7). An admin can also delete a disabled
   account on the website.
 
 ### 8. Play signs with the LMS's own key
@@ -618,7 +619,7 @@ others need Faisal's console login, approval or judgment.
 | 13 | App Store Connect web: App Privacy, DSA status, Mac and Vision Pro off (`TODO.md`, "The store consoles") | Faisal | done 2026-10-29 |
 | 14 | Play Console: the service account's permissions (with "Edit and delete draft apps"); App content; category, tags, external marketing, catalog opt-out; countries (`TODO.md`, "The store consoles") | Faisal | permissions granted 2026-10-29; the rest done 2026-11-30 except the catalog opt-out, not found in the console |
 | 15 | Play API: listing, graphics, contact details | Agent, once step 14 grants the permissions | done 2026-10-29 |
-| 16 | A lawyer's answer on Texas SB 2420 (skill, decision 5), and someone who did not write it reads the privacy policy | Faisal | SB 2420: no lawyer (Faisal, 2026-10-29: the app is for adults, not children) |
+| 16 | A lawyer's answer on Texas SB 2420 (shared decision 5), and someone who did not write it reads the privacy policy | Faisal | SB 2420: no lawyer (Faisal, 2026-10-29: the app is for adults, not children) |
 | 17 | Submit the App Store version | Faisal | done 2026-11-30 |
 | 18 | The unlisted request | Faisal (Account Holder); answers above | done 2026-11-30: Education; internal and external; about 45 people on about 45 unmanaged devices; one organisation; faculty, staff or students; USA |
 | 19 | Play production release, United States only, sent for review from Publishing overview | Faisal | done 2026-11-30 |
