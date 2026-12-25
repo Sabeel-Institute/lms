@@ -45,6 +45,14 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-25 — Backend: assistants on the current MCP version
+
+- **An AI assistant is answered in the newest version of the protocol it
+  connects with** (MCP 2026-07-28), without first being turned down.
+
+The `mcp` function only. Assistants already connected stay connected, on the
+version they have.
+
 ### 2026-12-24 — Web: "I agree" goes on at once
 
 - **"I agree" on the institute's rules always goes on to the app.** Once, the
@@ -2238,6 +2246,13 @@ the day everyone moves.
 
 ## Verification log
 
+- 2026-12-25 — **MCP 2026-07-28** (#175, `82666a8`, revision
+  `mcp-00003-deg`; `mcp-00002-jon` before it). Three review rounds. A claude.ai
+  connection made the day before read the live server after the deploy without
+  reconnecting; the request log shows no refusal but unsigned calls. Hosting
+  passes `Mcp-Method` and `Mcp-Name` on (measured by request size, on Kanban).
+  A live request in the current version itself has not been seen yet: the
+  clients at hand chose 2025-11-25.
 - 2026-12-24 — **The assistant's sign-in from app-kit** (#172, `d467c11`,
   functions only) and **the rules page** (#173, `25cabc9`, web only). A
   connection made with the version before was used and renewed after the
