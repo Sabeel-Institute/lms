@@ -1,0 +1,655 @@
+[
+  {
+    "name": "overview",
+    "title": "The institute at a glance",
+    "description": "Every cohort and course, archived ones too, with teachers, student count, next session and join link, and every staff member. Start here for ids, or for \"what courses are there\".",
+    "annotations": {
+      "title": "The institute at a glance",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "whats_waiting",
+    "title": "What needs doing",
+    "description": "The person’s to-do, as the app’s Today shows it: sessions whose attendance was not taken, recordings missing or unpublished, work to grade or return. With it: every assignment still open, soonest first, with who has NOT handed in and can still (and until when, for one given more time) and who missed it; every recording still open, with who has not finished it; and the sessions coming up. Covers an administrator’s every running course, a teacher’s own.",
+    "annotations": {
+      "title": "What needs doing",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "whose": {
+          "description": "\"mine\": the courses they teach; \"everyone\": every running course. Default: every course for an administrator, their own for a teacher",
+          "type": "string",
+          "enum": [
+            "mine",
+            "everyone"
+          ]
+        },
+        "course": {
+          "description": "Only these courses, whoever teaches them",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "days": {
+          "description": "How far ahead to list upcoming sessions. Default 14",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      }
+    }
+  },
+  {
+    "name": "get_courses",
+    "title": "Courses in full",
+    "description": "One or more whole courses, running or archived: teachers and join link; the roster with every student’s attendance, listening and assignment figures (past students too); every session with its counts and recording state; every assignment with its counts; handouts with their text; recordings given to single students. Up to 6 courses a call.",
+    "annotations": {
+      "title": "Courses in full",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "course": {
+          "description": "Course names or ids",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "cohort": {
+          "description": "Cohort name or id: all its courses, archived ones too",
+          "type": "string"
+        },
+        "include": {
+          "description": "Only these parts. Default: all",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "roster",
+              "sessions",
+              "assignments",
+              "handouts",
+              "given_recordings"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "get_sessions",
+    "title": "Sessions: registers and recordings",
+    "description": "Sessions in full, newest first: who was present, absent, excused or not marked, and who took the register; the recording (published, draft, missing, or none needed), its length, files and sizes; what each excused student did (finished, still to do, missed, share listened, last listened); and who it was given to. Filter by course, cohort, dates, or what is missing, across courses in one call.",
+    "annotations": {
+      "title": "Sessions: registers and recordings",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "description": "Session ids, or a title within the named course",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "course": {
+          "description": "Course names or ids. Omitted: every running course",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "cohort": {
+          "description": "Cohort name or id: all its courses, archived ones too",
+          "type": "string"
+        },
+        "from": {
+          "description": "Met on or after",
+          "type": "string"
+        },
+        "to": {
+          "description": "Met on or before",
+          "type": "string"
+        },
+        "only": {
+          "description": "Sessions that have met and stand so",
+          "type": "string",
+          "enum": [
+            "attendance_not_taken",
+            "recording_missing",
+            "recording_not_published",
+            "recording_published",
+            "no_recording_needed"
+          ]
+        },
+        "limit": {
+          "description": "Default 12",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        },
+        "skip": {
+          "description": "For the next page: next_skip from the last",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    }
+  },
+  {
+    "name": "get_students",
+    "title": "Students",
+    "description": "Without `student`: the directory, one line each (account, courses now, first sign-in, last active), narrowed by course or `only`. With `student` (up to 8): everything about them: whether they ever signed in; and in every course they are or were in, each session’s mark and listening, recordings given to them and how long is left, each assignment’s state, grade and comments; and their account history.",
+    "annotations": {
+      "title": "Students",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "student": {
+          "description": "Names, emails or ids",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "course": {
+          "description": "Only these courses",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "only": {
+          "description": "For the directory. in_no_course: in none that is running",
+          "type": "string",
+          "enum": [
+            "never_signed_in",
+            "in_no_course",
+            "disabled"
+          ]
+        },
+        "include": {
+          "description": "For named students. Default: both",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "courses",
+              "history"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "get_assignments",
+    "title": "Assignments, work and grades",
+    "description": "Assignments in full, with every student’s work on each: state (to_do, past_due, missed, to_grade, graded_not_returned, returned, not_required, closed), late or not, when handed in, the grade and comments given back, a grade saved but not returned, more time or another try, earlier attempts, and files. `answers` adds what the students wrote. Filter by course, assignment, student or state, across courses in one call.",
+    "annotations": {
+      "title": "Assignments, work and grades",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assignment": {
+          "description": "Titles or ids",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "course": {
+          "description": "Course names or ids. Omitted: every running course",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "cohort": {
+          "description": "Cohort name or id: all its courses, archived ones too",
+          "type": "string"
+        },
+        "student": {
+          "description": "Only these students’ work: names, emails or ids",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "state": {
+          "description": "Only work standing so, e.g. [\"to_do\",\"past_due\",\"missed\",\"closed\"] for not handed in: \"closed\" is nothing in when its course was archived",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "to_do",
+              "past_due",
+              "missed",
+              "to_grade",
+              "graded_not_returned",
+              "returned",
+              "not_required",
+              "closed"
+            ]
+          }
+        },
+        "due_from": {
+          "type": "string"
+        },
+        "due_to": {
+          "type": "string"
+        },
+        "answers": {
+          "description": "Include the written answers. Default: only when one assignment or one student is named",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_files",
+    "title": "Files: read and download",
+    "description": "The files on a handout, on an assignment, or handed in by students, and a recording’s audio and video. Each comes with a link the person can open, good for an hour (12 for a recording), and, for documents (PDF, Word, PowerPoint, text) and pictures, what is in it. Name one or several items; without `file_ids`, all their files.",
+    "annotations": {
+      "title": "Files: read and download",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "handouts": {
+          "description": "Handout ids (get_courses)",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "assignments": {
+          "description": "Assignment ids: the teacher’s own files, or, with `students`, what was handed in",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "students": {
+          "description": "With `assignments`: whose work, by name, email or id, or \"all\"",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "recordings": {
+          "description": "Recording ids (get_sessions): links only",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "file_ids": {
+          "description": "Only these files",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "read": {
+          "description": "Include what the files say. Default true; false for links alone",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_workbook",
+    "title": "The Excel export",
+    "description": "A course’s or a student’s whole record as the app’s Excel workbook: a link that downloads it, good for 15 minutes, and the names of its tabs. `tabs` also returns those tabs here as comma-separated text, which is the quickest way to a whole term’s register or grades. The Definitions tab says what each figure counts.",
+    "annotations": {
+      "title": "The Excel export",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "course": {
+          "description": "Course name or id",
+          "type": "string"
+        },
+        "student": {
+          "description": "Or a student: name, email or id",
+          "type": "string"
+        },
+        "tabs": {
+          "description": "Tabs to return as text, or \"all\"",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "search_history",
+    "title": "Who changed what",
+    "description": "The audit log in words, newest first: attendance taken or corrected, recordings published, grades returned, recordings given, students enrolled or removed, accounts and password links. By course, student, or the person who did it, between dates. A teacher sees what happened in every course and to every student’s account, and everything they did themselves; staff accounts and cohorts are the administrators’.",
+    "annotations": {
+      "title": "Who changed what",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "course": {
+          "description": "Course name or id",
+          "type": "string"
+        },
+        "student": {
+          "description": "What was done about this student",
+          "type": "string"
+        },
+        "by": {
+          "description": "Who did it: \"me\", or a staff member’s name or email",
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "containing": {
+          "description": "Only lines with all these words, e.g. \"attendance\", \"returned\", \"password\"",
+          "type": "string"
+        },
+        "limit": {
+          "description": "Default 60",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        }
+      }
+    }
+  },
+  {
+    "name": "list_recordings",
+    "title": "Recordings in the courses",
+    "description": "Every recording already in a course, newest class first. A recording always belongs to one session, whether a teacher uploaded their own files there or brought it in from Zoom. Each has its course and session, where it came from, its status (published, draft, unpublished, archived, needs attention), length, total size, and every file with its format, length, size, and who added it when. For who listened, use get_sessions; for links that play it, get_files; for recordings on Zoom that are not in a course yet, list_zoom_recordings.",
+    "annotations": {
+      "title": "Recordings in the courses",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "course": {
+          "description": "Course names or ids. Omitted: every running course",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "cohort": {
+          "description": "Cohort name or id: all its courses, archived ones too",
+          "type": "string"
+        },
+        "from": {
+          "description": "Of classes that met on or after",
+          "type": "string"
+        },
+        "to": {
+          "description": "Of classes that met on or before",
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "published",
+            "archived",
+            "unpublished",
+            "needsAttention"
+          ]
+        },
+        "came_from": {
+          "description": "A teacher’s own files, or Zoom",
+          "type": "string",
+          "enum": [
+            "upload",
+            "zoom"
+          ]
+        },
+        "include_archived_courses": {
+          "description": "Past terms too, when no course or cohort is named",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Default 30",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "skip": {
+          "description": "For the next page: next_skip from the last",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    }
+  },
+  {
+    "name": "list_zoom_recordings",
+    "title": "Recordings on Zoom",
+    "description": "What the institute’s Zoom account itself holds, from a date you must give (at most 92 days at a time): topic, date and hours, length, each file (slides and speaker, slides only, audio only) with its size, whether it is already attached in the LMS and to which session, and, when it is not, the sessions that met that day and still have no recording.",
+    "annotations": {
+      "title": "Recordings on Zoom",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "Required: recorded on or after. Ask for only as far back as the question needs"
+        },
+        "to": {
+          "description": "Default: today, or 92 days after `from` if that is sooner",
+          "type": "string"
+        },
+        "only": {
+          "description": "\"not_attached\": still available to bring in",
+          "type": "string",
+          "enum": [
+            "attached",
+            "not_attached"
+          ]
+        },
+        "topic": {
+          "description": "Only meetings with these words in the topic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from"
+      ]
+    }
+  }
+]

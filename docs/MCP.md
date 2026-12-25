@@ -34,6 +34,7 @@ sequenceDiagram
 | `mcp.ts` | The one HTTP function: routes, metadata, the 401 |
 | `mcpSignIn.ts` | The LMS's words and rules for app-kit's sign-in, which has the registration, the page, the codes and the tokens |
 | `mcpAccess.ts` | Who may connect, asked on every call |
+| `mcpVersions.ts` | The answer in the version of the protocol the assistant speaks |
 | `mcpRecords.ts` | What may be read: the only door the tools have to the database |
 | `mcpAnswers.ts` | Documents turned into answers: names, dates, states |
 | `mcpTools.ts` | The eleven tools and the instructions |
@@ -89,6 +90,23 @@ The sign-in is app-kit's, one for the LMS and Kanban
 people connected before it stay connected.
 The MCP library is loaded on the first call, never at the top of a file: every
 function ships in one bundle (`bundleExternals.test.ts`).
+
+**Each assistant is answered in the version of the protocol it speaks**
+(`mcpVersions.ts`, the same file in the Kanban app): 2026-07-28, and the ones
+before it that begin with `initialize`, which an assistant may keep for months
+after connecting. `@modelcontextprotocol/server` serves them all;
+`@modelcontextprotocol/sdk` is here for the tests alone, as the client those
+assistants run.
+
+**A tool's name, inputs and description are held by
+`functions/test/integration/mcpTools.json`.** A ChatGPT workspace shows its
+people the tools as its administrator last accepted them, so a change to one
+waits there for a refresh. Change one on purpose, rerun the test with `-u`, and
+say so in the pull request.
+
+**Go forward from a release that added a version, not back.** An assistant that
+has settled on the newer version has its calls refused by code that does not
+know it, until its person starts a new conversation.
 
 ## Trying it locally
 

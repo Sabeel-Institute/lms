@@ -18,7 +18,7 @@
     "@aws-sdk/client-s3": "3.1156.0",
     "@aws-sdk/s3-request-presigner": "3.1156.0",
     "@google-cloud/functions-framework": "^3.5.1",
-    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@sentry/node": "^11.9.0",
     "@tokenizer/range": "0.13.1",
     "fflate": "^0.8.4",
@@ -32,6 +32,8 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "esbuild": "^0.28.2",
     "firebase": "^13.1.0",
     "vitest": "^4.1.11"
