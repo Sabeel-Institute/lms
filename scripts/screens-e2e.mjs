@@ -1434,6 +1434,10 @@ async function tourStaff(page, tag) {
   }, 'join-link-save');
   await visit('course-archive', async () => {
     await openCourse();
+    // The last control on a long page: the roster arriving above it moved it
+    // from under the click.
+    await page.getByText(/^Roster \(\d+\)$/).filter({ visible: true }).first().waitFor({ timeout: 20000 });
+    await settled(page);
     await tap(byId(page, 'course-archive'));
     await byId(page, 'archive-still-open').first().waitFor({ timeout: 20000 });
   }, 'course-archive-confirm');
@@ -1776,7 +1780,7 @@ async function tourManager(page, tag) {
   // Grading reaches a teacher through Today: the classmates' hand-ins on the
   // course they manage by name, last on the screen.
   check(`${tag} home lists the assignment to grade`,
-    await byId(page, 'today-grade-sw-cw1').isVisible().catch(() => false));
+    await byId(page, 'today-grade-sw-cw1').waitFor({ timeout: 15000 }).then(() => true, () => false));
   await visit('my-courses', () => tap(byId(page, 'tab-courses')), 'course-open-Hikam Foundations');
   await visit('coursework-detail', async () => {
     await openCourse();

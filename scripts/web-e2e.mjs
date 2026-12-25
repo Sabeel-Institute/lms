@@ -301,6 +301,28 @@ async function until(read, ok, timeout = 15000, every = 250) {
   return value;
 }
 
+/** A student's mark on the register as it is stored, by the session's title. */
+const attendanceOf = async (name, title) => {
+  const uid = (await readCollection('students')).find((d) => d.fields.displayName?.stringValue === name)?.name.split('/').pop();
+  const sess = (await readCollection('sessions')).find((d) => d.fields.title?.stringValue === title);
+  return sess?.fields.attendance?.mapValue?.fields?.[uid]?.stringValue;
+};
+
+/**
+ * Correct a submitted register, to the mark being stored. The app asks first
+ * when it has not yet heard who can play the recording, which a hand this
+ * quick can meet (SessionDetailScreen, "asks first"): asked, this answers yes.
+ */
+const correctRegister = async (page, name, title, mark) => {
+  await tap(page, `att-${name}-${mark}`);
+  await tap(page, 'att-submit');
+  const stored = await until(async () => {
+    if (await shows(page, 'att-submit-confirm')) await tap(page, 'att-submit-confirm');
+    return attendanceOf(name, title);
+  }, (found) => found === mark);
+  check(`the register says ${name} is ${mark}`, stored === mark, String(stored));
+};
+
 /** Home by URL. Since the linking config landed the stack IS browser history,
  *  so goBack() works too — this goes to `/`, which is the Home path.
  *
@@ -1703,9 +1725,8 @@ await tap(admin, 'session-open-Session 1');
 // First mark him ABSENT — an unexcused miss. Under the excused-only policy that
 // grants nothing at all, which is the whole change in one assertion: the same
 // action that used to create an obligation now creates none.
-await admin.getByTestId('att-Bilal Khan-absent').waitFor({ timeout: 15000 });
-await tap(admin, 'att-Bilal Khan-absent');
-await tap(admin, 'att-submit');
+await correctRegister(admin, 'Bilal Khan', 'Session 1', 'absent');
+// The trigger reads the register after it is stored: time to do the wrong thing.
 await admin.waitForTimeout(3000);
 check(
   'marking the late student ABSENT grants them nothing',
@@ -1715,8 +1736,7 @@ check(
 
 // Now excuse him. Re-submitting reconciles via onSessionWritten, granting him
 // the already-published recording — without disturbing Fatima's completion.
-await tap(admin, 'att-Bilal Khan-excused');
-await tap(admin, 'att-submit');
+await correctRegister(admin, 'Bilal Khan', 'Session 1', 'excused');
 const afterResubmit = await until(activeAssignments, (found) => found.length >= 2);
 check(
   're-submitting attendance with the late student EXCUSED grants them (onSessionWritten)',
@@ -2148,14 +2168,9 @@ check(
   (await readCollection('recordings')).some((d) => d.name.endsWith(`/${gRecId}`) && d.fields.status?.stringValue === 'published') &&
     (await student.evaluate(() => window.__media.some((m) => !m.paused))),
 );
-const attendanceOf = async (name) => {
-  const uid = (await readCollection('students')).find((d) => d.fields.displayName?.stringValue === name)?.name.split('/').pop();
-  const sess = (await readCollection('sessions')).find((d) => d.fields.title?.stringValue === 'Session G');
-  return sess?.fields.attendance?.mapValue?.fields?.[uid]?.stringValue;
-};
 await tap(admin, 'att-Bilal Khan-excused');
 await tap(admin, 'att-submit');
-await until(() => attendanceOf('Bilal Khan'), (mark) => mark === 'excused');
+await until(() => attendanceOf('Bilal Khan', 'Session G'), (mark) => mark === 'excused');
 check('a correction that closes nothing asks nothing', !(await shows(admin, 'att-submit-confirm')));
 await tap(admin, 'att-Bilal Khan-present');
 await tap(admin, 'att-submit');
@@ -2176,10 +2191,10 @@ await tap(admin, 'att-submit');
 await admin.getByTestId('att-submit-confirm').filter({ visible: true }).first().waitFor({ timeout: 10000 });
 await admin.getByRole('button', { name: 'Cancel' }).filter({ visible: true }).first().click();
 await admin.waitForTimeout(1500);
-check('Cancel sends nothing', (await attendanceOf('Bilal Khan')) === 'excused');
+check('Cancel sends nothing', (await attendanceOf('Bilal Khan', 'Session G')) === 'excused');
 await tap(admin, 'att-submit');
 await tap(admin, 'att-submit-confirm');
-check('and confirming submits it', (await until(() => attendanceOf('Bilal Khan'), (mark) => mark === 'present')) === 'present');
+check('and confirming submits it', (await until(() => attendanceOf('Bilal Khan', 'Session G'), (mark) => mark === 'present')) === 'present');
 await tap(admin, 'recording-ledger');
 
 // Take back while she listens: the audio stops at once.
