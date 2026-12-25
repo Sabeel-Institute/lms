@@ -7,10 +7,11 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { CallableRequest } from 'firebase-functions/v2/https';
+import { Client as CurrentClient, StreamableHTTPClientTransport as CurrentTransport } from '@modelcontextprotocol/client';
+// The library assistants connected with before the current version: a genuine old client.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import {
   COLLECTIONS,
   EMULATOR_PROJECT_ID,
@@ -235,7 +236,7 @@ interface Answer {
 async function connected(reader: Reader) {
   const server = new McpServer({ name: 'test', version: '1' });
   registerTools(server, z, reader, 'http://base');
-  const client = new Client({ name: 'test', version: '1' });
+  const client = new CurrentClient({ name: 'test', version: '1' });
   const [here, there] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(there), client.connect(here)]);
   return client;
@@ -735,5 +736,128 @@ describe('signing in', () => {
     await db().collection(COLLECTIONS.staffUsers).doc(LEAVER).update({ status: 'disabled' });
     await expect(client.callTool({ name: 'overview', arguments: {} })).rejects.toThrow();
     expect((await fetch(download)).status).toBe(404);
+  });
+});
+
+// ------------------------------------------- every version of the protocol --
+
+const CURRENT = '2026-07-28';
+
+/** What an assistant puts on the wire, one message or a batch, and the answer as it came. */
+async function send(access_token: string, message: unknown, headers: Record<string, string> = {}) {
+  const r = await fetch(`${origin()}/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${access_token}`, ...headers },
+    body: JSON.stringify(message),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const said = await r.text();
+  return { status: r.status, type: r.headers.get('content-type'), body: said.startsWith('{') ? (JSON.parse(said) as Record<string, unknown>) : said };
+}
+/** One request as `version` has it: none, for the assistants that name none. */
+const request = (access_token: string, version: string | undefined, method: string, params: Record<string, unknown> = {}) => {
+  const envelope = { 'io.modelcontextprotocol/protocolVersion': CURRENT, 'io.modelcontextprotocol/clientCapabilities': {} };
+  return send(
+    access_token,
+    { jsonrpc: '2.0', id: 1, method, params: version === CURRENT ? { ...params, _meta: envelope } : params },
+    {
+      ...(version && { 'MCP-Protocol-Version': version }),
+      ...(version === CURRENT && { 'Mcp-Method': method, ...(params.name ? { 'Mcp-Name': params.name as string } : {}) }),
+    },
+  );
+};
+
+describe('assistants on every version of the protocol', () => {
+  /*
+   * An assistant settles on a version when it connects and may keep it for
+   * months, so each one people have connected with is asked for here as it
+   * asks: plain JSON back, and a call in the middle of a conversation answered
+   * by a server that never saw it begin.
+   */
+  it.each(['2025-11-25', '2025-06-18', '2025-03-26', undefined])('one that connected on %s goes on as before, in the middle of a conversation too', async (version) => {
+    const { access_token } = await signIn(TEACHER);
+    const json = { status: 200, type: 'application/json' };
+
+    const midway = await request(access_token, version, 'tools/call', { name: 'get_courses', arguments: { course: COURSE, include: ['roster'] } });
+    expect(midway).toMatchObject({ ...json, body: { result: { content: [{ type: 'text', text: expect.stringContaining('Aminah Mcp') }] } } });
+
+    const protocolVersion = version ?? '2025-03-26';
+    const begun = await request(access_token, undefined, 'initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    expect(begun).toMatchObject({ ...json, body: { result: { protocolVersion, serverInfo: { name: 'sabeel-lms' }, instructions: expect.stringContaining('Mcp Teacher') } } });
+
+    const listed = await request(access_token, version, 'tools/list');
+    expect(listed).toMatchObject({ ...json, body: { result: { tools: expect.arrayContaining([expect.objectContaining({ name: 'overview' })]) } } });
+  });
+
+  it('one on the current version is answered in it from the first request, and may not hold a connection open', async () => {
+    const { access_token } = await signIn(TEACHER);
+    const refused: number[] = [];
+    const client = new CurrentClient({ name: 'test', version: '1' }, { versionNegotiation: { mode: 'auto' } });
+    await client.connect(
+      new CurrentTransport(new URL(`${origin()}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${access_token}` } },
+        fetch: async (url, init) => {
+          const r = await fetch(url, init);
+          if (!r.ok) refused.push(r.status);
+          return r;
+        },
+      }),
+    );
+    expect(client.getNegotiatedProtocolVersion()).toBe(CURRENT);
+    expect(client.getInstructions()).toContain('Mcp Teacher');
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('overview');
+    const r = await client.callTool({ name: 'get_courses', arguments: { course: COURSE, include: ['roster'] } });
+    expect(JSON.stringify(r.content)).toContain('Aminah Mcp');
+    expect(refused).toEqual([]);
+
+    // A subscription is a request that never ends: an instance kept running, and paid for, for messages never sent.
+    expect(client.getServerCapabilities()?.tools?.listChanged).toBe(false);
+    await expect(client.listen({ toolsListChanged: true })).rejects.toThrow('limit reached');
+    await client.close();
+  });
+
+  it('many at once, old and new, each hear about their own person only', async () => {
+    const people = await Promise.all(
+      [{ uid: TEACHER, name: 'Mcp Teacher', teaches: COURSE }, { uid: COLLEAGUE, name: 'Mcp Colleague', teaches: 'Mcp Tafseer' }]
+        .map(async (p) => ({ ...p, access_token: (await signIn(p.uid)).access_token })),
+    );
+    const asked = Array.from({ length: 15 }, () => ['2025-11-25', CURRENT].flatMap((version) => people.map((person) => ({ version, person })))).flat();
+    await Promise.all(
+      asked.map(async ({ version, person }) => {
+        const [greeting, waiting] = await Promise.all([
+          version === CURRENT
+            ? request(person.access_token, version, 'server/discover')
+            : request(person.access_token, undefined, 'initialize', { protocolVersion: version, capabilities: {}, clientInfo: { name: 'test', version: '1' } }),
+          request(person.access_token, version, 'tools/call', { name: 'whats_waiting', arguments: {} }),
+        ]);
+        expect(greeting.body).toMatchObject({ result: { instructions: expect.stringContaining(`for ${person.name} (`) } });
+        const [{ text }] = (waiting.body as { result: { content: { text: string }[] } }).result.content;
+        expect((JSON.parse(text) as { covers: string[] }).covers).toEqual([person.teaches]);
+      }),
+    );
+  });
+
+  it('a request that contradicts itself is answered at once, not waited on', async () => {
+    const { access_token } = await signIn(TEACHER);
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'overview', arguments: {} } };
+    const cancelsItself = await send(access_token, [call, { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } }]);
+    expect(cancelsItself).toMatchObject({ status: 200, body: { id: 1, result: { content: [{ type: 'text' }] } } });
+    const twoVersions = await send(access_token, call, { 'MCP-Protocol-Version': CURRENT });
+    expect(twoVersions).toMatchObject({ status: 400, body: { error: { code: -32602 } } });
+  });
+
+  /*
+   * ChatGPT shows a workspace the tools as its administrator last accepted
+   * them, so a changed name, input or description waits for them to refresh
+   * it. Changing one is a decision: rerun this test with `-u` and say so in the
+   * pull request.
+   */
+  it('the tools are the ones people’s assistants already hold', async () => {
+    const { access_token } = await signIn(TEACHER);
+    const { body } = await request(access_token, '2025-11-25', 'tools/list');
+    const { tools } = (body as { result: { tools: Record<string, unknown>[] } }).result;
+    // Without the dialect the library names in each, which says nothing about a tool.
+    const held = tools.map(({ inputSchema, ...tool }) => ({ ...tool, inputSchema: { ...(inputSchema as object), $schema: undefined } }));
+    await expect(`${JSON.stringify(held, null, 2)}\n`).toMatchFileSnapshot('mcpTools.json');
   });
 });

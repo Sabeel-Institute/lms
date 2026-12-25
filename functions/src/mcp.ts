@@ -13,6 +13,7 @@
  * the cold start of every callable a person waits through.
  */
 import './setup';
+import type { ServerCapabilities } from '@modelcontextprotocol/server';
 import { onRequest, type Request } from 'firebase-functions/v2/https';
 import { APP_NAME, INSTITUTE_TIMEZONE, WEB_APP_URL, todayInZone } from '@sabeel/shared';
 import { isEmulatorProject } from './env';
@@ -20,6 +21,7 @@ import { MEDIA_READ_SECRETS } from './mediaStore';
 import { staffReader } from './mcpAccess';
 import { signIn } from './mcpSignIn';
 import { instructions, registerTools } from './mcpTools';
+import { answerInItsVersion } from './mcpVersions';
 import { downloadWorkbook } from './mcpWorkbooks';
 import { SENTRY_DSN } from './reported';
 import { reportError } from './sentry';
@@ -62,24 +64,18 @@ async function answer(req: Request, res: Response, base: string): Promise<void> 
     res.status(405).set('Allow', 'POST').json({ error: 'method_not_allowed' });
     return;
   }
-  const [{ McpServer }, { StreamableHTTPServerTransport }, { z }] = await Promise.all([
-    import('@modelcontextprotocol/sdk/server/mcp.js'),
-    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
-    import('zod'),
-  ]);
-  // Stateless: a server and a transport per request, nothing kept between.
-  const server = new McpServer(
-    { name: 'sabeel-lms', title: APP_NAME, version: '1.0.0' },
-    { instructions: instructions(reader, todayInZone(INSTITUTE_TIMEZONE)) },
-  );
-  registerTools(server, z, reader, base);
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  res.on('close', () => {
-    void transport.close();
-    void server.close();
-  });
-  await server.connect(transport);
-  await transport.handleRequest(req, res, req.body);
+  const [library, { z }] = await Promise.all([import('@modelcontextprotocol/server'), import('zod')]);
+  const make = (capabilities?: ServerCapabilities) => {
+    const server = new library.McpServer(
+      { name: 'sabeel-lms', title: APP_NAME, version: '1.0.0' },
+      { instructions: instructions(reader, todayInZone(INSTITUTE_TIMEZONE)), capabilities },
+    );
+    registerTools(server, z, reader, base);
+    return server;
+  };
+  const request = new globalThis.Request(`${base}/mcp`, { method: 'POST', headers: req.headers as Record<string, string> });
+  const said = await answerInItsVersion(library, make, request, req.body);
+  res.status(said.status).setHeaders(said.headers).end(await said.text());
 }
 
 /** At most a few instances: a flood of calls queues or fails rather than scaling a bill. */

@@ -66,6 +66,6 @@ describe('the deployed functions bundle', () => {
       { cwd: FUNCTIONS, encoding: 'utf8' },
     );
     expect(loaded).toBe('');
-    expect(bundle).toMatch(/import\("@modelcontextprotocol\/sdk\/server\/mcp\.js"\)/);
+    expect(bundle).toMatch(/import\("@modelcontextprotocol\/server"\)/);
   });
 });

@@ -8,7 +8,7 @@
  * asked for. People and courses are named as a teacher names them, and every
  * answer carries the ids the next call takes.
  */
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import type { z as Zod } from 'zod';
 import { getAuth } from 'firebase-admin/auth';
 import { logger } from 'firebase-functions/v2';
@@ -294,7 +294,7 @@ export function registerTools(server: McpServer, z: typeof Zod, reader: Reader, 
     };
     server.registerTool(
       name,
-      { title, description, inputSchema, annotations: { title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+      { title, description, inputSchema: z.object(inputSchema), annotations: { title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
       // The SDK types a handler by its schema; `answer` above is typed by the same one.
       run as never,
     );
