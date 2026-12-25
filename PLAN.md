@@ -21,33 +21,17 @@ on Faisal.
 
 ## Guard rails
 
-Two installed skills are authoritative and must not be copied into this repo:
+Two guides are authoritative and must not be copied into this repo:
 
-- **`expo-firebase-stack`** (`~/.claude/skills/expo-firebase-stack/`) — the
-  recurring traps of Expo + react-native-web + Firebase JS SDK. Its closing
-  section, *"How this stack fools you"*, gets read **before** a debugging
-  session, not during one. Directly relevant here: Google sign-in
-  `DEVELOPER_ERROR` and in-webview popups (Phase 1), the no-admin-bootstrap
-  chicken-and-egg (Phase 1), claim changes killing the live user listener
-  (Phase 1), emulator `127.0.0.1` vs `localhost`, Cloud Build not resolving the
-  private workspace package (first deploy), FCM device-token vs Expo-token and
-  the two extra things web push needs (Phase 7), platform seams reading as dead
-  code to knip, and silent no-op seeds/tests. Its verification traps govern every
-  exit criterion below: a native **debug** build takes `EXPO_PUBLIC_*` from the
-  environment that started *Metro*, not from the APK; `BUILD SUCCESSFUL` is not
-  proof the APK installed (check `adb shell dumpsys package <id> | grep
-  versionName`); and a screenshot of the sign-in screen is evidence about nothing
-  else — authenticated screens need a `__DEV__`-only emulator sign-in row to reach.
-- **`sabeel-brand`** — the Option 1 brand palette, its role proportions,
-  the accessibility-driven text and gold cuts, and the **single light theme**
-  rule. Applied in Phase 0 so no colour debt accrues; hardcoded colours become
-  ESLint-banned in the same phase.
-
-**Gap worth naming:** neither skill covers Firebase **Storage**, long-media
-playback, background audio, or offline media. This app breaks that ground first.
-Every non-obvious lesson there gets contributed back to `expo-firebase-stack` in
-the same batch as the fix — that is the standing rule in the sibling repos, and
-it is the main reason this project is worth more than its own feature list.
+- **ci-tools' `docs/stack/`** (`node_modules/@sabeel-institute/ci-tools/docs/`):
+  the recurring traps of Expo + react-native-web + Firebase JS SDK, one file per
+  topic. `how-it-fools-you.md` is read **before** a debugging session, not
+  during one. What this app learns goes back there in the same batch as the
+  fix.
+- **The `sabeel-brand` skill** (`Sabeel-Institute/brand`): the Option 1 brand
+  palette, its role proportions, the accessibility-driven text and gold cuts,
+  and the **single light theme** rule. Applied in Phase 0 so no colour debt
+  accrues; hardcoded colours become ESLint-banned in the same phase.
 
 ## Reference implementations
 
@@ -97,11 +81,11 @@ skeleton. Phase 0 forks it rather than inventing a new one:
 Fork the sibling skeleton; get a hello screen running on both surfaces.
 
 - Monorepo, tsconfig, eslint, knip, Vitest, GitHub Actions.
-- `CLAUDE.md` for this repo (skill-boundary rule, product invariants, division of
+- `AGENTS.md` for this repo (product invariants, division of
   labour, ports/AVD conventions).
 - Reorganise docs to match siblings: `docs/PRODUCT_BRIEF.md` (the existing brief),
   `docs/PHASE_STATUS.md`, `docs/BRAND.md`, `docs/DEPLOY.md`, `docs/SECRETS.md`,
-  `docs/STACK-GOTCHAS.md` (stub pointing at the skill), `TODO.md`.
+  `TODO.md`.
 - Theme from `sabeel-brand`: `app/src/theme/{palette,index}.ts`, semantic
   tokens, `useTheme()`, light-only, ESLint ban on hardcoded colours.
 - Firebase project created, emulator suite wired (Auth, Firestore, Functions,
@@ -231,7 +215,7 @@ against the live account with Faisal present.
 
 **Exit:** emulator-verified trigger logic and preference gating, with the FCM
 send behind a seam (there is no FCM emulator). Actual delivery to a real device
-is a Faisal verification step — the skill is explicit that "functions logged
+is a Faisal verification step — the stack guide is explicit that "functions logged
 success" is not evidence of delivery.
 
 ### Phase 8 — Admin backend stats

@@ -376,7 +376,7 @@ behaviour is checked against the real thing, not assumed.
 
 - Installed at `~/opt/seaweedfs-4.47/weed` (release asset checksum verified),
   found the same way as `~/opt/jdk-21`; documented in `docs/DEV-TOOLING.md`
-  and the shared skill's bootstrap script when the harness first uses it.
+  and ci-tools' bootstrap script when the harness first uses it.
 - The S3 API takes port **61327**, the block's `s3` extra in `ci-tools.json`.
   SeaweedFS's internal master, volume, filer and gRPC ports are the extras
   **61320–61326**, bound to `127.0.0.1`, with the admin UI, WebDAV, Iceberg

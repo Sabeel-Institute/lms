@@ -38,8 +38,8 @@ export function fcmMessage(message: PushMessage) {
     // notification, in a browser from the service worker's click handler
     // (app/public/firebase-messaging-sw.js). NOT `body` or `title` as data
     // keys: expo-notifications reads a data key named `body` as the whole JS
-    // payload when it parses as JSON, and drops every key beside it (the
-    // skill's "`data.body` is intercepted"). The notification block above
+    // payload when it parses as JSON, and drops every key beside it (ci-tools'
+    // docs/stack/push.md, "`data.body` is intercepted"). The notification block above
     // already carries the words.
     data: { path: message.path },
     // Without this every push lands in FCM's fallback channel, which Android

@@ -459,7 +459,7 @@ async function hasRecordingHistory(recordingId: string): Promise<boolean> {
  * The authorization for permanently deleting a recording, in one place.
  *
  * ADMIN-ONLY BECAUSE IT DESTROYS LISTENING HISTORY — the invariant in
- * `CLAUDE.md` and the manual. The single exception is a draft that has none:
+ * `docs/INVARIANTS.md` and the manual. The single exception is a draft that has none:
  * whoever had the course scope to create it may discard it, which is what lets
  * a manager clean up their own failed upload rather than leaving an unusable
  * draft parked on the session until an admin appears.

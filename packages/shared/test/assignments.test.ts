@@ -241,7 +241,7 @@ describe('canPlayNow', () => {
 
   /*
    * THE PROMISE: a student may play what they hold, and nothing else. No
-   * window means no permission, not the absence of an expiry: `CLAUDE.md`
+   * window means no permission, not the absence of an expiry: `docs/INVARIANTS.md`
    * rules out the reading where "a blank one would mean permanent access".
    */
   it('does not let a student play with nothing held', () => {

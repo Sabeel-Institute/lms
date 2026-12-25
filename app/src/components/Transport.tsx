@@ -40,7 +40,7 @@ export function PlayPauseGlyph({
  *
  * The glyphs are DRAWN, not typed. A "▶" character renders as a colour emoji on
  * some Android builds, which ignores the theme colour entirely and lands a blue
- * triangle in the middle of the brand palette — the `expo-firebase-stack` skill
+ * triangle in the middle of the brand palette — ci-tools' docs/stack/layout.md
  * calls this out. A bordered triangle and two bars are deterministic everywhere.
  */
 export function Transport({

@@ -32,7 +32,7 @@ secrets in GitHub.
 
 ## The device pass, before any of it
 
-**Mandatory, and it comes first** — `CLAUDE.md` requires a real Android pass
+**Mandatory, and it comes first** — `docs/VERIFYING.md` requires a real Android pass
 before every release, and it is the only thing in this project that can. The web
 suites cover layout, flows, rules, data and copy; they cannot reach the seams
 below, and this app leans on them harder than its siblings because its whole
@@ -202,7 +202,7 @@ every Sabeel app. In order:
      stays off for this app, since a protected APK opens only when Play
      installed it), and cold-starts it five times on the AVD (`sabeel-ci check-release`, which
      boots `tb_emu` if nothing is attached: check who owns it first,
-     `CLAUDE.md`): each start must reach the sign-in screen with the label
+     `docs/DEVELOPING.md`): each start must reach the sign-in screen with the label
      `v<version> · <commit>` for this commit, no dev sign-in row, and no crash
      or ANR in the device log;
    - last, makes the GitHub release `vX.Y.Z` at that commit, titled and
@@ -559,7 +559,7 @@ hit on 2026-10-12 and all apply to any new project here (a test project too):
 - **`functions/package-lock.json` is committed, and must stay in step.**
   Without it a cold Cloud Build cannot resolve this codebase's dependencies at
   all, and the failure is invisible until the first genuinely new function —
-  see the `expo-firebase-stack` skill for the mechanism and the recovery. It is
+  see ci-tools' `docs/stack/functions.md` for the mechanism and the recovery. It is
   pinned to the versions the suite runs against, so regenerate it whenever a
   dependency in `functions/package.json` changes, and check
   `npm ci --dry-run --omit=dev` accepts the pair before deploying.
