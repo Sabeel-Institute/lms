@@ -24,7 +24,10 @@ export async function answerInItsVersion(
   request: Request,
   parsedBody: unknown,
 ): Promise<Response> {
-  if (!(await library.isLegacyRequest(request, parsedBody))) {
+  // Only the versions before the current one have `initialize`, whatever version
+  // its headers name: a client may put its newest on every request, this one too.
+  const connecting = (parsedBody as { method?: unknown } | undefined)?.method === 'initialize';
+  if (!connecting && !(await library.isLegacyRequest(request, parsedBody))) {
     const server = make({ tools: { listChanged: false } });
     return library.createMcpHandler(() => server, { legacy: 'reject', maxSubscriptions: 0 }).fetch(request, { parsedBody });
   }
