@@ -1591,6 +1591,15 @@ publishing again; the card on the session says so.
 The changes you would notice, newest release first. Fixes for things that
 looked or behaved wrong are listed too, so you know a problem you met is gone.
 
+## 1.7.0 — December 2026
+
+- **Connecting an AI assistant**, at the end of **Help**, tells teachers how to
+  connect Claude, ChatGPT or another assistant, on phones as on the website. It
+  answers questions about your courses from what you can already read, and
+  changes nothing.
+- **I agree**, on the institute's rules, always goes on to the app. Once, the
+  page stayed until the app was opened again.
+
 ## 1.6.0 — December 2026
 
 - **Every teacher can open every course.** Your own courses come first, then
