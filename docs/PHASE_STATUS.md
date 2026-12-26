@@ -2251,8 +2251,10 @@ the day everyone moves.
   connection made the day before read the live server after the deploy without
   reconnecting; the request log shows no refusal but unsigned calls. Hosting
   passes `Mcp-Method` and `Mcp-Name` on (measured by request size, on Kanban).
-  A live request in the current version itself has not been seen yet: the
-  clients at hand chose 2025-11-25.
+  Later that day a cloud session of Claude Code, through the connectors already
+  in place, read both apps in the current version with nothing refused first.
+  Two of the first three cold starts took 9 s; the four after took 2.6 to 3.1 s,
+  as before.
 - 2026-12-24 — **The assistant's sign-in from app-kit** (#172, `d467c11`,
   functions only) and **the rules page** (#173, `25cabc9`, web only). A
   connection made with the version before was used and renewed after the
