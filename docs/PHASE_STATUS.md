@@ -45,6 +45,17 @@ request and the GitHub release (`npx sabeel-ci deploy-notes <version>` prints
 it). What was checked before and after each release is in the verification
 log below.
 
+### 2026-12-25 — Connect an AI assistant — v1.7.0
+
+**For teachers**
+- **Help ends with Connecting an AI assistant**, on phones as on the website: how to connect Claude, ChatGPT or another assistant, so it can answer questions about your courses. It reads what you can read and changes nothing. Students are not shown it and cannot connect one.
+- **An assistant is answered in the newest version of the protocol it connects with.** Those already connected stay connected.
+
+**For everyone**
+- **"I agree" on the institute's rules always goes on to the app.** Once, the agreement was recorded and the page stayed until the app was restarted.
+
+The phone apps are new builds, and phones need this version once both stores have it. The website has had these changes since 24 December.
+
 ### 2026-12-25 — Backend: assistants on the current MCP version
 
 - **An AI assistant is answered in the newest version of the protocol it
