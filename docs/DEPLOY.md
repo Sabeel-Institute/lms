@@ -113,7 +113,7 @@ npm run emulators             # frees the ports, builds, starts the emulators + 
 
 npm run seed:emulators        # prints the student's credentials and the fixture ids
 
-( cd app && EXPO_PUBLIC_USE_EMULATORS=1 npx expo run:android )   # its own Metro
+EXPO_PUBLIC_USE_EMULATORS=1 npx sabeel-ci run-android            # its own Metro
 adb reverse tcp:61327 tcp:61327                                  # the audio, see below
 ```
 

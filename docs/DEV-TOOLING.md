@@ -711,7 +711,7 @@ promote (409 = already an admin, fine).
 - **A pure-JS change needs a reload, not a rebuild.** After editing only JS,
   Metro fast-refreshes, but to be sure the running app has the new bundle,
   `adb shell am force-stop <pkg>` then relaunch — it refetches from Metro. Only a
-  new *native* module (a new dependency) needs `expo run:android` again.
+  new *native* module (a new dependency) needs `sabeel-ci run-android` again.
 - **Uploads go through the Android SAF picker**, not the app. `adb push` a file
   to `/sdcard/Download`, tap the app's file button, then in the system picker:
   hamburger → Downloads → the file. The picker OPENING at all is already proof

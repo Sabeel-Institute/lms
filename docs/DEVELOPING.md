@@ -103,8 +103,9 @@ reminders paused.
   with none; each must land on its subject. Same runner, same CI job.
 - Web: `npx expo start --web` in `app/`, or `npm run web:export -w @sabeel/app`
   for the bundle that actually ships.
-- Android: `npx sabeel-ci emulator headless` (AVD `tb_emu`), then `npx expo
-  run:android` in `app/`. Firebase emulators from the AVD = `10.0.2.2`; from web =
+- Android: `npx sabeel-ci emulator headless` (AVD `tb_emu`), then `npx
+  sabeel-ci run-android` (never `expo run:android`: it takes the first device
+  adb lists, a tablet on the Wi-Fi included). Firebase emulators from the AVD = `10.0.2.2`; from web =
   the literal `127.0.0.1`, never `localhost` (the emulators bind IPv4-only and
   `localhost` can resolve to `::1` first). Media is the exception on the AVD:
   signed URLs name `127.0.0.1:61327` and the host is part of the signature, so
