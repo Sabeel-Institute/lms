@@ -79,7 +79,7 @@ npm run web:export -w @sabeel/app
 
 # Android (AVD tb_emu)
 npx sabeel-ci emulator headless
-cd app && EXPO_PUBLIC_USE_EMULATORS=1 npx expo run:android
+EXPO_PUBLIC_USE_EMULATORS=1 npx sabeel-ci run-android
 ```
 
 ## Layout
